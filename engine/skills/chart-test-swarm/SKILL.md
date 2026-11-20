@@ -46,6 +46,7 @@ executing. This file is just the dispatcher.
 
 | Verb | Action |
 |------|--------|
+| `scan` | List the integrations this chart should be tested against (`scripts/scan-chart.sh`). Writes nothing, touches no cluster. |
 | `new <integration>` | Generate artifacts → (default) run end-to-end. `diff-only`/`--dry-run` stops after writing. |
 | `run <scenario-id>` | Execute an existing scenario through the engine |
 | `swarm <suite>` | Dispatch a whole suite (`pr-subset`/`nightly-full`/`customer-replica`) |
@@ -108,6 +109,7 @@ Full detail in `references/workflow.md`. Halt at first FAIL / IMPOSSIBLE.
 - `references/feasibility-discipline.md` — rules of engagement
 - `references/integrations/<category>/*.md` — per-integration primers (source of truth
   for supported integrations)
-- `scripts/` — locate-chart, scaffold-chart-test, introspect-chart, sync-engine
+- `references/signals.yaml` — chart signal → primer map used by `scan`
+- `scripts/` — locate-chart, scaffold-chart-test, introspect-chart, scan-chart, sync-engine
 - `assets/` — scenario + helm-test + suite-config templates
 - `engine/` — bundled runner (run-scenario, build-dashboard, asserts, testgrid)

@@ -6,7 +6,7 @@ phases in order. Halt at the first FAIL or IMPOSSIBLE verdict.
 ## Phase 1 — parse intent
 
 From the user prompt, extract:
-- `action` — one of: `new`, `run`, `swarm`, `dashboard`, `init`, `status`
+- `action` — one of: `scan`, `new`, `run`, `swarm`, `dashboard`, `init`, `status`
 - `integration` — for `new`: must match a primer filename (sans `.md`)
   under `references/integrations/<category>/`. Run
   `find references/integrations/ -name '*.md' -type f` to get the live
@@ -19,6 +19,7 @@ From the user prompt, extract:
   `--dry-run` to stop after writing artifacts
 
 If `action=new` without an integration, ask which one (offer the live list).
+If `action=scan`, do Phase 2, then go to **Scan** at the end of this file.
 
 ## Phase 2 — locate chart
 
@@ -57,6 +58,8 @@ Run `scripts/introspect-chart.sh "$chart_dir"`. Emits a JSON profile:
 {
   "chart_dir": "...", "name": "...", "version": "...",
   "pod_owning_kinds": ["Deployment"],
+  "kinds": ["Deployment", "Ingress", "Service"],
+  "signals": ["ingress", "load-balancer", "workload"],
   "templates": [{
     "path": "...", "kind": "Deployment",
     "has_volumes_block": true, "volumes_value_driven": false,
@@ -69,6 +72,9 @@ Run `scripts/introspect-chart.sh "$chart_dir"`. Emits a JSON profile:
   "tls_references_found": false
 }
 ```
+
+`kinds` lists every kind in the template source, including kinds that the
+default values disable. `signals` is the input to **Scan**.
 
 ## Phase 6 — feasibility verdict
 
@@ -222,6 +228,37 @@ escalate it into the relevant `references/integrations/<category>/<name>.md` pri
 
 This is the chart-test-swarm equivalent of helm-swarm-test's
 `lessons-learned.md` + `capability-matrix-delta.yaml`.
+
+## Scan — plan the integrations (action=scan)
+
+Run `scripts/scan-chart.sh "$chart_dir"`. It joins the Phase 5 profile with
+`references/signals.yaml` and prints a JSON plan:
+
+```json
+{
+  "chart": "...", "version": "...",
+  "kinds": ["Deployment", "Ingress", "Service"],
+  "signals": ["ingress", "load-balancer", "workload"],
+  "integrations": [
+    {"primer": "ingress-controllers/kong", "signals": ["ingress"], "tier": "live"},
+    {"primer": "networking/ingress-lb/azure-lb", "signals": ["ingress", "load-balancer"], "tier": "authored-only"}
+  ]
+}
+```
+
+Show the plan to the user as a table: primer, signals, tier. Then stop. To
+test one entry, run `new <integration>` with the last path segment of its
+`primer`.
+
+- `tier: live` — the integration can run on kind.
+- `tier: authored-only` — the integration needs a real cloud. Never report
+  it as tested from a kind run.
+- The scan is a heuristic over template source. A signal means "the chart
+  has this surface", not "the chart supports this integration". Phase 6
+  gives the feasibility verdict for each integration.
+
+When you add a primer, add it to `references/signals.yaml` in the same
+change. `engine/scripts/tests/chart-scan.bats` fails if you do not.
 
 ## Execution notes
 

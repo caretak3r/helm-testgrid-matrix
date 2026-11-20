@@ -6,7 +6,7 @@ phases in order. Halt at the first FAIL or IMPOSSIBLE verdict.
 ## Phase 1 — parse intent
 
 From the user prompt, extract:
-- `action` — one of: `scan`, `new`, `run`, `swarm`, `dashboard`, `init`, `status`
+- `action` — one of: `test`, `scan`, `new`, `run`, `swarm`, `dashboard`, `init`, `status`
 - `integration` — for `new`: must match a primer filename (sans `.md`)
   under `references/integrations/<category>/`. Run
   `find references/integrations/ -name '*.md' -type f` to get the live
@@ -20,13 +20,17 @@ From the user prompt, extract:
 
 If `action=new` without an integration, ask which one (offer the live list).
 If `action=scan`, do Phase 2, then go to **Scan** at the end of this file.
+If `action=test` (or "test this chart" without an integration), follow
+`batch-workflow.md` instead. `--yes` or `CTS_NON_INTERACTIVE=1` selects
+headless execution for any generating action; preserve an explicit
+`--dry-run` / write-only mode.
 
 ## Phase 2 — locate chart
 
-Run `scripts/locate-chart.sh`. Walks up from CWD, finds nearest
-`Chart.yaml`, emits `{chart_dir, name, version, project_dir, has_chart_test}`.
-If none found, stop: *"No Helm chart found in this directory tree. cd into
-your chart repo first."*
+Run `scripts/locate-chart.sh "${chart_directory:-$PWD}"`. Use an explicit
+chart directory when supplied; otherwise walk up from CWD. The result is
+`{chart_dir, name, version, project_dir, has_chart_test}`. If no chart is
+found, stop and report the attempted path.
 
 ## Phase 3 — scaffold chart-test/ if missing
 
@@ -36,19 +40,21 @@ Run `scripts/scaffold-chart-test.sh "$project_dir"`. Idempotent. Creates
 
 ## Phase 4 — load integration primer (action=new only)
 
-Read `references/integrations/<category>/<integration>.md`. Fixed-shape document with
-these H2 sections, in order:
+Read the exact primer at `references/integrations/<primer>.md`. Accept
+both shipped formats:
 
-```
-## Cluster preinstall
-## Feasibility checklist for the consumer chart
-## Standard values-override pattern
-## Standard helm-test pattern
-## Common failure modes
-```
+- Legacy: **Cluster preinstall**, **Feasibility checklist for the consumer
+  chart**, **Standard values-override pattern**, **Standard helm-test
+  pattern**, **Common failure modes**.
+- Current: **What**, **When**, **How**, install instructions in **Cluster
+  preinstall** or **Cluster prerequisites**, **Variants**, **Assertions**,
+  **Known gotchas**.
 
-If a section is missing or the heading case is wrong, stop and report the
-primer is malformed.
+For current primers, derive requirements from these sections and cite the
+source for each feasibility decision. Read the actual chart values and
+templates; primer examples describe a sample chart, not the target chart.
+If install, values wiring, or behavioral proof cannot be established,
+report the missing recipe as a blocked item rather than filling in guesses.
 
 ## Phase 5 — introspect chart
 
@@ -78,8 +84,8 @@ default values disable. `signals` is the input to **Scan**.
 
 ## Phase 6 — feasibility verdict
 
-Walk every requirement in the primer's **Feasibility checklist** against
-the profile.
+Walk every requirement in the primer's feasibility checklist against the
+profile, or derive it from the current primer sections as Phase 4 specifies.
 
 | Profile field | Common check phrasing |
 |---|---|
@@ -102,28 +108,47 @@ Algorithm:
 For IMPOSSIBLE: report which checks failed (cite the profile fields), the
 minimal chart change that would unblock, generate NOTHING, touch NO cluster.
 
-See `feasibility-discipline.md` for the rules of engagement.
+An unresolved values mapping is a blocked item, not an unsupported feature
+or permission to guess. Report the exact unresolved path.
 
 ## Phase 7 — generate values override
 
-Write `chart-test/fixtures/<integration>-integration-values.yaml`. Always
-start with:
-```yaml
-chartTestSwarm:
-  enabled: true   # gates the helm-test pod injection
-```
-Then the integration-specific block from the primer's **Standard
-values-override pattern**, with field paths mapped to the chart's actual
-`values_keys`. Cite the real path in a trailing comment on each key. Never
-edit the chart's own `values.yaml`.
+Plan `chart-test/fixtures/<integration>-integration-values.yaml` from the
+primer's values pattern or **How** section. Map each field to the actual
+chart values and templates, including nested paths; top-level
+`values_keys` alone is not sufficient. Cite the verified path. Add
+`chartTestSwarm.enabled: true` only when generating gated Helm hooks and
+the consumer values schema permits it. Keep the chart's `values.yaml`
+unchanged.
 
-## Phase 8 — generate helm tests
+For ingress tests, enable the target chart's own Ingress and set its class,
+host, TLS, and annotations through verified values paths. Render using
+these overrides and confirm that the Ingress backend references the
+chart's Service. Keep the chart's application image and backend intact.
+A handwritten replacement Ingress is not proof of chart compatibility.
 
-Write `chart/templates/tests/<integration>-integration-test.yaml` from the
-primer's **Standard helm-test pattern**. Always:
-- Wrap entire manifest in `{{- if .Values.chartTestSwarm.enabled }} … {{- end }}`
-- Annotate `helm.sh/hook: test`, `helm.sh/hook-delete-policy: hook-succeeded`
-- Exit non-zero on failure; print enough that `helm test --logs` reveals why
+## Phase 8 — choose assertions; generate Helm tests only when needed
+
+Choose one assertion path:
+
+1. Reuse engine assertions when they already prove the required behavior.
+   Skip Phase 8.5 and remove the template's smoke-script placeholder.
+2. If **Assertions** specifies direct probes, plan an executable consumer
+   script under `chart-test/assertions/`. Adapt the primer's commands to
+   `$RELEASE`, `$NAMESPACE`, and `$KUBE_CONTEXT`, preserve error handling,
+   and reference it with `type: smoke-script`. It must return nonzero for
+   failed or missing proof and emit the assertion output contract. Skip
+   the Helm wrapper in Phase 8.5.
+3. If the primer supplies a Helm-test pattern, plan the gated manifest at
+   `chart/templates/tests/<integration>-integration-test.yaml`, then use
+   the wrapper in Phase 8.5. For these manifests:
+
+- Gate the entire manifest with
+  `{{- if (default dict .Values.chartTestSwarm).enabled }} … {{- end }}`
+  so absent test values leave normal installs unchanged.
+- Annotate `helm.sh/hook: test`, `helm.sh/hook-delete-policy: hook-succeeded`.
+- Exit nonzero on failed checks; make `helm test --logs` expose the reason.
+- Render both with and without test values to check opt-in behavior.
 
 ## Phase 8.5 — generate the smoke-script
 
@@ -150,28 +175,32 @@ Write `chart-test/scenarios/<integration>-integration.yaml` from
 | `${PRODUCT_NAMESPACE}` | same as release |
 | `${GENERATED_AT}` | `date -u +%Y-%m-%dT%H:%M:%SZ` |
 
-Replace the `cluster.preinstall:` placeholder comment with the verbatim
-block from the primer's **Cluster preinstall** section. Set
+Use the primer's verified installation recipe, expressed in the scenario
+schema. Most primers use `cluster.preinstall`; Cilium instead uses
+`cluster.cni` and a dedicated `cluster.config`. Preserve these requirements,
+not sample product paths or placeholder credentials. Set `${CATEGORY}`
+from the primer's directory. For `${TIER}`, use the plan when present;
+for direct `new`, look up the exact primer path in
+`references/signals.yaml.authored_only` (`authored-only` when listed,
+otherwise `live`). Authored-only requests stop at generation; headless
+mode does not authorize cloud execution. Add
 `generated_by: { by: chart-test-swarm-skill, integration, at, skill_version }`.
 
-## Phase 10 — show diff, ask for mode
+## Phase 10 — review planned changes, then write
 
-Summarise every file to be written/edited (one line each):
-- `chart-test/fixtures/<id>-values.yaml`
-- `chart-test/fixtures/<id>-prereqs/...` (only when raw-manifest preinstalls
-  needed — bundled as a tiny helm sub-chart, since the engine has no
-  raw-kubectl-apply preinstall yet)
-- `chart/templates/tests/<id>-test.yaml` (gated)
-- `chart-test/scenarios/<id>.yaml`
-- `chart-test/assertions/<id>-helm-test.sh`
+Phases 7–9 describe planned artifacts. Review their complete diff before
+writing; keep existing consumer files and product behavior intact. Prefer
+the engine's behavioral assertions over new Helm test hooks when they
+already exercise the integration.
 
-Offer three modes:
-1. **write & run** *(default)* — write, then Phases 10.5–13
-2. **write only** / **diff-only** / **dry-run** — write and stop; user runs
-   later via `/chart-test-swarm run <id>`
-3. **abort** — write nothing
+Interactive mode: offer write & run, write only, or abort. Write only
+after the user confirms.
 
-Bare `y`/`yes` → write & run. Only proceed after confirmation.
+Headless mode (`--yes` or `CTS_NON_INTERACTIVE=1`): review the same diff,
+record the selected mode, then write without a prompt. `--dry-run`,
+diff-only, and write-only still write artifacts but skip all cluster
+operations. Headless mode does not authorize cloud operations, chart fixes,
+or destructive overwrites of existing consumer work.
 
 ## Phase 10.5 — preflight (before any cluster work)
 

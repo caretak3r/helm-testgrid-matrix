@@ -53,7 +53,7 @@ asserts:
 EOF
 
   run env PATH="$STUB_BIN:$PATH" \
-    CLUSTER_NAME="chart-test-swarm-validation" \
+    CLUSTER_NAME="helm-testgrid-matrix-validation" \
     REPORTS_DIR="$TEST_TMPDIR/reports" \
     "$RUN_SCENARIO" "$s"
 
@@ -83,7 +83,7 @@ asserts:
 EOF
 
   run env PATH="$STUB_BIN:$PATH" \
-    CLUSTER_NAME="chart-test-swarm-validation" \
+    CLUSTER_NAME="helm-testgrid-matrix-validation" \
     REPORTS_DIR="$TEST_TMPDIR/reports" \
     "$RUN_SCENARIO" "$s"
 

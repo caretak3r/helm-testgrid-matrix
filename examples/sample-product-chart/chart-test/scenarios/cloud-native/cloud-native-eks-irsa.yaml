@@ -8,7 +8,7 @@ description: "ServiceAccount with eks.amazonaws.com/role-arn annotation; pod obt
 labels:
   customer: any
   profile: eks
-  chart-test-swarm/target-k8s-version: eks-1.30
+  helm-testgrid-matrix/target-k8s-version: eks-1.30
 cluster:
   provider: eks
   k8s_version: "1.30"

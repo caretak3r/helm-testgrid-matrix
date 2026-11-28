@@ -1,4 +1,4 @@
-# Fixture values scaffolded by chart-test-swarm new.
+# Fixture values scaffolded by helm-testgrid-matrix new.
 # The chartTestSwarm.enabled gate ensures helm-test pods only inject
 # when the test framework is active.
 chartTestSwarm:

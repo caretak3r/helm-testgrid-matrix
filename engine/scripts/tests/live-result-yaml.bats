@@ -127,7 +127,7 @@ name: fake-chart
 version: 0.1.0
 YAML
 
-  cat > "$FAKE_PROJECT/chart-test-swarm.yaml" <<YAML
+  cat > "$FAKE_PROJECT/helm-testgrid-matrix.yaml" <<YAML
 schema_version: 1
 project:
   name: fake
@@ -372,7 +372,7 @@ EOF
 #!/usr/bin/env bash
 case "$*" in
   "get clusters")
-    echo "chart-test-swarm-result-yaml"
+    echo "helm-testgrid-matrix-result-yaml"
     ;;
   "version -q")
     echo "v0.30.0"
@@ -394,7 +394,7 @@ name: runner-test
 version: 0.1.0
 EOF
   echo "{}" > "$project/chart/values.yaml"
-  echo "schema_version: 1" > "$project/chart-test-swarm.yaml"
+  echo "schema_version: 1" > "$project/helm-testgrid-matrix.yaml"
 
   cat > "$scenario" <<'EOF'
 id: mixed-notes
@@ -421,7 +421,7 @@ EOF
   run env PATH="$stub_bin:$PATH" \
     PROJECT_DIR="$project" \
     REPORTS_DIR="$reports" \
-    CLUSTER_NAME="chart-test-swarm-result-yaml" \
+    CLUSTER_NAME="helm-testgrid-matrix-result-yaml" \
     KEEP_CLUSTER=1 \
     "$bash_cmd" "$SCRIPTS_DIR/run-scenario.sh" "$scenario"
   [ "$status" -eq 1 ]

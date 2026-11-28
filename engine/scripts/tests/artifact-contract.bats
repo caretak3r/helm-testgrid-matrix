@@ -41,11 +41,11 @@ teardown() {
   rm -rf "$WORK_DIR" 2>/dev/null || true
   rm -f /tmp/cts-marker-$$ 2>/dev/null || true
 
-  # Clean up any leftover chart-test-swarm- clusters from interrupted tests
-  kind get clusters 2>/dev/null | grep '^chart-test-swarm-' | while read -r c; do
+  # Clean up any leftover helm-testgrid-matrix- clusters from interrupted tests
+  kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | while read -r c; do
     kind delete cluster --name "$c" 2>/dev/null || true
   done
-  minikube delete -p chart-test-swarm-bats-mk 2>/dev/null || true
+  minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------
@@ -105,7 +105,7 @@ teardown() {
 # VAL-ENGINE-035: SKILL.md + workflow.md references resolve to real files
 # ---------------------------------------------------------------------------
 @test "SKILL.md references to integrations resolve to category subdirs" {
-  skill="$ENGINE_DIR/skills/chart-test-swarm/SKILL.md"
+  skill="$ENGINE_DIR/skills/helm-testgrid-matrix/SKILL.md"
   [ -f "$skill" ]
 
   # Check that the category subdir convention is mentioned
@@ -124,7 +124,7 @@ teardown() {
 }
 
 @test "workflow.md references to integrations resolve to category subdirs" {
-  wf="$ENGINE_DIR/skills/chart-test-swarm/references/workflow.md"
+  wf="$ENGINE_DIR/skills/helm-testgrid-matrix/references/workflow.md"
   [ -f "$wf" ]
 
   # No FLAT references remain
@@ -137,7 +137,7 @@ teardown() {
 }
 
 @test "existing primer files live under category subdirs, not top level" {
-  integ_dir="$ENGINE_DIR/skills/chart-test-swarm/references/integrations"
+  integ_dir="$ENGINE_DIR/skills/helm-testgrid-matrix/references/integrations"
   [ -d "$integ_dir" ]
 
   # No .md files at the top level of integrations/

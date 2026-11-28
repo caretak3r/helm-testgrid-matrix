@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
 # dispatch-cleanup-scoping.bats — dispatch-swarm.sh --run must
-#   (a) name per-scenario clusters chart-test-swarm-<run-id-slug>-<index>
+#   (a) name per-scenario clusters helm-testgrid-matrix-<run-id-slug>-<index>
 #       (RUN_ID-scoped, concurrency-safe, prefix-guard compliant)
 #   (b) delete ONLY the exact cluster names this invocation created
 #       (tracked in _CREATED_CLUSTERS), in both the final cleanup and the
 #       SIGINT/SIGTERM handler
-#   (c) never touch unrelated chart-test-swarm-* clusters
-#       (chart-test-swarm-default, another run's chart-test-swarm-other-run-1)
+#   (c) never touch unrelated helm-testgrid-matrix-* clusters
+#       (helm-testgrid-matrix-default, another run's helm-testgrid-matrix-other-run-1)
 #
 # Hermetic: kind is stubbed on PATH (state file + deletion log); run-scenario.sh
 # and cluster-down.sh are stubs. No real clusters or docker containers.
@@ -47,7 +47,7 @@ _setup_fake_kind() {
   mkdir -p "$FAKE_BIN"
   export KIND_STATE="$DISPATCH_TEST_STATE/kind-clusters"
   export KIND_DELETIONS="$DISPATCH_TEST_STATE/kind-deletions.log"
-  printf 'chart-test-swarm-default\nchart-test-swarm-other-run-1\n' > "$KIND_STATE"
+  printf 'helm-testgrid-matrix-default\nhelm-testgrid-matrix-other-run-1\n' > "$KIND_STATE"
   : > "$KIND_DELETIONS"
 
   cat > "$FAKE_BIN/kind" <<'KINDEOF'
@@ -164,7 +164,7 @@ name: fake-chart
 version: 0.1.0
 YAML
 
-  cat > "$FAKE_PROJECT/chart-test-swarm.yaml" <<YAML
+  cat > "$FAKE_PROJECT/helm-testgrid-matrix.yaml" <<YAML
 schema_version: 1
 project:
   name: fake
@@ -219,12 +219,12 @@ _run_dispatch() {
   [ "$status" -eq 0 ]
 
   # run- prefix stripped, timestamp+PID tail kept, index appended
-  echo "$output" | grep -q '==> Cluster: chart-test-swarm-20260601-070133-7511-1'
-  echo "$output" | grep -q '==> Cluster: chart-test-swarm-20260601-070133-7511-2'
+  echo "$output" | grep -q '==> Cluster: helm-testgrid-matrix-20260601-070133-7511-1'
+  echo "$output" | grep -q '==> Cluster: helm-testgrid-matrix-20260601-070133-7511-2'
   # Old index-only names must NOT appear.
   # (Positive count assertion: bats' set -e ignores '!'-negated commands, so a
   #  plain '! grep' here could never fail the test.)
-  [ "$(echo "$output" | grep -c 'Cluster: chart-test-swarm-run-1$')" -eq 0 ]
+  [ "$(echo "$output" | grep -c 'Cluster: helm-testgrid-matrix-run-1$')" -eq 0 ]
 }
 
 @test "explicit RUN_ID with uppercase/underscores is sanitized into the cluster name" {
@@ -236,7 +236,7 @@ _run_dispatch() {
 
   _run_dispatch "My_Run.ID"
   [ "$status" -eq 0 ]
-  echo "$output" | grep -q '==> Cluster: chart-test-swarm-my-run-id-1'
+  echo "$output" | grep -q '==> Cluster: helm-testgrid-matrix-my-run-id-1'
 }
 
 # ---------------------------------------------------------------------------
@@ -256,21 +256,21 @@ _run_dispatch() {
   # Deleted: exactly the two clusters this run created, nothing else.
   # (Positive count assertions throughout: bats' set -e ignores '!'-negated
   #  commands, so '! grep' mid-test could never fail the test.)
-  grep -qx 'chart-test-swarm-20260601-070133-7511-1' "$KIND_DELETIONS"
-  grep -qx 'chart-test-swarm-20260601-070133-7511-2' "$KIND_DELETIONS"
-  [ "$(grep -c 'chart-test-swarm-default' "$KIND_DELETIONS")" -eq 0 ]
-  [ "$(grep -c 'chart-test-swarm-other-run-1' "$KIND_DELETIONS")" -eq 0 ]
+  grep -qx 'helm-testgrid-matrix-20260601-070133-7511-1' "$KIND_DELETIONS"
+  grep -qx 'helm-testgrid-matrix-20260601-070133-7511-2' "$KIND_DELETIONS"
+  [ "$(grep -c 'helm-testgrid-matrix-default' "$KIND_DELETIONS")" -eq 0 ]
+  [ "$(grep -c 'helm-testgrid-matrix-other-run-1' "$KIND_DELETIONS")" -eq 0 ]
   # Every deleted name belongs to this run
-  [ "$(grep -vc '^chart-test-swarm-20260601-070133-7511-' "$KIND_DELETIONS")" -eq 0 ]
+  [ "$(grep -vc '^helm-testgrid-matrix-20260601-070133-7511-' "$KIND_DELETIONS")" -eq 0 ]
 
   # Survivors: the developer's default cluster and the concurrent run's cluster
-  grep -qx 'chart-test-swarm-default' "$KIND_STATE"
-  grep -qx 'chart-test-swarm-other-run-1' "$KIND_STATE"
+  grep -qx 'helm-testgrid-matrix-default' "$KIND_STATE"
+  grep -qx 'helm-testgrid-matrix-other-run-1' "$KIND_STATE"
   # This run's clusters are gone
-  [ "$(grep -c '^chart-test-swarm-20260601-070133-7511-' "$KIND_STATE")" -eq 0 ]
+  [ "$(grep -c '^helm-testgrid-matrix-20260601-070133-7511-' "$KIND_STATE")" -eq 0 ]
 }
 
-@test "SIGTERM mid-run: handler deletes only recorded clusters; chart-test-swarm-default survives" {
+@test "SIGTERM mid-run: handler deletes only recorded clusters; helm-testgrid-matrix-default survives" {
   _has_modern_bash || skip "bash >= 4 required"
   _setup_fake_kind
   _setup_fake_scripts
@@ -286,19 +286,19 @@ _run_dispatch() {
   [ "$(cat "$DISPATCH_TEST_STATE/call_count")" = "1" ]
 
   # The handler removed the one cluster this run had created...
-  grep -qx 'chart-test-swarm-20260601-070133-7511-1' "$KIND_DELETIONS"
+  grep -qx 'helm-testgrid-matrix-20260601-070133-7511-1' "$KIND_DELETIONS"
   # ...and nothing else (positive count form — see note in the test above)
-  [ "$(grep -vc '^chart-test-swarm-20260601-070133-7511-' "$KIND_DELETIONS")" -eq 0 ]
-  grep -qx 'chart-test-swarm-default' "$KIND_STATE"
-  grep -qx 'chart-test-swarm-other-run-1' "$KIND_STATE"
+  [ "$(grep -vc '^helm-testgrid-matrix-20260601-070133-7511-' "$KIND_DELETIONS")" -eq 0 ]
+  grep -qx 'helm-testgrid-matrix-default' "$KIND_STATE"
+  grep -qx 'helm-testgrid-matrix-other-run-1' "$KIND_STATE"
 }
 
 # ---------------------------------------------------------------------------
 # Static source guards (grep the script, per existing repo test style)
 # ---------------------------------------------------------------------------
 
-@test "dispatch-swarm.sh contains no pattern-based chart-test-swarm-* cluster deletion" {
-  run grep -c "grep '\^chart-test-swarm-'" "$SCRIPTS_DIR/dispatch-swarm.sh"
+@test "dispatch-swarm.sh contains no pattern-based helm-testgrid-matrix-* cluster deletion" {
+  run grep -c "grep '\^helm-testgrid-matrix-'" "$SCRIPTS_DIR/dispatch-swarm.sh"
   [ "$output" = "0" ]
 }
 
@@ -309,5 +309,5 @@ _run_dispatch() {
   sed -n '/_exec_cleanup() {/,/^  }/p' "$SCRIPTS_DIR/dispatch-swarm.sh" \
     | grep -q '_cleanup_created_clusters'
   # The composed name embeds the RUN_ID slug
-  grep -q '_cluster_name="chart-test-swarm-${_RUN_SLUG}-${_RUN_IDX}"' "$SCRIPTS_DIR/dispatch-swarm.sh"
+  grep -q '_cluster_name="helm-testgrid-matrix-${_RUN_SLUG}-${_RUN_IDX}"' "$SCRIPTS_DIR/dispatch-swarm.sh"
 }

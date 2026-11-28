@@ -104,8 +104,8 @@ fi
 echo "==> Verifying peer certificate issuer matches ClusterIssuer CA"
 ISSUER_DN=$(kctl -n "${NS}" get secret "${SECRET_NAME}" -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -issuer 2>/dev/null || echo "unknown")
 echo "Cert issuer: ${ISSUER_DN}"
-# The issuer should contain chart-test-swarm-selfsigned or the CA subject
-if echo "${ISSUER_DN}" | grep -qi "chart-test-swarm"; then
+# The issuer should contain helm-testgrid-matrix-selfsigned or the CA subject
+if echo "${ISSUER_DN}" | grep -qi "helm-testgrid-matrix"; then
   echo "PASS: cert issuer matches ClusterIssuer CA"
 else
   echo "NOTE: cert issuer '${ISSUER_DN}' — ClusterIssuer CA may use different DN (informational)"

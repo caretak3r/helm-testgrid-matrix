@@ -1,7 +1,7 @@
 # AKS Azure Policy: ConstraintTemplate and Constraint for requiring
 # specific labels on namespaces. This is a reference fixture; Azure
 # Policy for AKS uses the Gatekeeper v3 ConstraintTemplate format.
-# chart-test-swarm/target-k8s-version: aks-1.30
+# helm-testgrid-matrix/target-k8s-version: aks-1.30
 ---
 apiVersion: templates.gatekeeper.sh/v1
 kind: ConstraintTemplate
@@ -37,7 +37,7 @@ spec:
 apiVersion: constraints.gatekeeper.sh/v1beta1
 kind: K8sAzureRequiredLabels
 metadata:
-  name: chart-test-swarm-azure-policy-required-labels
+  name: helm-testgrid-matrix-azure-policy-required-labels
 spec:
   match:
     kinds:

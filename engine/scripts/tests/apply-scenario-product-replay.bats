@@ -35,11 +35,11 @@ setup() {
 teardown() {
   rm -rf "$WORK_DIR" 2>/dev/null || true
 
-  # Clean up any leftover chart-test-swarm- clusters
-  kind get clusters 2>/dev/null | grep '^chart-test-swarm-' | while read -r c; do
+  # Clean up any leftover helm-testgrid-matrix- clusters
+  kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | while read -r c; do
     kind delete cluster --name "$c" 2>/dev/null || true
   done
-  minikube delete -p chart-test-swarm-bats-mk 2>/dev/null || true
+  minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true
 }
 
 _has_modern_bash() {
@@ -166,7 +166,7 @@ _has_modern_bash() {
     skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
   fi
 
-  local cluster="chart-test-swarm-replay1"
+  local cluster="helm-testgrid-matrix-replay1"
 
   # 1. Run run-scenario.sh to produce an artifacts/ bundle
   local tmp_reports="$WORK_DIR/reports"
@@ -201,7 +201,7 @@ _has_modern_bash() {
   cp -R "$artifact_dir"/* "$replay_dir/"
 
   # 4. Spin up a fresh kind cluster for replay
-  local replay_cluster="chart-test-swarm-replay2"
+  local replay_cluster="helm-testgrid-matrix-replay2"
   run env PROVIDER=kind CLUSTER_NAME="$replay_cluster" \
     K8S_VERSION=v1.30.0 KEEP_CLUSTER=0 \
     $BASH_CMD "$SCRIPTS_DIR/cluster-up.sh"
@@ -248,7 +248,7 @@ _has_modern_bash() {
   fi
 
   # Test that --preinstall-only exits after preinstalls without installing product
-  local cluster="chart-test-swarm-preonly1"
+  local cluster="helm-testgrid-matrix-preonly1"
 
   # Spin up a kind cluster
   run env PROVIDER=kind CLUSTER_NAME="$cluster" \
@@ -292,7 +292,7 @@ _has_modern_bash() {
     skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
   fi
 
-  local cluster="chart-test-swarm-fullapply1"
+  local cluster="helm-testgrid-matrix-fullapply1"
 
   # Spin up a kind cluster
   run env PROVIDER=kind CLUSTER_NAME="$cluster" \
@@ -326,9 +326,9 @@ _has_modern_bash() {
   kind delete cluster --name "$cluster" 2>/dev/null || true
 }
 
-@test "cleanup: no chart-test-swarm- clusters remain after all tests" {
+@test "cleanup: no helm-testgrid-matrix- clusters remain after all tests" {
   local clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^chart-test-swarm-' || true)
+  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
   if [ -n "$clusters" ]; then
     echo "Cleaning up leftover clusters: $clusters" >&2
     echo "$clusters" | while read -r c; do
@@ -336,7 +336,7 @@ _has_modern_bash() {
     done
   fi
 
-  # Final assertion: no chart-test-swarm- clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^chart-test-swarm-' || true)
+  # Final assertion: no helm-testgrid-matrix- clusters
+  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
   [ -z "$clusters" ]
 }

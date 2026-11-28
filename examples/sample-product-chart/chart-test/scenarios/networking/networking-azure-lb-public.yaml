@@ -10,7 +10,7 @@ description: >-
 labels:
   customer: any
   profile: aks
-  chart-test-swarm/target-k8s-version: aks-1.30
+  helm-testgrid-matrix/target-k8s-version: aks-1.30
 cluster:
   provider: aks
   k8s_version: "1.30"

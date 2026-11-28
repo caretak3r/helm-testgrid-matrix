@@ -12,7 +12,7 @@ description: >-
 labels:
   customer: any
   profile: eks
-  chart-test-swarm/target-k8s-version: eks-1.30
+  helm-testgrid-matrix/target-k8s-version: eks-1.30
 cluster:
   provider: eks
   k8s_version: "1.30"
@@ -42,7 +42,7 @@ product:
   namespace: sample
   set:
     gatewayRoute.enabled: "true"
-    gatewayRoute.parentGateway.name: "chart-test-swarm-aws-gateway"
+    gatewayRoute.parentGateway.name: "helm-testgrid-matrix-aws-gateway"
     gatewayRoute.parentGateway.namespace: "<REPLACE_WITH_NAMESPACE>"
 asserts:
   - type: helm-status-deployed

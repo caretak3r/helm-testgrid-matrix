@@ -18,7 +18,7 @@ from typing import Any
 import yaml
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 from testgrid.catalog import catalog_to_yaml, generate_catalog
 
 # ---------------------------------------------------------------------------
@@ -29,7 +29,7 @@ runner = CliRunner()
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 INTEGRATIONS_ROOT = (
-    REPO_ROOT / "engine" / "skills" / "chart-test-swarm" / "references" / "integrations"
+    REPO_ROOT / "engine" / "skills" / "helm-testgrid-matrix" / "references" / "integrations"
 )
 SCHEMA_PATH = REPO_ROOT / "engine" / "templates" / "scenario.schema.json"
 

@@ -42,10 +42,10 @@ echo "PASS: Pod ${POD_NAME} Ready"
 
 echo "==> Phase 3: Verify annotation auto-added by mutating webhook"
 ANNOTATION=$(kctl -n "${NS}" get pod "${POD_NAME}" -o jsonpath='{.metadata.annotations.kyverno\.io/managed-by}' 2>/dev/null)
-if [ "${ANNOTATION}" = "chart-test-swarm" ]; then
-  echo "PASS: annotation kyverno.io/managed-by=chart-test-swarm auto-added by mutating webhook"
+if [ "${ANNOTATION}" = "helm-testgrid-matrix" ]; then
+  echo "PASS: annotation kyverno.io/managed-by=helm-testgrid-matrix auto-added by mutating webhook"
 else
-  echo "FAIL: expected annotation 'chart-test-swarm', got '${ANNOTATION}'" >&2
+  echo "FAIL: expected annotation 'helm-testgrid-matrix', got '${ANNOTATION}'" >&2
   kctl -n "${NS}" get pod "${POD_NAME}" -o jsonpath='{.metadata.annotations}' >&2
   exit 1
 fi

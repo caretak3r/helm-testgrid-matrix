@@ -4,7 +4,7 @@ Behavioral validation assertions for Milestone 7 — policy-engine integrations:
 F7.1 `opa-gatekeeper`, F7.2 `kyverno`.
 
 All cluster operations are executed on a kind cluster whose name matches
-`chart-test-swarm-<id>`. Admission-rejection assertions use `kubectl
+`helm-testgrid-matrix-<id>`. Admission-rejection assertions use `kubectl
 --dry-run=server` so they exercise the live admission webhook without
 mutating cluster state.
 
@@ -16,7 +16,7 @@ The primer markdown file MUST exist at the canonical post-reorg path under the
 model (soft checks surface chart non-compliances), and helm-test pattern using
 ConstraintTemplates + Constraints with dry-run server-side apply.
 Tool: bash
-Evidence: file(engine/skills/chart-test-swarm/references/integrations/policy/opa-gatekeeper.md)
+Evidence: file(engine/skills/helm-testgrid-matrix/references/integrations/policy/opa-gatekeeper.md)
 
 ### VAL-POLICY-002: kyverno primer authored
 A new Kyverno primer MUST exist documenting the kyverno helm chart preinstall,
@@ -24,7 +24,7 @@ feasibility checklist, helm-test pattern for ClusterPolicy authoring + dry-run
 admission probing, and failure-mode discussion (webhook timeout, policy-report
 lag, image-verify keyring trust).
 Tool: bash
-Evidence: file(engine/skills/chart-test-swarm/references/integrations/policy/kyverno.md)
+Evidence: file(engine/skills/helm-testgrid-matrix/references/integrations/policy/kyverno.md)
 
 ### VAL-POLICY-003: every policy scenario YAML validates against schema
 Each scenario file produced for F7.1/F7.2 (8 variants combined) MUST parse
@@ -34,7 +34,7 @@ Tool: jsonschema
 Evidence: terminal-output — exit code 0; no error lines per file
 
 ### VAL-POLICY-004: opa-gatekeeper has 3-4 schema-valid variants
-Scenarios named `policy-opa-gatekeeper-{required-labels,image-allowlist,resource-limits,sync-config}.yaml` MUST exist under `examples/sample-product-chart/chart-test/scenarios/`, each with `cluster.provider: kind`, designed to be invoked with the `CLUSTER_NAME` env var matching `^chart-test-swarm-[a-z0-9-]+$`, and a `cluster.preinstall` entry pulling the `gatekeeper/gatekeeper` helm chart at the pinned version from the primer.
+Scenarios named `policy-opa-gatekeeper-{required-labels,image-allowlist,resource-limits,sync-config}.yaml` MUST exist under `examples/sample-product-chart/chart-test/scenarios/`, each with `cluster.provider: kind`, designed to be invoked with the `CLUSTER_NAME` env var matching `^helm-testgrid-matrix-[a-z0-9-]+$`, and a `cluster.preinstall` entry pulling the `gatekeeper/gatekeeper` helm chart at the pinned version from the primer.
 Tool: yq
 Evidence: file(examples/sample-product-chart/chart-test/scenarios/policy-opa-gatekeeper-*.yaml) for each of the 4 variants
 

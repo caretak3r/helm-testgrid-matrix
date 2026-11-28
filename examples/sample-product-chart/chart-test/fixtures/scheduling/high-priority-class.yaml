@@ -4,7 +4,7 @@ kind: PriorityClass
 metadata:
   name: high-priority
   labels:
-    app.kubernetes.io/managed-by: chart-test-swarm
+    app.kubernetes.io/managed-by: helm-testgrid-matrix
 value: 1000000
 globalDefault: false
-description: "High priority class for chart-test-swarm integration testing."
+description: "High priority class for helm-testgrid-matrix integration testing."

@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 
 # ── paths ──────────────────────────────────────────────────────────────────
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -109,7 +109,7 @@ class TestAuthorInvokesLLMCmd:
 
         Validated via static grep — no need for runtime network inspection.
         """
-        src_dir = REPO_ROOT / "engine" / "testgrid" / "src" / "chart_test_swarm"
+        src_dir = REPO_ROOT / "engine" / "testgrid" / "src" / "helm_testgrid_matrix"
         # Walk all .py files
         for py_file in src_dir.rglob("*.py"):
             content = py_file.read_text()

@@ -52,7 +52,7 @@ spec:
   duration: 24h
   renewBefore: 12h
   issuerRef:
-    name: chart-test-swarm-selfsigned
+    name: helm-testgrid-matrix-selfsigned
     kind: ClusterIssuer
   commonName: "${GW_HOST}"
   dnsNames:
@@ -232,7 +232,7 @@ echo "Peer cert issuer: ${RAW_ISSUER}"
 kctl -n "${NS}" delete pod "${CURL_POD}" --ignore-not-found --grace-period=0 --force 2>/dev/null || true
 
 # The issuer should contain the ClusterIssuer name or the commonName
-if echo "${RAW_ISSUER}" | grep -qi "chart-test-swarm\|${GW_HOST}"; then
+if echo "${RAW_ISSUER}" | grep -qi "helm-testgrid-matrix\|${GW_HOST}"; then
   echo "PASS: peer certificate issued by expected issuer"
 else
   echo "NOTE: peer certificate issuer not matching expected pattern: ${RAW_ISSUER}"

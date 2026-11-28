@@ -1,4 +1,4 @@
-# chart-test-swarm
+# helm-testgrid-matrix
 
 Swarm-test framework for product Helm charts. Validates a chart against
 many customer-shaped cluster scenarios (preinstalled addons like
@@ -11,9 +11,9 @@ product chart can plug in.
 ## How it works
 
 ```
-consumer chart repo                 chart-test-swarm engine
+consumer chart repo                 helm-testgrid-matrix engine
 └── chart-test/                     └── engine/
-    ├── chart-test-swarm.yaml  ──▶      ├── scripts/    (cluster lifecycle, scenario runner, dispatch, dashboard, benchmark)
+    ├── helm-testgrid-matrix.yaml  ──▶      ├── scripts/    (cluster lifecycle, scenario runner, dispatch, dashboard, benchmark)
     ├── scenarios/*.yaml                ├── asserts/    (60+ assertion scripts)
     ├── fixtures/*.yaml                 ├── templates/  (scenario schema, agent-brief, CI)
     └── assertions/*.sh                 ├── skills/     (integration primers + /helm-swarm-test)
@@ -35,7 +35,7 @@ integration + capability + gap-probe scenarios for end-to-end validation.
 
 | Script | Purpose |
 |--------|---------|
-| `cluster-up.sh` | Create a cluster (kind or minikube) with `chart-test-swarm-*` name prefix enforcement |
+| `cluster-up.sh` | Create a cluster (kind or minikube) with `helm-testgrid-matrix-*` name prefix enforcement |
 | `cluster-down.sh` | Idempotent teardown -- safe to re-run on already-removed clusters |
 | `apply-scenario.sh` | Apply a single scenario to a live cluster |
 | `run-scenario.sh` | Execute scenario + assertions, produce artifact bundle |
@@ -151,7 +151,7 @@ project, with the consumer winning on conflict:
 ## Dashboard
 
 `engine/testgrid/` -- Python (Jinja2 + Typer) static HTML dashboard
-served via `chart-test-swarm dashboard`. Consistent top nav bar on all
+served via `helm-testgrid-matrix dashboard`. Consistent top nav bar on all
 pages (Home, Matrix, Runs, Recommendations, Versions).
 
 **Home page** — navigation cards for Support Matrix, Run History,
@@ -203,7 +203,7 @@ from test runs and:
 
 ## Fix Workflow
 
-`chart-test-swarm fix <rec-id>` drives LLM-powered chart fixes:
+`helm-testgrid-matrix fix <rec-id>` drives LLM-powered chart fixes:
 
 1. Reads `.fix-prompt.json` for the recommendation
 2. Invokes `CTS_LLM_CMD` with the fix prompt
@@ -216,12 +216,12 @@ from test runs and:
 
 ## Agentic Test Loop
 
-`chart-test-swarm test` runs the entire lifecycle against **any** chart
+`helm-testgrid-matrix test` runs the entire lifecycle against **any** chart
 as a single command, reusing the engine scripts, recommendations
 engine, fix workflow, and dashboard builder:
 
 1. `verify` preflight — aborts (non-zero, no cluster) if it fails
-2. `cluster-up` once with a validated `chart-test-swarm-*` cluster name
+2. `cluster-up` once with a validated `helm-testgrid-matrix-*` cluster name
 3. Discover scenarios (filtered by `--suite`, or all)
 4. Run each scenario in catalog order; a FAIL never aborts the matrix
 5. For each FAIL (unless `--no-fix`): a bounded fix sub-loop
@@ -238,17 +238,17 @@ engine, fix workflow, and dashboard builder:
 ### `/helm-swarm-test` skill
 
 `engine/skills/helm-swarm-test/` is a portable, LLM-agnostic skill
-(`SKILL.md` + `command.md`) that wraps `chart-test-swarm test` for any
+(`SKILL.md` + `command.md`) that wraps `helm-testgrid-matrix test` for any
 agentic harness (Droid, Claude Code, opencode, gemini). It is
-chart-agnostic — the target chart is resolved via `chart-test-swarm.yaml`
+chart-agnostic — the target chart is resolved via `helm-testgrid-matrix.yaml`
 / `--project-dir` / `PROJECT_DIR` — and documents two modes:
 
-- **Interactive (agent-as-LLM):** run `chart-test-swarm test --no-fix
+- **Interactive (agent-as-LLM):** run `helm-testgrid-matrix test --no-fix
   --keep-cluster`, then the agent reads each open chart-fix
   recommendation, applies a chart-directory-only edit with its own file
   tools, re-runs the scenario, and rebuilds the dashboard.
 - **Headless / CI:** set `CTS_LLM_CMD` to a non-interactive agent
-  invocation and run `chart-test-swarm test` so the CLI auto-fixes with
+  invocation and run `helm-testgrid-matrix test` so the CLI auto-fixes with
   no human in the loop.
 
 `command.md` is self-contained and copyable into any tool's commands
@@ -281,12 +281,12 @@ truth for which scenarios exist and which integrations they exercise.
 
 ## CLI
 
-`chart-test-swarm` Typer-based CLI with subcommands:
+`helm-testgrid-matrix` Typer-based CLI with subcommands:
 
 | Command | Description |
 |---------|-------------|
 | `run` | Dispatch scenarios with `--scenario`, `--integration`, `--backend`, `--parallelism`, `--cluster-name`, `--reports-dir`, `--include-cloud-native` |
-| `test` | Agentic full-matrix loop: verify → cluster-up → discover → run every scenario → auto-fix FAILs in-flight (bounded) → progressive dashboard rebuilds → summary → teardown. Flags: `--suite`, `--max-fix-attempts` (default 2), `--no-fix`, `--rebuild-interval` (default 5), `--parallelism` (default 1), `--cluster-name` (default `chart-test-swarm-default`), `--backend` (default `kind`), `--keep-cluster`, `--project-dir`, `--reports-dir` |
+| `test` | Agentic full-matrix loop: verify → cluster-up → discover → run every scenario → auto-fix FAILs in-flight (bounded) → progressive dashboard rebuilds → summary → teardown. Flags: `--suite`, `--max-fix-attempts` (default 2), `--no-fix`, `--rebuild-interval` (default 5), `--parallelism` (default 1), `--cluster-name` (default `helm-testgrid-matrix-default`), `--backend` (default `kind`), `--keep-cluster`, `--project-dir`, `--reports-dir` |
 | `dashboard` | Build and serve dashboard with `--reports-dir`, `--project-dir`, `--watch`, `--interval`, `--serve`, `--port`; pages: Home, Getting Started, Support Matrix, Run History, Run Detail, Recommendations, Versions |
 | `new <category>/<integration>` | Scaffold fixture + scenario + smoke script from templates |
 | `list integrations` | Discover available integration primers |
@@ -313,7 +313,7 @@ scenarios validate against `engine/templates/scenario.schema.json`.
 
 ## Integration primers
 
-`engine/skills/chart-test-swarm/references/integrations/` provides
+`engine/skills/helm-testgrid-matrix/references/integrations/` provides
 reference documentation organized by category:
 
 ```
@@ -338,7 +338,7 @@ Cluster prerequisites / Variants / Assertions / Known gotchas.
 
 ## Authoring kit
 
-`chart-test-swarm new <category>/<integration>` scaffolds a new scenario
+`helm-testgrid-matrix new <category>/<integration>` scaffolds a new scenario
 directory with fixture YAML, scenario YAML, and smoke assertion script
 from templates, so adding coverage for a new integration is a single
 command.
@@ -355,37 +355,37 @@ make swarm SUITE=pr-subset PROJECT=examples/sample-product-chart
 
 ```bash
 # Run a single scenario
-chart-test-swarm run --scenario <path>
+helm-testgrid-matrix run --scenario <path>
 
 # Run all scenarios for an integration
-chart-test-swarm run --integration <name>
+helm-testgrid-matrix run --integration <name>
 
 # Run all local scenarios on kind
-chart-test-swarm run --all --backend kind
+helm-testgrid-matrix run --all --backend kind
 
 # Agentic full-matrix loop against any chart (verify → up → run → fix → dashboard → teardown)
-chart-test-swarm test --project-dir examples/sample-product-chart --suite pr-subset
+helm-testgrid-matrix test --project-dir examples/sample-product-chart --suite pr-subset
 
 # Report-only matrix run, keep the cluster up for inspection
-chart-test-swarm test --no-fix --keep-cluster
+helm-testgrid-matrix test --no-fix --keep-cluster
 
 # Build and watch dashboard (rebuilds every 30s)
-chart-test-swarm dashboard --watch --interval 30
+helm-testgrid-matrix dashboard --watch --interval 30
 
 # Serve dashboard on port 8080
-chart-test-swarm dashboard --serve --port 8080
+helm-testgrid-matrix dashboard --serve --port 8080
 
 # Apply LLM-driven fix to a recommendation
-chart-test-swarm fix <rec-id>
+helm-testgrid-matrix fix <rec-id>
 
 # Scaffold a new scenario
-chart-test-swarm new policy/kyverno
+helm-testgrid-matrix new policy/kyverno
 
 # List available integration primers
-chart-test-swarm list integrations
+helm-testgrid-matrix list integrations
 
 # Non-interactive scenario selection
-chart-test-swarm generate pick --category certificates --integration cert-manager
+helm-testgrid-matrix generate pick --category certificates --integration cert-manager
 ```
 
 ## Build and test
@@ -401,10 +401,10 @@ bats engine/scripts/tests engine/asserts/tests
 uv run --directory engine/testgrid pytest -n 2
 
 # Type checking
-uv run --directory engine/testgrid mypy src/testgrid src/chart_test_swarm
+uv run --directory engine/testgrid mypy src/testgrid src/helm_testgrid_matrix
 
 # Python linting
-uv run --directory engine/testgrid ruff check src/testgrid src/chart_test_swarm
+uv run --directory engine/testgrid ruff check src/testgrid src/helm_testgrid_matrix
 
 # Shell linting
 shellcheck engine/scripts/*.sh engine/asserts/*.sh

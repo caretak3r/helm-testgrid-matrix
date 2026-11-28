@@ -7,7 +7,7 @@ dashboard so you watch the PASS rate climb, print a summary, and tear
 down the cluster.
 
 This command is a **wrapper** (command → agent → skill). It invokes the
-`helm-swarm-test` skill, which wraps the `chart-test-swarm test` CLI.
+`helm-swarm-test` skill, which wraps the `helm-testgrid-matrix test` CLI.
 
 ## Usage
 
@@ -17,7 +17,7 @@ This command is a **wrapper** (command → agent → skill). It invokes the
                  [--keep-cluster] [--rebuild-interval <N>]
 ```
 
-All flags are passed through to `chart-test-swarm test`. The most common
+All flags are passed through to `helm-testgrid-matrix test`. The most common
 invocations are:
 
 | Command | What it does |
@@ -36,7 +36,7 @@ The target chart project is resolved in this order:
 2.  `PROJECT_DIR` environment variable
 3.  Current working directory (default)
 
-The resolved directory must contain a `chart-test-swarm.yaml`
+The resolved directory must contain a `helm-testgrid-matrix.yaml`
 configuration file and a populated `chart-test/scenarios/` catalog
 (or a `scenarios_dir` override in the config).
 
@@ -49,12 +49,12 @@ up the cluster, runs the matrix without auto-fixing, then iterates
 through open recommendations applying chart-only edits and re-running
 scenarios one at a time:
 
-1.  `chart-test-swarm test --no-fix --keep-cluster`
+1.  `helm-testgrid-matrix test --no-fix --keep-cluster`
 2.  For each open chart-fix recommendation:
     - Read the fix prompt from `reports/fixes/<rec-id>/.fix-prompt.json`
     - Apply the edit to the chart directory only
-    - `chart-test-swarm run -s <scenario>.yaml`
-    - `chart-test-swarm dashboard`
+    - `helm-testgrid-matrix run -s <scenario>.yaml`
+    - `helm-testgrid-matrix dashboard`
 3.  Tear down the cluster (unless explicitly kept)
 
 ### Headless / CI
@@ -64,13 +64,13 @@ one shot:
 
 ```bash
 export CTS_LLM_CMD="<your-agent-cli>"
-chart-test-swarm test
+helm-testgrid-matrix test
 ```
 
 The CLI auto-fixes with no human intervention. All fixes are bounded by
 `--max-fix-attempts` (default: 2) and restricted to the chart directory.
 
-## Key flags (from chart-test-swarm test --help)
+## Key flags (from helm-testgrid-matrix test --help)
 
 | Flag | Default | Description |
 |---|---|---|
@@ -79,7 +79,7 @@ The CLI auto-fixes with no human intervention. All fixes are bounded by
 | `--no-fix` | off | Run and report only; never invoke LLM |
 | `--rebuild-interval N` | 5 | Rebuild dashboard every N scenarios |
 | `--parallelism N` | 1 | Concurrent scenarios for plain runs |
-| `--cluster-name NAME` | chart-test-swarm-default | Cluster name |
+| `--cluster-name NAME` | helm-testgrid-matrix-default | Cluster name |
 | `--backend PROVIDER` | kind | kind \| minikube \| k3d |
 | `--keep-cluster` | off | Skip teardown at the end |
 | `--project-dir DIR` | cwd | Consumer chart project root |

@@ -384,11 +384,11 @@ class TestFixButton:
         assert not fix_file.is_file()
 
     def test_cli_command_displayed_in_html(self, tmp_path: Path) -> None:
-        """HTML shows CLI command 'chart-test-swarm fix <rec-id>'."""
+        """HTML shows CLI command 'helm-testgrid-matrix fix <rec-id>'."""
         rec_id = "rec-abc123def456"
         recs = [_make_rec(rec_id=rec_id, status="open")]
         html = _render_html(recs, tmp_path)
-        assert f"chart-test-swarm fix {rec_id}" in html
+        assert f"helm-testgrid-matrix fix {rec_id}" in html
 
     def test_fix_prompt_file_has_project_relative_chart_path(self, tmp_path: Path) -> None:
         """.fix-prompt.json chart_path is project-relative (just 'chart').

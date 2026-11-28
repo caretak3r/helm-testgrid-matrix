@@ -1,4 +1,4 @@
-"""testgrid CLI — build static HTML dashboards from chart-test-swarm runs."""
+"""testgrid CLI — build static HTML dashboards from helm-testgrid-matrix runs."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from .render import (
 )
 from .versions import get_resolved_config, load_project_overrides
 
-# chart-test-swarm repo root: cli.py is at engine/testgrid/src/testgrid/cli.py
+# helm-testgrid-matrix repo root: cli.py is at engine/testgrid/src/testgrid/cli.py
 DEFAULT_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_REPORTS = DEFAULT_ROOT / "reports"
 DEFAULT_OUT = DEFAULT_ROOT / "engine" / "testgrid" / "dist"

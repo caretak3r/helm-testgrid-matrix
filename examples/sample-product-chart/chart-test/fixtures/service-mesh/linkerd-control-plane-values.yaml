@@ -1,4 +1,4 @@
-# Linkerd control-plane values for chart-test-swarm kind clusters.
+# Linkerd control-plane values for helm-testgrid-matrix kind clusters.
 # Certs and keys are generated at runtime by the linkerd-gen-certs.sh assertion script.
 # REPLACE_AT_RUNTIME markers are substituted with ephemeral ECDSA P-256 certs.
 # DO NOT add real private key material to this file.

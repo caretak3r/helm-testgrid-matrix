@@ -5,7 +5,7 @@ metadata:
   name: sample
   labels:
     app.kubernetes.io/instance: sample
-    app.kubernetes.io/managed-by: chart-test-swarm
+    app.kubernetes.io/managed-by: helm-testgrid-matrix
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -14,7 +14,7 @@ metadata:
   namespace: sample
   labels:
     app.kubernetes.io/instance: sample
-    app.kubernetes.io/managed-by: chart-test-swarm
+    app.kubernetes.io/managed-by: helm-testgrid-matrix
 rules:
   - apiGroups: [""]
     resources: ["pods"]
@@ -30,7 +30,7 @@ metadata:
   namespace: sample
   labels:
     app.kubernetes.io/instance: sample
-    app.kubernetes.io/managed-by: chart-test-swarm
+    app.kubernetes.io/managed-by: helm-testgrid-matrix
 subjects:
   - kind: ServiceAccount
     name: sample

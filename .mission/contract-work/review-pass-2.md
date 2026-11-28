@@ -13,7 +13,7 @@ flows (CLI ↔ engine ↔ dashboard ↔ LLM) are well integrated.
 That said, two real cross-cutting consistency defects in the contract were
 discovered during this pass. First, scenario file paths are inconsistent: the
 ENGINE/CERT/INGRESS/GW assertions use `examples/sample-product-chart/chart-test/scenarios/`
-(which matches the actual repo state and the project's `chart-test-swarm.yaml`
+(which matches the actual repo state and the project's `helm-testgrid-matrix.yaml`
 config `scenarios_dir: chart-test/scenarios`), while MESH/POLICY/CLOUD/CROSS
 assertions use the bare `examples/sample-product-chart/scenarios/`. Second,
 field naming is split: ENGINE/CERT/INGRESS/GW use the actual schema field names
@@ -45,10 +45,10 @@ style is preserved across mission edits.
 ### VAL-LLM-022: `generate explore` rejects mid-iteration scenarios that fail prefix/schema validation before any cluster spin-up
 With `CTS_LLM_CMD` set to a stub that on iteration 1 proposes a schema-valid
 scenario (PASS), and on iteration 2 proposes a scenario with `cluster.name:
-escaped-cluster` (no `chart-test-swarm-` prefix), running `chart-test-swarm
+escaped-cluster` (no `helm-testgrid-matrix-` prefix), running `helm-testgrid-matrix
 generate explore --chart <path> --integrations <list> --max-iterations 3`
 results in: (a) iteration 1 runs to completion creating a single
-`chart-test-swarm-*` kind cluster (verifiable via `kind get clusters`
+`helm-testgrid-matrix-*` kind cluster (verifiable via `kind get clusters`
 mid-iteration), (b) iteration 2 fails validation BEFORE any cluster work is
 attempted (verifiable: no `kind create cluster` / `minikube start` invocation
 recorded by the PATH stub for iteration 2), (c) the iteration-2 entry in the
@@ -67,7 +67,7 @@ for a prefix-violating cluster to leak through, because the LLM is in the
 generator loop and a worker may forget to re-validate per-iteration output.
 
 ### VAL-CLI-024: `list integrations` enumerates all six expected category subdirectories
-Running `chart-test-swarm list integrations` against a populated production
+Running `helm-testgrid-matrix list integrations` against a populated production
 integrations tree (post-F1.3 reorg) emits at least one line per the six
 expected categories: `certificates`, `ingress-controllers`, `gateway-api`,
 `service-mesh`, `policy`, `cloud-native`. The output is sorted deterministically,
@@ -75,7 +75,7 @@ and no spurious top-level categories (e.g. legacy unmoved primers) appear.
 Pass requires: all six categories present in the output AND no top-level
 categories outside the expected set.
 Tool: bash
-Evidence: terminal-output (`chart-test-swarm list integrations | awk '{print $1}' | sort -u` produces the exact set `{certificates, ingress-controllers, gateway-api, service-mesh, policy, cloud-native}`)
+Evidence: terminal-output (`helm-testgrid-matrix list integrations | awk '{print $1}' | sort -u` produces the exact set `{certificates, ingress-controllers, gateway-api, service-mesh, policy, cloud-native}`)
 Rationale: VAL-CLI-012 verifies the listing mechanic against a synthetic two-category
 fixture, but does not assert that the production tree's six categories are
 discoverable. A worker who forgets to add `cloud-native/` to the walked
@@ -83,7 +83,7 @@ directories would silently break the dashboard's authored-only filter.
 
 ### VAL-CROSS-030: Pre-F1.2 scenarios (no raw_manifest, only helm preinstall items) continue to validate without modification
 A scenario authored prior to F1.2 (canonical example: the pre-mission
-`examples/sample-product-chart/chart-test-swarm/scenarios/customer-A-istio.yaml`
+`examples/sample-product-chart/helm-testgrid-matrix/scenarios/customer-A-istio.yaml`
 shape — only helm preinstall items, `additionalProperties:false` on the helm
 preinstall shape, no `kind:` discriminator) MUST continue to validate against
 the post-F1.2 schema (`engine/templates/scenario.schema.json`) with exit 0.
@@ -121,7 +121,7 @@ dry-runs are combined and would otherwise cause a silent template loop bug.
 
 - **Issue 1 (HIGH): Scenario path inconsistency across areas.** ENGINE/CERT/INGRESS/GW
   assertions use `examples/sample-product-chart/chart-test/scenarios/`
-  (matches the actual repo + `examples/sample-product-chart/chart-test-swarm.yaml`'s
+  (matches the actual repo + `examples/sample-product-chart/helm-testgrid-matrix.yaml`'s
   `scenarios_dir: chart-test/scenarios`). MESH/POLICY/CLOUD/CROSS-012 assertions
   use the bare `examples/sample-product-chart/scenarios/` form. Specifically affected
   assertions: VAL-MESH-005, VAL-MESH-006, VAL-MESH-007, VAL-MESH-021, VAL-POLICY-004,
@@ -160,7 +160,7 @@ dry-runs are combined and would otherwise cause a silent template loop bug.
 - **Issue 4 (LOW): VAL-DASH-022 / VAL-DASH-023 / VAL-CLI-022 anchor to specific
   source lines/paths.** These assertions reference paths such as
   `engine/testgrid/src/testgrid/collect.py line 25` and
-  `engine/cli/src/chart_test_swarm/forward.py` that are implementation-detail
+  `engine/cli/src/helm_testgrid_matrix/forward.py` that are implementation-detail
   anchors. The behavioral side of each assertion is sound (synthetic input +
   observed rendered output), but the line-number/path references will go stale
   if the implementation reshuffles files. Recommend keeping the behavioral

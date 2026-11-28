@@ -4,7 +4,7 @@ Coverage: F5.1 envoy-gateway primer + variants, F5.2 istio-gateway-api primer + 
 F5.3 contour-gateway-api primer + variants.
 
 All cluster operations referenced below run on a cluster whose name matches
-`^chart-test-swarm-[a-z0-9-]+$`. Scenario YAMLs live under
+`^helm-testgrid-matrix-[a-z0-9-]+$`. Scenario YAMLs live under
 `examples/sample-product-chart/chart-test/scenarios/` and are validated against
 `engine/templates/scenario.schema.json`. Each implementation's CRDs from
 `kubernetes-sigs/gateway-api` (`gateway.networking.k8s.io/v1`) are installed via a
@@ -16,9 +16,9 @@ or the controller pod IP directly (kind has no LoadBalancer).
 ### Structural / artifact assertions (per integration)
 
 ### VAL-GW-001: envoy-gateway primer exists, uses OCI chart ref, and documents GatewayClass name
-The primer at `engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md` exists, is non-empty, references the OCI chart `oci://docker.io/envoyproxy/gateway-helm` (F1.2 fix — the older `https://gateway.envoyproxy.io/helm-chart` URL is defunct), and notes the expected GatewayClass name (`envoy`) plus its `controllerName` (`gateway.envoyproxy.io/gatewayclass-controller`). It documents what + when + how.
+The primer at `engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md` exists, is non-empty, references the OCI chart `oci://docker.io/envoyproxy/gateway-helm` (F1.2 fix — the older `https://gateway.envoyproxy.io/helm-chart` URL is defunct), and notes the expected GatewayClass name (`envoy`) plus its `controllerName` (`gateway.envoyproxy.io/gatewayclass-controller`). It documents what + when + how.
 Tool: bash
-Evidence: file(`engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md`), terminal-output of `grep -F 'oci://docker.io/envoyproxy/gateway-helm' engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md` returns ≥ 1 match, terminal-output of `grep -F 'gateway.envoyproxy.io/gatewayclass-controller' engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md` returns ≥ 1 match, terminal-output of `! grep -F 'gateway.envoyproxy.io/helm-chart' engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md` (i.e. the old URL is NOT present)
+Evidence: file(`engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md`), terminal-output of `grep -F 'oci://docker.io/envoyproxy/gateway-helm' engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md` returns ≥ 1 match, terminal-output of `grep -F 'gateway.envoyproxy.io/gatewayclass-controller' engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md` returns ≥ 1 match, terminal-output of `! grep -F 'gateway.envoyproxy.io/helm-chart' engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md` (i.e. the old URL is NOT present)
 
 ### VAL-GW-002: envoy-gateway scenario YAMLs exist (≥ 3 variants)
 At least three scenario files exist matching `examples/sample-product-chart/chart-test/scenarios/gateway-api-envoy-gateway-*.yaml`, covering httproute, grpcroute, and security-policy-attach variants. Each file's `cluster.preinstall` list includes a `raw_manifest` item delivering the Gateway API CRDs AND a helm item for the envoy-gateway OCI chart.
@@ -26,9 +26,9 @@ Tool: bash
 Evidence: terminal-output of `ls examples/sample-product-chart/chart-test/scenarios/gateway-api-envoy-gateway-*.yaml | wc -l` ≥ 3, terminal-output of `for f in examples/sample-product-chart/chart-test/scenarios/gateway-api-envoy-gateway-*.yaml; do yq '.cluster.preinstall[] | select(.kind == "raw_manifest")' "$f"; done` returns ≥ 1 raw_manifest item per scenario
 
 ### VAL-GW-003: istio-gateway-api primer exists and documents GatewayClass name
-The primer at `engine/skills/chart-test-swarm/references/integrations/gateway-api/istio-gateway-api.md` exists, is non-empty, references the `istio/base` + `istio/istiod` Helm charts in the preinstall section, and notes the expected GatewayClass name (`istio`) along with its `controllerName` (`istio.io/gateway-controller`). It explains how Istio's Gateway-API mode differs from its classic ingress-gateway mode.
+The primer at `engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/istio-gateway-api.md` exists, is non-empty, references the `istio/base` + `istio/istiod` Helm charts in the preinstall section, and notes the expected GatewayClass name (`istio`) along with its `controllerName` (`istio.io/gateway-controller`). It explains how Istio's Gateway-API mode differs from its classic ingress-gateway mode.
 Tool: bash
-Evidence: file(`engine/skills/chart-test-swarm/references/integrations/gateway-api/istio-gateway-api.md`), terminal-output of `grep -E 'gatewayClassName:\s+istio' engine/skills/chart-test-swarm/references/integrations/gateway-api/istio-gateway-api.md` returns ≥ 1 match, terminal-output of `grep -F 'istio.io/gateway-controller' engine/skills/chart-test-swarm/references/integrations/gateway-api/istio-gateway-api.md` returns ≥ 1 match
+Evidence: file(`engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/istio-gateway-api.md`), terminal-output of `grep -E 'gatewayClassName:\s+istio' engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/istio-gateway-api.md` returns ≥ 1 match, terminal-output of `grep -F 'istio.io/gateway-controller' engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/istio-gateway-api.md` returns ≥ 1 match
 
 ### VAL-GW-004: istio-gateway-api scenario YAMLs exist (≥ 3 variants)
 At least three scenario files exist matching `examples/sample-product-chart/chart-test/scenarios/gateway-api-istio-gateway-api-*.yaml`, covering basic-gateway, multi-listener, and backend-tls-policy variants. Each scenario's `cluster.preinstall` installs `istio/base` + `istio/istiod` and includes a `raw_manifest` item for Gateway API CRDs.
@@ -36,9 +36,9 @@ Tool: bash
 Evidence: terminal-output of `ls examples/sample-product-chart/chart-test/scenarios/gateway-api-istio-gateway-api-*.yaml | wc -l` ≥ 3
 
 ### VAL-GW-005: contour-gateway-api primer exists and documents GatewayClass name
-The primer at `engine/skills/chart-test-swarm/references/integrations/gateway-api/contour-gateway-api.md` exists, is non-empty, references the Contour Helm chart with Gateway-API provisioner enabled, and notes the expected GatewayClass name (`contour`) along with its `controllerName` (`projectcontour.io/gateway-controller`). It explains how Contour's Gateway-API mode differs from its HTTPProxy mode (covered by VAL-INGRESS-005).
+The primer at `engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/contour-gateway-api.md` exists, is non-empty, references the Contour Helm chart with Gateway-API provisioner enabled, and notes the expected GatewayClass name (`contour`) along with its `controllerName` (`projectcontour.io/gateway-controller`). It explains how Contour's Gateway-API mode differs from its HTTPProxy mode (covered by VAL-INGRESS-005).
 Tool: bash
-Evidence: file(`engine/skills/chart-test-swarm/references/integrations/gateway-api/contour-gateway-api.md`), terminal-output of `grep -E 'gatewayClassName:\s+contour' engine/skills/chart-test-swarm/references/integrations/gateway-api/contour-gateway-api.md` returns ≥ 1 match, terminal-output of `grep -F 'projectcontour.io/gateway-controller' engine/skills/chart-test-swarm/references/integrations/gateway-api/contour-gateway-api.md` returns ≥ 1 match
+Evidence: file(`engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/contour-gateway-api.md`), terminal-output of `grep -E 'gatewayClassName:\s+contour' engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/contour-gateway-api.md` returns ≥ 1 match, terminal-output of `grep -F 'projectcontour.io/gateway-controller' engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/contour-gateway-api.md` returns ≥ 1 match
 
 ### VAL-GW-006: contour-gateway-api scenario YAMLs exist (≥ 3 variants)
 At least three scenario files exist matching `examples/sample-product-chart/chart-test/scenarios/gateway-api-contour-gateway-api-*.yaml`, covering basic, response-header-modifier, and route-precedence variants.
@@ -48,7 +48,7 @@ Evidence: terminal-output of `ls examples/sample-product-chart/chart-test/scenar
 ### Variant execution assertions (envoy-gateway)
 
 ### VAL-GW-007: envoy-gateway-httproute scenario admits Gateway and routes HTTP
-Running `bash engine/scripts/run-scenario.sh examples/sample-product-chart/chart-test/scenarios/gateway-api-envoy-gateway-httproute.yaml` against a `chart-test-swarm-<test-id>` kind cluster results in `status: PASS`. The cluster shows: GatewayClass `envoy` with `Accepted: True`; a Gateway with `Programmed: True`; an HTTPRoute with `parents[0].conditions[type=Accepted].status == True`; HTTP curl to the gateway address returns `HTTP/1.1 200` from the product backend.
+Running `bash engine/scripts/run-scenario.sh examples/sample-product-chart/chart-test/scenarios/gateway-api-envoy-gateway-httproute.yaml` against a `helm-testgrid-matrix-<test-id>` kind cluster results in `status: PASS`. The cluster shows: GatewayClass `envoy` with `Accepted: True`; a Gateway with `Programmed: True`; an HTTPRoute with `parents[0].conditions[type=Accepted].status == True`; HTTP curl to the gateway address returns `HTTP/1.1 200` from the product backend.
 Tool: run-scenario.sh
 Evidence: file(`reports/run-*/scenario-gateway-api-envoy-gateway-httproute-*/result.yaml`) with `status: PASS`, kubectl-output(`kubectl get gatewayclass envoy -o jsonpath='{.status.conditions[?(@.type=="Accepted")].status}'` == `True`), kubectl-output(`kubectl get gateway -n sample -o jsonpath='{.items[0].status.conditions[?(@.type=="Programmed")].status}'` == `True`), curl-response(headers: `HTTP/1.1 200`)
 
@@ -87,9 +87,9 @@ Tool: run-scenario.sh
 Evidence: file(`reports/run-*/scenario-gateway-api-contour-gateway-api-basic-*/result.yaml`) with `status: PASS`, kubectl-output(`kubectl get gatewayclass contour -o jsonpath='{.status.conditions[?(@.type=="Accepted")].status}'` == `True`), curl-response(headers: `HTTP/1.1 200`)
 
 ### VAL-GW-014: contour-gateway-api-response-header-modifier scenario applies the declared header filter
-Running `gateway-api-contour-gateway-api-response-header-modifier.yaml` via `run-scenario.sh` results in `status: PASS`. The HTTPRoute's `rules[0].filters[]` includes a `type: ResponseHeaderModifier` entry adding a header (e.g. `X-Powered-By: chart-test-swarm`). A curl through the gateway returns the response with that header set. Without the filter, the same response does not include the header.
+Running `gateway-api-contour-gateway-api-response-header-modifier.yaml` via `run-scenario.sh` results in `status: PASS`. The HTTPRoute's `rules[0].filters[]` includes a `type: ResponseHeaderModifier` entry adding a header (e.g. `X-Powered-By: helm-testgrid-matrix`). A curl through the gateway returns the response with that header set. Without the filter, the same response does not include the header.
 Tool: curl
-Evidence: file(`reports/run-*/scenario-gateway-api-contour-gateway-api-response-header-modifier-*/result.yaml`) with `status: PASS`, curl-response(headers include `x-powered-by: chart-test-swarm` exactly as configured in the filter)
+Evidence: file(`reports/run-*/scenario-gateway-api-contour-gateway-api-response-header-modifier-*/result.yaml`) with `status: PASS`, curl-response(headers include `x-powered-by: helm-testgrid-matrix` exactly as configured in the filter)
 
 ### VAL-GW-015: contour-gateway-api-route-precedence scenario resolves overlapping routes per the spec's precedence rules
 Running `gateway-api-contour-gateway-api-route-precedence.yaml` via `run-scenario.sh` results in `status: PASS`. Two HTTPRoutes exist for the same host with overlapping path prefixes (e.g. `/api` and `/api/v2`); the more specific route (`/api/v2`) wins for matching requests and the less specific (`/api`) wins for non-overlapping paths. The probe verifies BOTH paths route to distinct backends (e.g. via a response header identifying which route handled the request).

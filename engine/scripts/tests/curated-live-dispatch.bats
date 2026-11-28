@@ -23,20 +23,20 @@ setup() {
 
 teardown() {
   # Cleanup only clusters created by THIS test file (run ids embed f17-3).
-  # Never pattern-delete every chart-test-swarm-* cluster: a developer's
-  # chart-test-swarm-default or a concurrent run's clusters must survive.
+  # Never pattern-delete every helm-testgrid-matrix-* cluster: a developer's
+  # helm-testgrid-matrix-default or a concurrent run's clusters must survive.
   #
   # LENGTH BUDGET: cts_run_id_slug keeps only the LAST 24 chars, so 'f17-3'
   # survives in 'bats-f17-3-<name>-<pid>' only while '<name>-<pid>' <= 18
   # chars. The longest current name, 'containers-' + a 7-digit PID, is
   # exactly 18 — zero margin. Keep new run-id <name> parts <= 'containers'
   # in length or these f17-3-scoped greps go silently vacuous.
-  for cl in $(kind get clusters 2>/dev/null | grep '^chart-test-swarm-' | grep 'f17-3' || true); do
+  for cl in $(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | grep 'f17-3' || true); do
     kind delete cluster --name "$cl" 2>/dev/null || true
   done
   # Cleanup only this file's orphan containers (kind node containers inherit
   # the cluster name, so they also embed f17-3)
-  for c in $(docker ps -a --filter "name=chart-test-swarm-" --format '{{.Names}}' 2>/dev/null | grep 'f17-3' || true); do
+  for c in $(docker ps -a --filter "name=helm-testgrid-matrix-" --format '{{.Names}}' 2>/dev/null | grep 'f17-3' || true); do
     docker rm -f "$c" 2>/dev/null || true
   done
 }
@@ -148,7 +148,7 @@ _has_modern_bash() {
   }
 }
 
-@test "after dispatch --run, no orphan chart-test-swarm-* kind clusters remain" {
+@test "after dispatch --run, no orphan helm-testgrid-matrix-* kind clusters remain" {
   _has_modern_bash || skip
 
   # Run a single lightweight scenario to verify cleanup
@@ -165,17 +165,17 @@ _has_modern_bash() {
   run bash "$DISPATCH" "$PROJECT_DIR" curated-live 1 "$run_id" --run
 
   # After completion, none of THIS run's clusters remain (names embed the
-  # RUN_ID slug, which contains f17-3). Unrelated chart-test-swarm-* clusters
+  # RUN_ID slug, which contains f17-3). Unrelated helm-testgrid-matrix-* clusters
   # are allowed to exist — cleanup is scoped to the invocation.
   local orphan_clusters
-  orphan_clusters=$(kind get clusters 2>/dev/null | grep '^chart-test-swarm-' | grep 'f17-3' || true)
+  orphan_clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | grep 'f17-3' || true)
   [ -z "$orphan_clusters" ] || {
     echo "FAIL: orphan kind clusters found: $orphan_clusters"
     return 1
   }
 }
 
-@test "after dispatch --run, no orphan chart-test-swarm-* docker containers remain" {
+@test "after dispatch --run, no orphan helm-testgrid-matrix-* docker containers remain" {
   _has_modern_bash || skip
 
   # Run a single lightweight scenario to verify container cleanup
@@ -194,7 +194,7 @@ _has_modern_bash() {
   # After completion, none of THIS run's containers remain (node containers
   # inherit the cluster name, which embeds the f17-3 slug)
   local orphan_containers
-  orphan_containers=$(docker ps -a --filter "name=chart-test-swarm-" --format '{{.Names}}' 2>/dev/null | grep '^chart-test-swarm-' | grep 'f17-3' || true)
+  orphan_containers=$(docker ps -a --filter "name=helm-testgrid-matrix-" --format '{{.Names}}' 2>/dev/null | grep '^helm-testgrid-matrix-' | grep 'f17-3' || true)
   [ -z "$orphan_containers" ] || {
     echo "FAIL: orphan docker containers found: $orphan_containers"
     return 1

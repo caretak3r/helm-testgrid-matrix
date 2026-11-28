@@ -1,22 +1,22 @@
 ## Cross-Area Flows
 
 ### VAL-CROSS-001: CLI `run` end-to-end produces dashboard-visible scenario card with linked artifacts
-Crosses M9 (cli-tool) → M1 (engine-foundations) → M2 (dashboard-uplift). Invoking `chart-test-swarm run <scenario>` (M9 F9.2) must drive `dispatch-swarm.sh` (M1) to spin up a `chart-test-swarm-*` kind cluster, write `reports/run-<id>/` with the M1 F1.4 artifact bundle, then `chart-test-swarm dashboard` (M9 F9.3 / M1 build-dashboard.sh) must render `reports/run-<id>/dist/index.html` containing a card for that scenario whose anchor links to `artifacts/scenario.yaml`, `artifacts/applied-overrides.yaml`, fixtures, and manifests all resolving (HTTP 200 on file:// fetch).
+Crosses M9 (cli-tool) → M1 (engine-foundations) → M2 (dashboard-uplift). Invoking `helm-testgrid-matrix run <scenario>` (M9 F9.2) must drive `dispatch-swarm.sh` (M1) to spin up a `helm-testgrid-matrix-*` kind cluster, write `reports/run-<id>/` with the M1 F1.4 artifact bundle, then `helm-testgrid-matrix dashboard` (M9 F9.3 / M1 build-dashboard.sh) must render `reports/run-<id>/dist/index.html` containing a card for that scenario whose anchor links to `artifacts/scenario.yaml`, `artifacts/applied-overrides.yaml`, fixtures, and manifests all resolving (HTTP 200 on file:// fetch).
 Tool: agent-browser
 Evidence: screenshot, dom-text(.scenario-card a[href$="scenario.yaml"]), file(reports/run-<id>/dist/index.html)
 
 ### VAL-CROSS-002: CLI `run --parallelism 2` executes two scenarios concurrently and both surface on dashboard
-Crosses M9 (cli-tool) → M1 (engine-foundations, dispatch-swarm.sh parallelism) → M2 (dashboard-uplift). Running `chart-test-swarm run --all --parallelism 2` against a scenario set drawn from two different integration categories (e.g. one from M4 ingress-controllers + one from M6 service-mesh) must produce two simultaneous `chart-test-swarm-*` clusters (observable mid-run), both `result.yaml`s written under the same `run-<id>/`, and the rendered dashboard must show both cards with their correct PASS/FAIL status under their respective category groupings.
+Crosses M9 (cli-tool) → M1 (engine-foundations, dispatch-swarm.sh parallelism) → M2 (dashboard-uplift). Running `helm-testgrid-matrix run --all --parallelism 2` against a scenario set drawn from two different integration categories (e.g. one from M4 ingress-controllers + one from M6 service-mesh) must produce two simultaneous `helm-testgrid-matrix-*` clusters (observable mid-run), both `result.yaml`s written under the same `run-<id>/`, and the rendered dashboard must show both cards with their correct PASS/FAIL status under their respective category groupings.
 Tool: bash
-Evidence: terminal-output (kind get clusters during run shows ≥2 chart-test-swarm-* entries), file(reports/run-<id>/agent-1/result.yaml), file(reports/run-<id>/agent-2/result.yaml), dom-text(.matrix-view)
+Evidence: terminal-output (kind get clusters during run shows ≥2 helm-testgrid-matrix-* entries), file(reports/run-<id>/agent-1/result.yaml), file(reports/run-<id>/agent-2/result.yaml), dom-text(.matrix-view)
 
 ### VAL-CROSS-003: LLM `generate author` → CLI `run` → dashboard shows authored scenario with correct outcome
-Crosses M10 (llm-generator F10.2) → M9 (cli-tool) → M1 (engine) → M2 (dashboard). Running `chart-test-swarm generate author "istio with strict-mtls + cert-manager"` (M10) must emit a schema-valid scenario YAML (jsonschema validation passes against `engine/templates/scenario.schema.json`); piping that file into `chart-test-swarm run` (M9 F9.2) must execute it end-to-end (M1 dispatch); the resulting card on the rendered dashboard (M2) must carry `generated_by.by` provenance and render as a normal scenario.
+Crosses M10 (llm-generator F10.2) → M9 (cli-tool) → M1 (engine) → M2 (dashboard). Running `helm-testgrid-matrix generate author "istio with strict-mtls + cert-manager"` (M10) must emit a schema-valid scenario YAML (jsonschema validation passes against `engine/templates/scenario.schema.json`); piping that file into `helm-testgrid-matrix run` (M9 F9.2) must execute it end-to-end (M1 dispatch); the resulting card on the rendered dashboard (M2) must carry `generated_by.by` provenance and render as a normal scenario.
 Tool: bash
 Evidence: file(authored-scenario.yaml), terminal-output (yq '.generated_by.by' shows LLM provenance), terminal-output (jsonschema validate exits 0), dom-text(.scenario-card[data-id=authored-*])
 
 ### VAL-CROSS-004: LLM `generate explore` iterates across integrations and writes summary listing all combinations tried
-Crosses M10 (llm-generator F10.3) → M9 (cli-tool) → M1 (engine). Running `chart-test-swarm generate explore --chart examples/sample-product-chart/chart --integrations cert-manager,nginx-ingress,istio --max-iterations 3` must drive the LLM through ≥2 distinct combos, invoke `chart-test-swarm run` (M9) for each (producing `reports/run-*/` under M1 contract), and at completion emit a summary file enumerating each combo with its outcome (PASS/FAIL/SKIP) and reasoning trace.
+Crosses M10 (llm-generator F10.3) → M9 (cli-tool) → M1 (engine). Running `helm-testgrid-matrix generate explore --chart examples/sample-product-chart/chart --integrations cert-manager,nginx-ingress,istio --max-iterations 3` must drive the LLM through ≥2 distinct combos, invoke `helm-testgrid-matrix run` (M9) for each (producing `reports/run-*/` under M1 contract), and at completion emit a summary file enumerating each combo with its outcome (PASS/FAIL/SKIP) and reasoning trace.
 Tool: bash
 Evidence: file(reports/explore-<id>/summary.yaml), terminal-output (summary lists ≥2 combos with status fields)
 
@@ -70,33 +70,33 @@ Crosses M1 (F1.4 artifact contract) → M3, M4, M5, M6, M7. For every run that i
 Tool: bash
 Evidence: terminal-output (yq '.helm_values | type, .raw_manifest_refs | type' returns map and seq across all artifact files), file(reports/run-<id>/artifacts/applied-overrides.yaml)
 
-### VAL-CROSS-015: No engine script ever creates a cluster without the `chart-test-swarm-` prefix
-Crosses M1 (engine scripts) → M9 (CLI delegation). A static-audit script that greps every `engine/scripts/*.sh` and every CLI handler in `engine/testgrid/src/testgrid/cli.py` for `kind create cluster`, `minikube start`, `--name` arguments, and CLUSTER_NAME defaults must show that every cluster-creating invocation either receives an explicit `chart-test-swarm-*` name or defaults to one (with the default itself audited to start with `chart-test-swarm-`).
+### VAL-CROSS-015: No engine script ever creates a cluster without the `helm-testgrid-matrix-` prefix
+Crosses M1 (engine scripts) → M9 (CLI delegation). A static-audit script that greps every `engine/scripts/*.sh` and every CLI handler in `engine/testgrid/src/testgrid/cli.py` for `kind create cluster`, `minikube start`, `--name` arguments, and CLUSTER_NAME defaults must show that every cluster-creating invocation either receives an explicit `helm-testgrid-matrix-*` name or defaults to one (with the default itself audited to start with `helm-testgrid-matrix-`).
 Tool: bash
-Evidence: terminal-output (grep audit finds all cluster-name sources and each is verified to be chart-test-swarm-prefixed; script prints OK)
+Evidence: terminal-output (grep audit finds all cluster-name sources and each is verified to be helm-testgrid-matrix-prefixed; script prints OK)
 
 ### VAL-CROSS-016: After any scenario run (across integrations), no orphan kind/minikube clusters remain
-Crosses M1 (engine cluster-down.sh) → M3–M7 (scenario runs). Run a scenario from each integration category sequentially, then after each invocation verify `kind get clusters` shows no `chart-test-swarm-*` entries AND `minikube profile list -o json` shows no `chart-test-swarm-*` profiles. Architectural invariant #5.
+Crosses M1 (engine cluster-down.sh) → M3–M7 (scenario runs). Run a scenario from each integration category sequentially, then after each invocation verify `kind get clusters` shows no `helm-testgrid-matrix-*` entries AND `minikube profile list -o json` shows no `helm-testgrid-matrix-*` profiles. Architectural invariant #5.
 Tool: bash
-Evidence: terminal-output (kind get clusters | grep chart-test-swarm- → empty; minikube profile list -o json | jq '.valid[].Name' | grep chart-test-swarm- → empty)
+Evidence: terminal-output (kind get clusters | grep helm-testgrid-matrix- → empty; minikube profile list -o json | jq '.valid[].Name' | grep helm-testgrid-matrix- → empty)
 
 ### VAL-CROSS-017: After any scenario run, no orphan docker containers remain
-Crosses M1 (engine cleanup) → M3–M7. After each scenario completes (success or fail), `docker ps -a --filter "name=chart-test-swarm-"` must return empty. Stronger than VAL-CROSS-016 because kind sometimes leaks node containers even after `kind delete cluster`. Architectural invariant #5.
+Crosses M1 (engine cleanup) → M3–M7. After each scenario completes (success or fail), `docker ps -a --filter "name=helm-testgrid-matrix-"` must return empty. Stronger than VAL-CROSS-016 because kind sometimes leaks node containers even after `kind delete cluster`. Architectural invariant #5.
 Tool: bash
-Evidence: terminal-output (docker ps -a --filter name=chart-test-swarm- prints only the header row)
+Evidence: terminal-output (docker ps -a --filter name=helm-testgrid-matrix- prints only the header row)
 
 ### VAL-CROSS-018: Re-running the full pipeline from a clean state produces identical PASS/FAIL outcomes (deterministic)
-Crosses M1 (engine) → M9 (CLI) → M3–M7 (scenarios). Tear down all `chart-test-swarm-*` clusters, delete `reports/`, run `chart-test-swarm run --all`, record outcomes per scenario_id; repeat the entire cycle from clean state; the per-scenario PASS/FAIL set must be byte-identical between the two runs (ignoring timestamps + log_dir paths).
+Crosses M1 (engine) → M9 (CLI) → M3–M7 (scenarios). Tear down all `helm-testgrid-matrix-*` clusters, delete `reports/`, run `helm-testgrid-matrix run --all`, record outcomes per scenario_id; repeat the entire cycle from clean state; the per-scenario PASS/FAIL set must be byte-identical between the two runs (ignoring timestamps + log_dir paths).
 Tool: bash
 Evidence: terminal-output (diff <(yq '.scenarios[] | {id,status}' run-A.yaml) <(yq '.scenarios[] | {id,status}' run-B.yaml) → empty)
 
 ### VAL-CROSS-019: CLI (M9) `run` correctly delegates backend selection to engine scripts (M1)
-Crosses M9 (cli-tool F9.2) → M1 (engine-foundations F1.1 minikube backend). Invoking `chart-test-swarm run <scenario> --backend minikube` must result in a `minikube start --profile chart-test-swarm-*` invocation (not `kind create`); inversely `--backend kind` must invoke `kind create cluster`. Verified by tracing the engine script invocation through stdout/log capture.
+Crosses M9 (cli-tool F9.2) → M1 (engine-foundations F1.1 minikube backend). Invoking `helm-testgrid-matrix run <scenario> --backend minikube` must result in a `minikube start --profile helm-testgrid-matrix-*` invocation (not `kind create`); inversely `--backend kind` must invoke `kind create cluster`. Verified by tracing the engine script invocation through stdout/log capture.
 Tool: bash
 Evidence: terminal-output (--backend minikube run shows minikube start in cluster-up.log; --backend kind shows kind create cluster in cluster-up.log), file(reports/run-<id>/agent-*/logs/cluster-up.log)
 
 ### VAL-CROSS-020: LLM generator (M10) `explore` invokes the real CLI (M9) and produces real reports
-Crosses M10 (llm-generator) → M9 (cli-tool). `chart-test-swarm generate explore` must not stub or mock the run pipeline — it must shell out to `chart-test-swarm run` (M9 F9.2) such that real `reports/run-*/result.yaml` files are produced per iteration. Verified by checking that the run subdirs from explore mode contain real artifacts (not placeholders) and that the LLM's "feed result" step reads those real files.
+Crosses M10 (llm-generator) → M9 (cli-tool). `helm-testgrid-matrix generate explore` must not stub or mock the run pipeline — it must shell out to `helm-testgrid-matrix run` (M9 F9.2) such that real `reports/run-*/result.yaml` files are produced per iteration. Verified by checking that the run subdirs from explore mode contain real artifacts (not placeholders) and that the LLM's "feed result" step reads those real files.
 Tool: bash
 Evidence: terminal-output (each iteration writes a real reports/run-*/ with artifacts), file(reports/run-<id>/artifacts/scenario.yaml present + non-empty for each explore iteration)
 
@@ -111,7 +111,7 @@ Tool: bash
 Evidence: terminal-output (each of the three commands prints summary line + exit 0), file(services.yaml)
 
 ### VAL-CROSS-023: Authored cloud-native YAMLs (M8) pass the full lint suite (M1 F1.5 yamllint + helm lint + kubectl --dry-run=client + kubeval)
-Crosses M8 (cloud-native-primers) → M1 (engine-foundations test scaffolding). For every YAML under `engine/skills/chart-test-swarm/references/integrations/cloud-native/` (and any related scenario files under `examples/`), the lint chain must produce clean output: `yamllint` exits 0, every Kubernetes manifest validates with `kubectl apply --dry-run=client -f`, every Helm chart in those primers passes `helm lint`, and `kubeval` passes per the non-functional requirements section.
+Crosses M8 (cloud-native-primers) → M1 (engine-foundations test scaffolding). For every YAML under `engine/skills/helm-testgrid-matrix/references/integrations/cloud-native/` (and any related scenario files under `examples/`), the lint chain must produce clean output: `yamllint` exits 0, every Kubernetes manifest validates with `kubectl apply --dry-run=client -f`, every Helm chart in those primers passes `helm lint`, and `kubeval` passes per the non-functional requirements section.
 Tool: bash
 Evidence: terminal-output (yamllint exits 0 + kubectl --dry-run=client over all cloud-native YAMLs exits 0 + kubeval exits 0)
 
@@ -121,19 +121,19 @@ Tool: bash
 Evidence: terminal-output (comm -23 <(jq -r '.features[].id' features.json | sort) <(bd list --status closed -o json | jq -r '.[].id' | sort) → empty), file(.beads/issues.jsonl)
 
 ### VAL-CROSS-025: Dispatch parallelism honors the 16 GiB / 2-cluster ceiling — no third concurrent cluster ever appears
-Crosses M1 (dispatch-swarm.sh parallelism cap) → M9 (CLI parallelism flag) → integration scenarios. With `chart-test-swarm run --all --parallelism 4` (deliberately above ceiling), the engine must clamp to 2 concurrent clusters; observed via `kind get clusters` + `minikube profile list` snapshots taken every 5s during a multi-scenario run. The peak count of `chart-test-swarm-*` clusters across the run must be ≤ 2.
+Crosses M1 (dispatch-swarm.sh parallelism cap) → M9 (CLI parallelism flag) → integration scenarios. With `helm-testgrid-matrix run --all --parallelism 4` (deliberately above ceiling), the engine must clamp to 2 concurrent clusters; observed via `kind get clusters` + `minikube profile list` snapshots taken every 5s during a multi-scenario run. The peak count of `helm-testgrid-matrix-*` clusters across the run must be ≤ 2.
 Tool: bash
 Evidence: terminal-output (monitoring loop captures cluster counts; max line shows ≤2), file(reports/run-<id>/run-meta.yaml shows num_agents capped)
 
 ### VAL-CROSS-026: Concurrent CLI invocations against the same reports/ directory do not corrupt each other
-Two `chart-test-swarm run --scenario <distinct paths>` invocations launched concurrently against the same `reports/` directory each produce their own `reports/run-<id>/` subdirectory with unique ids. The two run directories do not overlap (different timestamps, different run ids). After both complete, the dashboard build (`chart-test-swarm dashboard`) renders both runs in its index with no broken artifact links. Pass requires distinct run ids + no overlapping subdirs + both visible in rebuilt dashboard.
+Two `helm-testgrid-matrix run --scenario <distinct paths>` invocations launched concurrently against the same `reports/` directory each produce their own `reports/run-<id>/` subdirectory with unique ids. The two run directories do not overlap (different timestamps, different run ids). After both complete, the dashboard build (`helm-testgrid-matrix dashboard`) renders both runs in its index with no broken artifact links. Pass requires distinct run ids + no overlapping subdirs + both visible in rebuilt dashboard.
 Tool: bash
 Evidence: terminal-output (count distinct `reports/run-*` directories after concurrent run = 2), file(reports/dist/index.html), dom-text(`section.runs tbody tr`) shows both run ids
 
 ### VAL-CROSS-027: Every CLI subcommand exposes --help and matches the subcommands listed under `--help` at the root
-For each subcommand path in (`run`, `dashboard`, `list integrations`, `list variants`, `generate pick`, `generate author`, `generate explore`), `chart-test-swarm <path> --help` exits 0 within 5 seconds with a non-empty stdout. The set of subcommands listed under `chart-test-swarm --help` matches the union of subcommand paths whose `--help` returns 0 (no dark subcommands; no advertised commands without help). Pass requires every advertised subcommand to expose --help AND no orphan subcommands.
+For each subcommand path in (`run`, `dashboard`, `list integrations`, `list variants`, `generate pick`, `generate author`, `generate explore`), `helm-testgrid-matrix <path> --help` exits 0 within 5 seconds with a non-empty stdout. The set of subcommands listed under `helm-testgrid-matrix --help` matches the union of subcommand paths whose `--help` returns 0 (no dark subcommands; no advertised commands without help). Pass requires every advertised subcommand to expose --help AND no orphan subcommands.
 Tool: bash
-Evidence: exit-code per subcommand, terminal-output (`chart-test-swarm --help` listing == set of subcommands with working `--help`)
+Evidence: exit-code per subcommand, terminal-output (`helm-testgrid-matrix --help` listing == set of subcommands with working `--help`)
 
 ### VAL-CROSS-028: `RUN_ID` collisions across concurrent dispatches are detected, not silently overwritten
 Two `dispatch-swarm.sh` (or CLI-equivalent) invocations against the same `reports/` directory in the same second either: (a) both produce distinct `run-<id>` subdirs because the `RUN_ID` format includes a uniqueness suffix (e.g., `run-20260520-101500-$$` or `run-20260520-101500-<hash>`), OR (b) the second invocation detects the existing `reports/run-<existing-id>/` and refuses with a stderr line naming the existing run + a suggestion (`--run-id <override>` or wait a second). Pass requires that running two dispatches concurrently NEVER results in only ONE `run-*` directory holding interleaved artifacts from both invocations.
@@ -146,6 +146,6 @@ Tool: bash
 Evidence: bash-test (run the `customer-A-istio` scenario, then `helm get values sample -n sample -o yaml | yq '.podAnnotations'` produces a key with literal `.` characters), file(reports/run-*/scenario-customer-A-istio-*/artifacts/applied-overrides.yaml)
 
 ### VAL-CROSS-030: Pre-F1.2 scenarios (no raw_manifest, only helm preinstall items) continue to validate without modification
-A scenario authored prior to F1.2 (canonical example: the pre-mission `examples/sample-product-chart/chart-test-swarm/scenarios/customer-A-istio.yaml` shape — only helm preinstall items, `additionalProperties:false` on the helm preinstall shape, no `kind:` discriminator) MUST continue to validate against the post-F1.2 schema (`engine/templates/scenario.schema.json`) with exit 0. Equivalently: the relaxation introduced for `raw_manifest` MUST NOT regress backward compatibility for existing helm-only scenarios. Pass requires: running `jsonschema -i <each pre-mission scenario> engine/templates/scenario.schema.json` for each of the five pre-mission scenarios returns exit 0 AND emits no warnings about additional properties or unknown discriminators.
+A scenario authored prior to F1.2 (canonical example: the pre-mission `examples/sample-product-chart/helm-testgrid-matrix/scenarios/customer-A-istio.yaml` shape — only helm preinstall items, `additionalProperties:false` on the helm preinstall shape, no `kind:` discriminator) MUST continue to validate against the post-F1.2 schema (`engine/templates/scenario.schema.json`) with exit 0. Equivalently: the relaxation introduced for `raw_manifest` MUST NOT regress backward compatibility for existing helm-only scenarios. Pass requires: running `jsonschema -i <each pre-mission scenario> engine/templates/scenario.schema.json` for each of the five pre-mission scenarios returns exit 0 AND emits no warnings about additional properties or unknown discriminators.
 Tool: jsonschema
 Evidence: terminal-output (`for f in customer-A-istio.yaml with-cert-manager.yaml customer-B-gatekeeper.yaml subchart-postgres-internal.yaml minimal.yaml; do jsonschema -i "examples/sample-product-chart/chart-test/scenarios/$f" engine/templates/scenario.schema.json && echo OK $f; done` outputs `OK` five times)

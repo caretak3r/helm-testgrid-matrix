@@ -1,12 +1,12 @@
 # AKS AGIC: Ingress resource targeting the Application Gateway
 # Ingress Controller. The controller provisions Azure Application
 # Gateway rules from this Ingress.
-# chart-test-swarm/target-k8s-version: aks-1.30
+# helm-testgrid-matrix/target-k8s-version: aks-1.30
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: chart-test-swarm-agic-ingress
+  name: helm-testgrid-matrix-agic-ingress
   namespace: <REPLACE_WITH_NAMESPACE>
   annotations:
     kubernetes.io/ingress.class: azure/application-gateway

@@ -24,11 +24,11 @@ setup() {
 teardown() {
   rm -rf "$WORK_DIR" 2>/dev/null || true
 
-  # Clean up any leftover chart-test-swarm- clusters
-  kind get clusters 2>/dev/null | grep '^chart-test-swarm-' | while read -r c; do
+  # Clean up any leftover helm-testgrid-matrix- clusters
+  kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | while read -r c; do
     kind delete cluster --name "$c" 2>/dev/null || true
   done
-  minikube delete -p chart-test-swarm-bats-mk 2>/dev/null || true
+  minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------
@@ -172,9 +172,9 @@ teardown() {
 }
 
 # Clean up the e2e cluster if one was created
-@test "cleanup: no chart-test-swarm- clusters remain" {
+@test "cleanup: no helm-testgrid-matrix- clusters remain" {
   local clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^chart-test-swarm-' || true)
+  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
   if [ -n "$clusters" ]; then
     echo "Cleaning up leftover clusters: $clusters" >&2
     echo "$clusters" | while read -r c; do

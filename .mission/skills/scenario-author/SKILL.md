@@ -17,7 +17,7 @@ NOTE: Startup and cleanup are handled by `worker-base`. This skill defines the W
 - `kind` + `kubectl` — actually run each authored scenario via `bash engine/scripts/run-scenario.sh <scenario.yaml>` end-to-end.
 - `openssl` — for F3.x certificate fixtures (generating self-signed CA, leaf certs, JKS/PKCS12 bundles).
 - `agent-browser` — to verify the rendered dashboard surfaces the scenario card with all artifact links after the run.
-- The integration's primer (`engine/skills/chart-test-swarm/references/integrations/<category>/<integration>.md`) — your scenarios must align with its documented variants.
+- The integration's primer (`engine/skills/helm-testgrid-matrix/references/integrations/<category>/<integration>.md`) — your scenarios must align with its documented variants.
 - Mission boundaries from `{missionDir}/AGENTS.md`.
 
 ## Work Procedure
@@ -26,7 +26,7 @@ NOTE: Startup and cleanup are handled by `worker-base`. This skill defines the W
    - `BD_ID=$(bd list --label feature-id:<feature-id> --json | jq -r '.[0].id // .issues[0].id') && bd update "$BD_ID" --claim`.
    - Read the feature's `description`, `preconditions`, `expectedBehavior`, and `fulfills` from `{missionDir}/features.json`.
    - For each ID in `fulfills`, read the full assertion in `{missionDir}/validation-contract.md`. Each scenario you author must satisfy specific assertions; map them explicitly.
-   - Read the matching integration primer (e.g. for F3.1 cert-manager: `engine/skills/chart-test-swarm/references/integrations/certificates/cert-manager.md`). Variants in your scenarios MUST match variants in the primer.
+   - Read the matching integration primer (e.g. for F3.1 cert-manager: `engine/skills/helm-testgrid-matrix/references/integrations/certificates/cert-manager.md`). Variants in your scenarios MUST match variants in the primer.
    - For F3.x fixture features (F3.4 in particular): generate the required TLS material via `openssl` and bundle under `examples/sample-product-chart/chart-test/fixtures/certificates/`.
 
 2. **Write/refresh the integration primer first if not yet present.**
@@ -52,7 +52,7 @@ NOTE: Startup and cleanup are handled by `worker-base`. This skill defines the W
    - `bash engine/scripts/run-scenario.sh examples/sample-product-chart/chart-test/scenarios/<scenario>.yaml` — must exit 0.
    - Status PASS in the produced `reports/run-*/result.yaml`.
    - Verify `reports/run-*/artifacts/` contains scenario.yaml, applied-overrides.yaml, fixtures/, manifests/, versions.json.
-   - Tear down: `kind get clusters` shows no `chart-test-swarm-*` entries afterwards.
+   - Tear down: `kind get clusters` shows no `helm-testgrid-matrix-*` entries afterwards.
 
 6. **Dashboard sanity check (after the scenarios run).**
    - `bash engine/scripts/build-dashboard.sh`.
@@ -67,9 +67,9 @@ NOTE: Startup and cleanup are handled by `worker-base`. This skill defines the W
    - `bats engine/scripts/tests/` (only the tests that exercise your scenarios; usually none new — but make sure existing engine bats tests still pass).
 
 8. **Cluster + process hygiene at handoff.**
-   - `kind get clusters` empty of `chart-test-swarm-*`.
+   - `kind get clusters` empty of `helm-testgrid-matrix-*`.
    - `minikube profile list -o json | jq -r '.valid[].Name'` empty.
-   - `docker ps --filter "name=chart-test-swarm-" --format '{{.Names}}'` empty.
+   - `docker ps --filter "name=helm-testgrid-matrix-" --format '{{.Names}}'` empty.
 
 9. **Commit and close.**
    - Commit on the worker branch.
@@ -79,8 +79,8 @@ NOTE: Startup and cleanup are handled by `worker-base`. This skill defines the W
 
 ```json
 {
-  "salientSummary": "Authored F3.1 cert-manager primer refresh + 4 scenarios (self-signed CA issuer, Let's Encrypt staging, wildcard, JKS-PKCS12 secret). Each scenario ran end-to-end on a chart-test-swarm-cm<n> kind cluster (PASS); all 4 artifact bundles complete; dashboard cards verified in agent-browser; helm-lint and jsonschema both clean; clusters torn down at handoff.",
-  "whatWasImplemented": "Refreshed engine/skills/chart-test-swarm/references/integrations/certificates/cert-manager.md to use the H2 section discipline. Authored 4 scenario YAMLs under examples/sample-product-chart/chart-test/scenarios/: cert-manager-self-signed.yaml, cert-manager-letsencrypt-staging.yaml, cert-manager-wildcard.yaml, cert-manager-jks-pkcs12-secret.yaml. Each uses cluster.provider=kind, cluster.preinstall=[{kind:helm, release:cert-manager, chart:cert-manager, version:v1.15.0, namespace:cert-manager}], asserts=[pods-ready, service-reachable, helm-status-deployed]. Added 3 reusable fixtures (test-ca.crt, test-ca.key, README.md noting test-only material) under examples/sample-product-chart/chart-test/fixtures/certificates/.",
+  "salientSummary": "Authored F3.1 cert-manager primer refresh + 4 scenarios (self-signed CA issuer, Let's Encrypt staging, wildcard, JKS-PKCS12 secret). Each scenario ran end-to-end on a helm-testgrid-matrix-cm<n> kind cluster (PASS); all 4 artifact bundles complete; dashboard cards verified in agent-browser; helm-lint and jsonschema both clean; clusters torn down at handoff.",
+  "whatWasImplemented": "Refreshed engine/skills/helm-testgrid-matrix/references/integrations/certificates/cert-manager.md to use the H2 section discipline. Authored 4 scenario YAMLs under examples/sample-product-chart/chart-test/scenarios/: cert-manager-self-signed.yaml, cert-manager-letsencrypt-staging.yaml, cert-manager-wildcard.yaml, cert-manager-jks-pkcs12-secret.yaml. Each uses cluster.provider=kind, cluster.preinstall=[{kind:helm, release:cert-manager, chart:cert-manager, version:v1.15.0, namespace:cert-manager}], asserts=[pods-ready, service-reachable, helm-status-deployed]. Added 3 reusable fixtures (test-ca.crt, test-ca.key, README.md noting test-only material) under examples/sample-product-chart/chart-test/fixtures/certificates/.",
   "whatWasLeftUndone": "",
   "verification": {
     "commandsRun": [
@@ -90,7 +90,7 @@ NOTE: Startup and cleanup are handled by `worker-base`. This skill defines the W
       {"command": "for s in self-signed letsencrypt-staging wildcard jks-pkcs12-secret; do bash engine/scripts/run-scenario.sh examples/sample-product-chart/chart-test/scenarios/cert-manager-$s.yaml; done", "exitCode": 0, "observation": "4 scenarios, all PASS. Aggregate runtime ~12 minutes (cert-manager install + ACME ~3m each)."},
       {"command": "for r in reports/run-*/result.yaml; do yq '.status' $r; done | sort -u", "exitCode": 0, "observation": "Only 'PASS' shows."},
       {"command": "bash engine/scripts/build-dashboard.sh", "exitCode": 0, "observation": "Dashboard built for 4 new runs + prior runs."},
-      {"command": "kind get clusters | grep chart-test-swarm- || echo CLEAN", "exitCode": 0, "observation": "CLEAN — no residual clusters."}
+      {"command": "kind get clusters | grep helm-testgrid-matrix- || echo CLEAN", "exitCode": 0, "observation": "CLEAN — no residual clusters."}
     ],
     "interactiveChecks": [
       {"action": "Open reports/run-<latest>/dist/index.html in agent-browser; verify each of the 4 cert-manager cards shows PASS, with 5 artifact anchors (scenario, overrides, fixtures, manifests, versions) all resolving.", "observed": "All 4 cards green; 20 anchor clicks resolved successfully to the artifacts files."}

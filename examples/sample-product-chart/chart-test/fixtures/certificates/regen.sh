@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# regen.sh — Regenerate all TLS fixture material for chart-test-swarm certificates.
+# regen.sh — Regenerate all TLS fixture material for helm-testgrid-matrix certificates.
 #
 # This script regenerates the shared CA cert/key and all per-variant leaf
 # certificates and Secret manifests under fixtures/certificates/.
@@ -15,7 +15,7 @@ cd "$SCRIPT_DIR"
 echo "==> Regenerating shared CA…"
 openssl genrsa -out ca.key 2048
 openssl req -new -x509 -days 365 -key ca.key -out ca.crt \
-  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=chart-test-swarm-ca" \
+  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=helm-testgrid-matrix-ca" \
   -addext "basicConstraints=critical,CA:TRUE" \
   -addext "keyUsage=critical,keyCertSign,cRLSign"
 
@@ -37,7 +37,7 @@ mkdir -p "$MANUAL_DIR"
 # RSA CA for manual-tls
 openssl genrsa -out "$MANUAL_DIR/ca.key" 2048
 openssl req -new -x509 -days 365 -key "$MANUAL_DIR/ca.key" -out "$MANUAL_DIR/ca.crt" \
-  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=chart-test-swarm-manual-tls-ca" \
+  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=helm-testgrid-matrix-manual-tls-ca" \
   -addext "basicConstraints=critical,CA:TRUE" \
   -addext "keyUsage=critical,keyCertSign,cRLSign"
 
@@ -50,7 +50,7 @@ openssl req -new -x509 -days 365 -key "$MANUAL_DIR/ca.key" -out "$MANUAL_DIR/ca.
 # Basic RSA leaf cert
 openssl genrsa -out "$MANUAL_DIR/basic-cert.key" 2048
 openssl req -new -key "$MANUAL_DIR/basic-cert.key" -out "$MANUAL_DIR/basic-cert.csr" \
-  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=chart-test-swarm-basic" \
+  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=helm-testgrid-matrix-basic" \
   -addext "subjectAltName=DNS:sample.sample.svc"
 openssl x509 -req -days 365 -in "$MANUAL_DIR/basic-cert.csr" \
   -CA "$MANUAL_DIR/ca.crt" -CAkey "$MANUAL_DIR/ca.key" -CAcreateserial \
@@ -83,7 +83,7 @@ echo "  manual-tls-basic-secret.yaml regenerated"
 # Multisite leaf cert (3 SANs)
 openssl genrsa -out "$MANUAL_DIR/multisite-cert.key" 2048
 openssl req -new -key "$MANUAL_DIR/multisite-cert.key" -out "$MANUAL_DIR/multisite-cert.csr" \
-  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=chart-test-swarm-multisite" \
+  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=helm-testgrid-matrix-multisite" \
   -addext "subjectAltName=DNS:sample.sample.svc,DNS:api.sample.sample.svc,DNS:admin.sample.sample.svc"
 openssl x509 -req -days 365 -in "$MANUAL_DIR/multisite-cert.csr" \
   -CA "$MANUAL_DIR/ca.crt" -CAkey "$MANUAL_DIR/ca.key" -CAcreateserial \
@@ -112,11 +112,11 @@ echo "  manual-tls-multisite-secret.yaml regenerated"
 openssl ecparam -genkey -name prime256v1 -out "$MANUAL_DIR/ecdsa-cert.key"
 openssl ecparam -genkey -name prime256v1 -out "$MANUAL_DIR/ecdsa-ca.key"
 openssl req -new -x509 -days 365 -key "$MANUAL_DIR/ecdsa-ca.key" -out "$MANUAL_DIR/ecdsa-ca.crt" \
-  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=chart-test-swarm-ecdsa-ca" \
+  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=helm-testgrid-matrix-ecdsa-ca" \
   -addext "basicConstraints=critical,CA:TRUE" \
   -addext "keyUsage=critical,keyCertSign,cRLSign"
 openssl req -new -key "$MANUAL_DIR/ecdsa-cert.key" -out "$MANUAL_DIR/ecdsa-cert.csr" \
-  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=chart-test-swarm-ecdsa" \
+  -subj "/C=US/ST=CA/O=Chart Test Swarm/CN=helm-testgrid-matrix-ecdsa" \
   -addext "subjectAltName=DNS:sample.sample.svc"
 openssl x509 -req -days 365 -in "$MANUAL_DIR/ecdsa-cert.csr" \
   -CA "$MANUAL_DIR/ecdsa-ca.crt" -CAkey "$MANUAL_DIR/ecdsa-ca.key" -CAcreateserial \

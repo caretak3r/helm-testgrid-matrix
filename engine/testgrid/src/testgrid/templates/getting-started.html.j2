@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Getting Started — chart-test-swarm</title>
+  <title>Getting Started — helm-testgrid-matrix</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -52,9 +52,9 @@
     </span>
     <p class="hint">
       {% if cluster_running %}
-        A chart-test-swarm kind cluster is active. You can run scenarios now.
+        A helm-testgrid-matrix kind cluster is active. You can run scenarios now.
       {% else %}
-        No chart-test-swarm kind cluster detected. Run Step 2 to create one.
+        No helm-testgrid-matrix kind cluster detected. Run Step 2 to create one.
       {% endif %}
     </p>
   </div>
@@ -65,7 +65,7 @@
   <h2>Fastest Path: One Command</h2>
   <p class="hint">
     Want to jump straight in? The <code>/helm-swarm-test</code> Droid skill wraps
-    <code>chart-test-swarm test</code> into a single command that verifies
+    <code>helm-testgrid-matrix test</code> into a single command that verifies
     prerequisites, spins up the cluster, runs the full support matrix, auto-fixes
     failures, and updates the dashboard — all in one shot.
   </p>
@@ -73,13 +73,13 @@
     <div class="step-content">
       <p>Run the agentic full-matrix test loop:</p>
       <div class="code-block">
-        <pre><code>chart-test-swarm test</code></pre>
+        <pre><code>helm-testgrid-matrix test</code></pre>
         <button class="btn-copy" onclick="copyToClipboard(this)" title="Copy to clipboard">Copy</button>
       </div>
       <p class="hint">
         Use <code>/helm-swarm-test</code> for interactive mode or
-        <code>chart-test-swarm test</code> for headless/CI.  See
-        <code>chart-test-swarm test --help</code> for all options including
+        <code>helm-testgrid-matrix test</code> for headless/CI.  See
+        <code>helm-testgrid-matrix test --help</code> for all options including
         <code>--no-fix</code>, <code>--suite</code>, and <code>--keep-cluster</code>.
       </p>
     </div>
@@ -132,12 +132,12 @@
       <div class="step-content">
         <p>Execute test scenarios against your chart.</p>
         <div class="code-block">
-          <pre><code>chart-test-swarm run --suite curated-live</code></pre>
+          <pre><code>helm-testgrid-matrix run --suite curated-live</code></pre>
           <button class="btn-copy" onclick="copyToClipboard(this)" title="Copy to clipboard">Copy</button>
         </div>
         <p class="hint">Or run all scenarios:</p>
         <div class="code-block">
-          <pre><code>chart-test-swarm run --all</code></pre>
+          <pre><code>helm-testgrid-matrix run --all</code></pre>
           <button class="btn-copy" onclick="copyToClipboard(this)" title="Copy to clipboard">Copy</button>
         </div>
       </div>

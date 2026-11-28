@@ -1,4 +1,4 @@
-"""Version configuration management for chart-test-swarm.
+"""Version configuration management for helm-testgrid-matrix.
 
 Loads engine-level defaults from ``engine/defaults/versions.yaml``,
 optionally merges with a project-level ``<project>/chart-test/versions.yaml``

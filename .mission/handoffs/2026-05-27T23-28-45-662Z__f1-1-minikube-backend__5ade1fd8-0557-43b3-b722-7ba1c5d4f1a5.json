@@ -4,12 +4,12 @@
   "featureId": "f1-1-minikube-backend",
   "milestone": "engine-foundations",
   "commitId": "20e16a6",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "successState": "success",
   "returnToOrchestrator": false,
   "handoff": {
-    "salientSummary": "Implemented F1.1 minikube backend: extended cluster-up.sh/cluster-down.sh with minikube provider support, added shared prefix-check.sh library enforcing ^chart-test-swarm-[a-z0-9-]+$ across all cluster-touching scripts, added minikube to scenario schema enum, fixed default CLUSTER_NAME values, and added kubeconfig context restoration + KEEP_CLUSTER=1 default + SIGINT cleanup. 25 bats tests all green, shellcheck clean (style-only), schema validation passes all 5 pre-existing scenarios.",
-    "whatWasImplemented": "1) engine/scripts/lib/prefix-check.sh — shared library sourced by cluster-up.sh, cluster-down.sh, run-scenario.sh, and dispatch-swarm.sh that validates CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+$ before any cluster operation, exiting 1 with descriptive stderr on violation (including rejection of bare prefix with no suffix).\n2) engine/scripts/cluster-up.sh — added minikube provider branch (minikube start -p $CLUSTER_NAME --wait=all --wait-timeout=180s), saved and restored kubeconfig context on EXIT trap (VAL-ENGINE-038), sourced prefix-check.sh, changed default CLUSTER_NAME from 'chart-test-swarm' (invalid) to 'chart-test-swarm-default' (valid).\n3) engine/scripts/cluster-down.sh — added minikube provider branch (minikube delete -p), idempotent for both kind and minikube (re-running exits 0), sourced prefix-check.sh, fixed default CLUSTER_NAME.\n4) engine/scripts/run-scenario.sh — sourced prefix-check.sh, fixed default CLUSTER_NAME, added KEEP_CLUSTER=1 as default (keep) with =0 teardown path (VAL-ENGINE-040), added SIGINT/SIGTERM trap that writes INTERRUPTED status and tears down cluster (VAL-ENGINE-027), fail() now tears down on KEEP_CLUSTER=0 (VAL-ENGINE-026 partial artifacts).\n5) engine/scripts/dispatch-swarm.sh — sourced prefix-check.sh, added CLUSTER_NAME default and export, added chart-test-swarm- reference.\n6) engine/templates/scenario.schema.json — added 'minikube' to cluster.provider enum.\n7) examples/sample-product-chart/chart-test/scenarios/ — fixed customer-A-istio and customer-B-gatekeeper IDs to lowercase (matching schema pattern).\n8) engine/scripts/tests/cluster-lifecycle.bats (14 tests), prefix-invariant.bats (5 tests), schema.bats (3 tests) — covering prefix enforcement, minikube support, idempotent teardown, default value regex, KEEP_CLUSTER, unknown provider rejection, schema validation.",
+    "salientSummary": "Implemented F1.1 minikube backend: extended cluster-up.sh/cluster-down.sh with minikube provider support, added shared prefix-check.sh library enforcing ^helm-testgrid-matrix-[a-z0-9-]+$ across all cluster-touching scripts, added minikube to scenario schema enum, fixed default CLUSTER_NAME values, and added kubeconfig context restoration + KEEP_CLUSTER=1 default + SIGINT cleanup. 25 bats tests all green, shellcheck clean (style-only), schema validation passes all 5 pre-existing scenarios.",
+    "whatWasImplemented": "1) engine/scripts/lib/prefix-check.sh — shared library sourced by cluster-up.sh, cluster-down.sh, run-scenario.sh, and dispatch-swarm.sh that validates CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+$ before any cluster operation, exiting 1 with descriptive stderr on violation (including rejection of bare prefix with no suffix).\n2) engine/scripts/cluster-up.sh — added minikube provider branch (minikube start -p $CLUSTER_NAME --wait=all --wait-timeout=180s), saved and restored kubeconfig context on EXIT trap (VAL-ENGINE-038), sourced prefix-check.sh, changed default CLUSTER_NAME from 'helm-testgrid-matrix' (invalid) to 'helm-testgrid-matrix-default' (valid).\n3) engine/scripts/cluster-down.sh — added minikube provider branch (minikube delete -p), idempotent for both kind and minikube (re-running exits 0), sourced prefix-check.sh, fixed default CLUSTER_NAME.\n4) engine/scripts/run-scenario.sh — sourced prefix-check.sh, fixed default CLUSTER_NAME, added KEEP_CLUSTER=1 as default (keep) with =0 teardown path (VAL-ENGINE-040), added SIGINT/SIGTERM trap that writes INTERRUPTED status and tears down cluster (VAL-ENGINE-027), fail() now tears down on KEEP_CLUSTER=0 (VAL-ENGINE-026 partial artifacts).\n5) engine/scripts/dispatch-swarm.sh — sourced prefix-check.sh, added CLUSTER_NAME default and export, added helm-testgrid-matrix- reference.\n6) engine/templates/scenario.schema.json — added 'minikube' to cluster.provider enum.\n7) examples/sample-product-chart/chart-test/scenarios/ — fixed customer-A-istio and customer-B-gatekeeper IDs to lowercase (matching schema pattern).\n8) engine/scripts/tests/cluster-lifecycle.bats (14 tests), prefix-invariant.bats (5 tests), schema.bats (3 tests) — covering prefix enforcement, minikube support, idempotent teardown, default value regex, KEEP_CLUSTER, unknown provider rejection, schema validation.",
     "whatWasLeftUndone": "",
     "verification": {
       "commandsRun": [
@@ -24,29 +24,29 @@
           "observation": "Only style-level issues (SC2004, SC2005) remain — no warning or error severity. All clean per skill requirement."
         },
         {
-          "command": "PROVIDER=minikube CLUSTER_NAME=chart-test-swarm-mvalid bash engine/scripts/cluster-up.sh",
+          "command": "PROVIDER=minikube CLUSTER_NAME=helm-testgrid-matrix-mvalid bash engine/scripts/cluster-up.sh",
           "exitCode": 0,
           "observation": "Profile created in ~45s, context switched temporarily, nodes Ready, context restored on exit."
         },
         {
-          "command": "PROVIDER=minikube CLUSTER_NAME=chart-test-swarm-mvalid bash engine/scripts/cluster-down.sh (twice)",
+          "command": "PROVIDER=minikube CLUSTER_NAME=helm-testgrid-matrix-mvalid bash engine/scripts/cluster-down.sh (twice)",
           "exitCode": 0,
-          "observation": "First call deleted profile, second call exited 0 with 'No minikube profile named chart-test-swarm-mvalid to delete' (idempotent)."
+          "observation": "First call deleted profile, second call exited 0 with 'No minikube profile named helm-testgrid-matrix-mvalid to delete' (idempotent)."
         },
         {
           "command": "PROVIDER=kind CLUSTER_NAME=notprefixed bash engine/scripts/cluster-up.sh",
           "exitCode": 1,
-          "observation": "Exit 1 in <1s; stderr contained 'chart-test-swarm-'; kind get clusters showed no 'notprefixed' entry."
+          "observation": "Exit 1 in <1s; stderr contained 'helm-testgrid-matrix-'; kind get clusters showed no 'notprefixed' entry."
         },
         {
-          "command": "PROVIDER=kind CLUSTER_NAME=chart-test-swarm bash engine/scripts/cluster-up.sh",
+          "command": "PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix bash engine/scripts/cluster-up.sh",
           "exitCode": 1,
-          "observation": "Exit 1; stderr says bare prefix invalid, must have non-empty suffix after chart-test-swarm-."
+          "observation": "Exit 1; stderr says bare prefix invalid, must have non-empty suffix after helm-testgrid-matrix-."
         },
         {
-          "command": "before_ctx=$(kubectl config current-context) && PROVIDER=kind CLUSTER_NAME=chart-test-swarm-ctxtest bash engine/scripts/cluster-up.sh && after_ctx=$(kubectl config current-context) && [ $before = $after ]",
+          "command": "before_ctx=$(kubectl config current-context) && PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix-ctxtest bash engine/scripts/cluster-up.sh && after_ctx=$(kubectl config current-context) && [ $before = $after ]",
           "exitCode": 0,
-          "observation": "Context was kind-chart-test-swarm-base before and after (unchanged). PASS: kubeconfig context not mutated."
+          "observation": "Context was kind-helm-testgrid-matrix-base before and after (unchanged). PASS: kubeconfig context not mutated."
         },
         {
           "command": "for f in examples/sample-product-chart/chart-test/scenarios/*.yaml; do yq -o=json $f | jsonschema -i /dev/stdin engine/templates/scenario.schema.json && echo OK $f; done",
@@ -54,18 +54,18 @@
           "observation": "All 5 pre-existing scenarios validate (no regression from provider enum change or ID lowercase fix)."
         },
         {
-          "command": "kind get clusters && minikube profile list -o json | jq -r '.valid[]?.Name' && docker ps --filter name=chart-test-swarm- --format '{{.Names}}'",
+          "command": "kind get clusters && minikube profile list -o json | jq -r '.valid[]?.Name' && docker ps --filter name=helm-testgrid-matrix- --format '{{.Names}}'",
           "exitCode": 0,
-          "observation": "No chart-test-swarm-* entries in any source; no residual containers; no residual processes."
+          "observation": "No helm-testgrid-matrix-* entries in any source; no residual containers; no residual processes."
         }
       ],
       "interactiveChecks": [
         {
-          "action": "PROVIDER=minikube CLUSTER_NAME=chart-test-swarm-mkctx bash engine/scripts/cluster-up.sh with prior kind context active",
-          "observed": "Created minikube profile in ~45s, context temporarily switched to chart-test-swarm-mkctx, restored to kind-chart-test-swarm-base on exit — kubeconfig non-mutation confirmed."
+          "action": "PROVIDER=minikube CLUSTER_NAME=helm-testgrid-matrix-mkctx bash engine/scripts/cluster-up.sh with prior kind context active",
+          "observed": "Created minikube profile in ~45s, context temporarily switched to helm-testgrid-matrix-mkctx, restored to kind-helm-testgrid-matrix-base on exit — kubeconfig non-mutation confirmed."
         },
         {
-          "action": "PROVIDER=kind CLUSTER_NAME=chart-test-swarm-kvalid bash engine/scripts/cluster-up.sh then cluster-down.sh twice",
+          "action": "PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix-kvalid bash engine/scripts/cluster-up.sh then cluster-down.sh twice",
           "observed": "Cluster created in ~22s, teardown completed, second cluster-down exited 0 with 'No kind cluster' message — idempotent."
         }
       ]
@@ -76,35 +76,35 @@
           "file": "engine/scripts/tests/cluster-lifecycle.bats",
           "cases": [
             {
-              "name": "cluster-up rejects CLUSTER_NAME without chart-test-swarm- prefix (kind)",
-              "verifies": "VAL-ENGINE-002: script exits 1 with stderr referencing chart-test-swarm- prefix, no cluster side effect"
+              "name": "cluster-up rejects CLUSTER_NAME without helm-testgrid-matrix- prefix (kind)",
+              "verifies": "VAL-ENGINE-002: script exits 1 with stderr referencing helm-testgrid-matrix- prefix, no cluster side effect"
             },
             {
-              "name": "cluster-up rejects CLUSTER_NAME without chart-test-swarm- prefix (minikube)",
+              "name": "cluster-up rejects CLUSTER_NAME without helm-testgrid-matrix- prefix (minikube)",
               "verifies": "VAL-ENGINE-002: minikube branch also rejects unprefixed names"
             },
             {
-              "name": "cluster-up rejects bare prefix chart-test-swarm with no suffix",
+              "name": "cluster-up rejects bare prefix helm-testgrid-matrix with no suffix",
               "verifies": "VAL-ENGINE-002: bare prefix without suffix is rejected"
             },
             {
-              "name": "cluster-down rejects CLUSTER_NAME without chart-test-swarm- prefix",
+              "name": "cluster-down rejects CLUSTER_NAME without helm-testgrid-matrix- prefix",
               "verifies": "VAL-ENGINE-022: cluster-down.sh enforces prefix invariant"
             },
             {
-              "name": "cluster-down rejects bare prefix chart-test-swarm with no suffix",
+              "name": "cluster-down rejects bare prefix helm-testgrid-matrix with no suffix",
               "verifies": "VAL-ENGINE-022: bare prefix rejected at teardown too"
             },
             {
-              "name": "cluster-up default CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+$",
+              "name": "cluster-up default CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+$",
               "verifies": "VAL-ENGINE-030: default value satisfies prefix regex"
             },
             {
-              "name": "cluster-down default CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+$",
+              "name": "cluster-down default CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+$",
               "verifies": "VAL-ENGINE-030: default value satisfies prefix regex"
             },
             {
-              "name": "run-scenario default CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+$",
+              "name": "run-scenario default CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+$",
               "verifies": "VAL-ENGINE-030: default value satisfies prefix regex"
             },
             {
@@ -146,11 +146,11 @@
             },
             {
               "name": "dispatch-swarm.sh rejects unprefixed CLUSTER_NAME",
-              "verifies": "VAL-ENGINE-022: dispatch-swarm.sh has chart-test-swarm- reference"
+              "verifies": "VAL-ENGINE-022: dispatch-swarm.sh has helm-testgrid-matrix- reference"
             },
             {
-              "name": "static audit: no engine script creates a cluster without chart-test-swarm- prefix",
-              "verifies": "VAL-CROSS-015: CLUSTER_NAME defaults all start with chart-test-swarm-"
+              "name": "static audit: no engine script creates a cluster without helm-testgrid-matrix- prefix",
+              "verifies": "VAL-CROSS-015: CLUSTER_NAME defaults all start with helm-testgrid-matrix-"
             },
             {
               "name": "static audit: prefix-check library exists and is sourced by cluster scripts",

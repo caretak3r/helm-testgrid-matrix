@@ -1,4 +1,4 @@
-"""Tests for F-HST-1 — ``chart-test-swarm test`` subcommand.
+"""Tests for F-HST-1 — ``helm-testgrid-matrix test`` subcommand.
 
 Validates VAL-TEST-001 through VAL-TEST-015 using stub scripts
 (``CTS_ENGINE_SCRIPTS_DIR`` + ``CTS_LLM_CMD``).
@@ -17,7 +17,7 @@ from textwrap import dedent
 import pytest
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 
 runner = CliRunner()
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -67,7 +67,7 @@ def _setup_stub_project(
     project_name: str = "testproj",
     suites_yaml: str | None = None,
 ) -> Path:
-    """Create a stub project directory with chart-test-swarm.yaml and scenarios.
+    """Create a stub project directory with helm-testgrid-matrix.yaml and scenarios.
 
     *suites_yaml*, if given, is a pre-indented ``suites:`` YAML block (e.g.
     ``"suites:\\n  suite-a: {tag_filter: [suite-a]}\\n"``) appended to the config.
@@ -76,11 +76,11 @@ def _setup_stub_project(
     scn_dir = proj / "chart-test" / "scenarios"
     scn_dir.mkdir(parents=True)
 
-    # chart-test-swarm.yaml
+    # helm-testgrid-matrix.yaml
     config_text = f"project:\n  name: {project_name}\nscenarios_dir: chart-test/scenarios\n"
     if suites_yaml:
         config_text += suites_yaml
-    (proj / "chart-test-swarm.yaml").write_text(config_text)
+    (proj / "helm-testgrid-matrix.yaml").write_text(config_text)
 
     # chart dir
     (proj / "chart" / "templates").mkdir(parents=True)
@@ -314,7 +314,7 @@ class TestHelp:
         result = runner.invoke(app, ["test", "--help"])
         stdout = result.stdout
         # Check some documented defaults are in the output
-        assert "chart-test-swarm-default" in stdout  # default cluster-name
+        assert "helm-testgrid-matrix-default" in stdout  # default cluster-name
         assert "kind" in stdout  # default backend
 
 
@@ -466,7 +466,7 @@ class TestClusterNameValidation:
                 "--project-dir",
                 str(proj),
                 "--cluster-name",
-                "chart-test-swarm-custom-1",
+                "helm-testgrid-matrix-custom-1",
                 "--reports-dir",
                 str(tmp_path / "reports"),
             ],
@@ -474,7 +474,7 @@ class TestClusterNameValidation:
         )
         assert result.exit_code == 0
         log = _read_invocation_log(tmp_path)
-        assert any("chart-test-swarm-custom-1" in line for line in log)
+        assert any("helm-testgrid-matrix-custom-1" in line for line in log)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -522,7 +522,7 @@ class TestScenarioDiscovery:
         )
 
     def test_suite_filter_runs_subset(self, tmp_path: Path) -> None:
-        """--suite resolves via the config's tag_filter (chart-test-swarm-z5m):
+        """--suite resolves via the config's tag_filter (helm-testgrid-matrix-z5m):
         the suite name is a lookup key, not a literal tag, so only scenarios
         whose tags intersect the suite's tag_filter are selected."""
         scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
@@ -1009,7 +1009,7 @@ class TestScenarioExecutionRegression:
                 "pr-subset",
                 "--no-fix",
                 "--cluster-name",
-                "chart-test-swarm-live-smoke",
+                "helm-testgrid-matrix-live-smoke",
                 "--reports-dir",
                 str(reports_dir),
             ],

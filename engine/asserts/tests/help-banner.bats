@@ -96,6 +96,6 @@ ENTRY_SCRIPTS=(
   # After running all --help invocations, verify no new clusters appeared.
   # This is a belt-and-suspenders check — --help must not create clusters.
   run kind get clusters 2>/dev/null
-  # No chart-test-swarm-* clusters should exist
-  ! echo "$output" | grep -q '^chart-test-swarm-'
+  # No helm-testgrid-matrix-* clusters should exist
+  ! echo "$output" | grep -q '^helm-testgrid-matrix-'
 }

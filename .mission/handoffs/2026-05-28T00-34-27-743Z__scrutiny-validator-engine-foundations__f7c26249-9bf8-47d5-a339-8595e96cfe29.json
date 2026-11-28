@@ -4,7 +4,7 @@
   "featureId": "scrutiny-validator-engine-foundations",
   "milestone": "engine-foundations",
   "commitId": "0c5dac2cbd1b65677532936c192b85c309f4dd4c",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "successState": "failure",
   "returnToOrchestrator": true,
   "handoff": {
@@ -16,47 +16,47 @@
         {
           "command": "bash \"/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/init.sh\"",
           "exitCode": 0,
-          "observation": "Init confirmed all 16 required tools were present, Docker Desktop reported 31 GiB available memory, `uv sync` completed for `engine/testgrid`, and no chart-test-swarm residue blocked the session."
+          "observation": "Init confirmed all 16 required tools were present, Docker Desktop reported 31 GiB available memory, `uv sync` completed for `engine/testgrid`, and no helm-testgrid-matrix residue blocked the session."
         },
         {
-          "command": "bats /Users/rohit/Documents/chart-test-swarm/engine/scripts/tests /Users/rohit/Documents/chart-test-swarm/engine/asserts/tests && uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid pytest -n 2",
+          "command": "bats /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/tests /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/tests && uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid pytest -n 2",
           "exitCode": 4,
           "observation": "All 81 bats tests passed, but the pytest portion failed immediately because `pytest` rejected `-n 2`; the environment lacked `pytest-xdist`, so the shared `commands.test` contract was broken before the scrutiny fix."
         },
         {
-          "command": "uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid mypy src/testgrid",
+          "command": "uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid mypy src/testgrid",
           "exitCode": 0,
           "observation": "Mypy reported `Success: no issues found in 4 source files`."
         },
         {
-          "command": "uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid ruff check src/testgrid && shellcheck /Users/rohit/Documents/chart-test-swarm/engine/scripts/*.sh /Users/rohit/Documents/chart-test-swarm/engine/asserts/*.sh && yamllint /Users/rohit/Documents/chart-test-swarm/engine/skills/chart-test-swarm/references/integrations /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios && helm lint /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart",
+          "command": "uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid ruff check src/testgrid && shellcheck /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/*.sh /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/*.sh && yamllint /Users/rohit/Documents/helm-testgrid-matrix/engine/skills/helm-testgrid-matrix/references/integrations /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart-test/scenarios && helm lint /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart",
           "exitCode": 0,
           "observation": "Ruff, shellcheck, and yamllint all passed; `helm lint` completed with no failed charts and only the informational `Chart.yaml: icon is recommended` note."
         },
         {
-          "command": "uv sync --directory \"/Users/rohit/Documents/chart-test-swarm/engine/testgrid\"",
+          "command": "uv sync --directory \"/Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid\"",
           "exitCode": 0,
           "observation": "After updating `pyproject.toml`, uv resolved and installed `pytest-xdist==3.8.0` and its `execnet==2.1.2` dependency, updating the lockfile accordingly."
         },
         {
-          "command": "bats /Users/rohit/Documents/chart-test-swarm/engine/scripts/tests /Users/rohit/Documents/chart-test-swarm/engine/asserts/tests && uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid pytest -n 2",
+          "command": "bats /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/tests /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/tests && uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid pytest -n 2",
           "exitCode": 0,
           "observation": "The rerun passed end-to-end: 81 bats tests passed, pytest loaded the xdist plugin, created 2 workers, and reported `71 passed in 0.68s`."
         },
         {
-          "command": "uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid mypy src/testgrid",
+          "command": "uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid mypy src/testgrid",
           "exitCode": 0,
           "observation": "Final typecheck rerun again reported `Success: no issues found in 4 source files` after the dependency fix."
         },
         {
-          "command": "uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid ruff check src/testgrid && shellcheck /Users/rohit/Documents/chart-test-swarm/engine/scripts/*.sh /Users/rohit/Documents/chart-test-swarm/engine/asserts/*.sh && yamllint /Users/rohit/Documents/chart-test-swarm/engine/skills/chart-test-swarm/references/integrations /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios && helm lint /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart",
+          "command": "uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid ruff check src/testgrid && shellcheck /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/*.sh /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/*.sh && yamllint /Users/rohit/Documents/helm-testgrid-matrix/engine/skills/helm-testgrid-matrix/references/integrations /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart-test/scenarios && helm lint /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart",
           "exitCode": 0,
           "observation": "Final lint rerun remained clean with the same non-failing helm icon recommendation."
         },
         {
-          "command": "bash \"/Users/rohit/Documents/chart-test-swarm/engine/scripts/orphan-audit.sh\"",
+          "command": "bash \"/Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/orphan-audit.sh\"",
           "exitCode": 0,
-          "observation": "The orphan audit reported zero `chart-test-swarm-*` kind clusters, zero minikube profiles, and zero Docker containers."
+          "observation": "The orphan audit reported zero `helm-testgrid-matrix-*` kind clusters, zero minikube profiles, and zero Docker containers."
         },
         {
           "command": "jq '.status, .reviewsSummary.failedFeatures' \"/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/validation/engine-foundations/scrutiny/synthesis.json\"",
@@ -73,7 +73,7 @@
     "discoveredIssues": [
       {
         "severity": "blocking",
-        "description": "`f1-1-minikube-backend`: `engine/scripts/cluster-up.sh` restores the saved kube context on EXIT, so `run-scenario.sh` can execute later kubectl/helm steps against the caller's previous cluster instead of the freshly created chart-test-swarm cluster.",
+        "description": "`f1-1-minikube-backend`: `engine/scripts/cluster-up.sh` restores the saved kube context on EXIT, so `run-scenario.sh` can execute later kubectl/helm steps against the caller's previous cluster instead of the freshly created helm-testgrid-matrix cluster.",
         "suggestedFix": "Keep the scenario workflow pinned to the newly created context (or pass explicit `--context` everywhere) and only restore the caller context after the full scenario lifecycle is complete."
       },
       {

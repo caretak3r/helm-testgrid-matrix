@@ -11,7 +11,7 @@ TRAEFIK_NS="traefik"
 HOST="sample.test.local"
 MIDDLEWARE_NAME="add-test-header"
 EXPECTED_HEADER="X-Test"
-EXPECTED_VALUE="chart-test-swarm"
+EXPECTED_VALUE="helm-testgrid-matrix"
 
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 

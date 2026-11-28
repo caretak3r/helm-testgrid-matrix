@@ -1,6 +1,6 @@
 # Customer-scenario playbook
 
-The point of chart-test-swarm: when a customer hits something we never
+The point of helm-testgrid-matrix: when a customer hits something we never
 tested, we codify their environment as a scenario, and never regress on
 it again.
 

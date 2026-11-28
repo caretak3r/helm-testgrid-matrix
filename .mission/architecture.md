@@ -9,7 +9,7 @@ This document is the authoritative architectural design for the mission. Workers
 **Goal:** A pluggable testgrid that exercises any Helm chart against a matrix of Kubernetes ecosystem integrations (certificates, ingress, gateway-API, mesh, policy) on local backends (kind, minikube), with cloud-platform scenarios authored as ready-to-ship YAMLs. Reports are auditable artifact bundles. An LLM-driven generator discovers novel variants.
 
 **Hard constraints:**
-- Cluster names MUST be prefixed `chart-test-swarm-`. Anything without that prefix is off-limits.
+- Cluster names MUST be prefixed `helm-testgrid-matrix-`. Anything without that prefix is off-limits.
 - Cloud-native scenarios (Milestone 8) are AUTHORED ONLY — no `kubectl apply` against real GKE/AKS/EKS from this repo.
 - Reports are immutable once written; multiple runs accumulate side-by-side under `reports/run-*`.
 - Every scenario card on the dashboard MUST link to its applied artifacts (scenario YAML, overrides, fixtures, manifests).
@@ -20,7 +20,7 @@ This document is the authoritative architectural design for the mission. Workers
 ## 2. Top-Level Component Map
 
 ```
-chart-test-swarm/
+helm-testgrid-matrix/
 ├── engine/                                 # Core execution engine
 │   ├── scripts/                            # Bash entry points (kind/minikube/dispatch)
 │   ├── asserts/                            # Assertion runners (4 types today: pod_ready, http, helm_test, smoke_script)
@@ -28,7 +28,7 @@ chart-test-swarm/
 │   ├── testgrid/                           # Python package: collect + render dashboard
 │   │   ├── pyproject.toml
 │   │   └── src/testgrid/{cli.py,collect.py,render.py,templates/}
-│   └── skills/chart-test-swarm/
+│   └── skills/helm-testgrid-matrix/
 │       ├── SKILL.md                        # 13-phase orchestrator skill
 │       └── references/
 │           ├── workflow.md
@@ -46,7 +46,7 @@ chart-test-swarm/
 │       └── chart-test/
 │           ├── fixtures/                   # NEW: shared TLS material, manifests
 │           ├── assertions/                 # NEW: assertion configs referenced by scenarios
-│           └── scenarios/*.yaml            # Scenario definitions per integration variant (per `scenarios_dir: chart-test/scenarios` in `chart-test-swarm.yaml`)
+│           └── scenarios/*.yaml            # Scenario definitions per integration variant (per `scenarios_dir: chart-test/scenarios` in `helm-testgrid-matrix.yaml`)
 ├── reports/
 │   └── run-<timestamp>/
 │       ├── result.yaml                     # Outcome summary
@@ -71,7 +71,7 @@ chart-test-swarm/
 
 | Script              | Contract                                                                                     |
 | ------------------- | -------------------------------------------------------------------------------------------- |
-| `cluster-up.sh`     | Accept `PROVIDER=kind|minikube|k3d`, `CLUSTER_NAME=chart-test-swarm-<id>`, spin up cluster.  |
+| `cluster-up.sh`     | Accept `PROVIDER=kind|minikube|k3d`, `CLUSTER_NAME=helm-testgrid-matrix-<id>`, spin up cluster.  |
 | `cluster-down.sh`   | Accept the same `PROVIDER` + `CLUSTER_NAME`, tear down idempotently.                         |
 | `apply-scenario.sh` | Read scenario YAML, apply `cluster.preinstall[]` (helm + raw_manifest), install product chart.|
 | `run-asserts.sh`    | Execute assertions, return PASS/FAIL with detail per assertion.                              |
@@ -82,7 +82,7 @@ chart-test-swarm/
 **Invariants:**
 - Every script accepts `--help` and exits non-zero on unknown flags.
 - All scripts must `set -euo pipefail` and trap cleanup.
-- `CLUSTER_NAME` is supplied via env var to engine scripts; scripts MUST reject any value that does not match the regex `^chart-test-swarm-[a-z0-9-]+$` before any destructive op. This prefix invariant is **script-enforced**, not schema-enforced — the scenario YAML schema does NOT carry a cluster-name field.
+- `CLUSTER_NAME` is supplied via env var to engine scripts; scripts MUST reject any value that does not match the regex `^helm-testgrid-matrix-[a-z0-9-]+$` before any destructive op. This prefix invariant is **script-enforced**, not schema-enforced — the scenario YAML schema does NOT carry a cluster-name field.
 
 ### 3.2 Schema (`engine/templates/scenario.schema.json`)
 **Responsibility:** Single source of truth for valid scenario shape.
@@ -96,7 +96,7 @@ chart-test-swarm/
 - `product.set` / `product.values`: inline overrides (preferred shape on the 5 pre-mission scenarios) and/or path-to-values-file overrides.
 - `asserts[]`: list of assertion configs (required, minItems 1). Supported `type` values: `pods-ready`, `service-reachable`, `helm-status-deployed`, `smoke-script`.
 
-**Cluster naming:** Cluster names do NOT live in the scenario YAML. They are supplied via the `CLUSTER_NAME` environment variable to engine scripts. The `^chart-test-swarm-[a-z0-9-]+$` prefix rule is enforced by the engine scripts themselves (script-level guard), NOT by the JSON schema.
+**Cluster naming:** Cluster names do NOT live in the scenario YAML. They are supplied via the `CLUSTER_NAME` environment variable to engine scripts. The `^helm-testgrid-matrix-[a-z0-9-]+$` prefix rule is enforced by the engine scripts themselves (script-level guard), NOT by the JSON schema.
 
 **Validation:** Every scenario YAML must pass `jsonschema` validation in CI and at runtime.
 
@@ -125,7 +125,7 @@ chart-test-swarm/
 - Custom statuses render gracefully (unknown status → grey "unknown" cell).
 - Each scenario card MUST include anchor links to its artifact files.
 
-### 3.5 Integration Primers (`engine/skills/chart-test-swarm/references/integrations/<category>/`)
+### 3.5 Integration Primers (`engine/skills/helm-testgrid-matrix/references/integrations/<category>/`)
 **Responsibility:** Hand-authored markdown primers documenting each integration variant.
 
 **Structure:**
@@ -136,13 +136,13 @@ chart-test-swarm/
 **Invariant:** Primer paths are discoverable by walking subdirs — no central registry needed.
 
 ### 3.6 Sample Product Chart + Scenarios (`examples/sample-product-chart/`)
-**Responsibility:** Reference implementation showing how a consumer wires up their chart with chart-test-swarm.
+**Responsibility:** Reference implementation showing how a consumer wires up their chart with helm-testgrid-matrix.
 
 **Layout:**
 - `chart/` — the Helm chart itself.
 - `chart-test/fixtures/<category>/` — shared TLS, manifests, JWT keys per integration category.
 - `chart-test/assertions/` — assertion config YAMLs reused across scenarios.
-- `chart-test/scenarios/<category>-<integration>-<variant>.yaml` — individual scenario files (this path is fixed by the project's `chart-test-swarm.yaml` `scenarios_dir: chart-test/scenarios` setting).
+- `chart-test/scenarios/<category>-<integration>-<variant>.yaml` — individual scenario files (this path is fixed by the project's `helm-testgrid-matrix.yaml` `scenarios_dir: chart-test/scenarios` setting).
 
 ### 3.7 Reports (`reports/run-<timestamp>/`)
 **Responsibility:** Immutable record of one mission run.
@@ -157,7 +157,7 @@ chart-test-swarm/
 
 **Invariant:** A reviewer can re-apply the scenario from artifacts alone without the source tree.
 
-### 3.8 CLI Tool (`chart-test-swarm` console script)
+### 3.8 CLI Tool (`helm-testgrid-matrix` console script)
 **Responsibility:** Single user-facing entry point that wraps engine scripts + testgrid.
 
 **Subcommands:**
@@ -168,7 +168,7 @@ chart-test-swarm/
 
 **Implementation:** Python (typer-based), packaged as additional console script in `engine/testgrid/pyproject.toml`.
 
-### 3.9 LLM Generator (`chart-test-swarm generate ...`)
+### 3.9 LLM Generator (`helm-testgrid-matrix generate ...`)
 **Responsibility:** Author and discover novel scenario variants.
 
 **Modes:**
@@ -176,7 +176,7 @@ chart-test-swarm/
 - `author <description>` — LLM emits a scenario matching schema for the given description.
 - `explore <chart> --integrations <list>` — LLM iteratively probes combinations, runs them via CLI `run`, reads results, proposes next combo until budget exhausted.
 
-**LLM interface:** Subprocess shell-out to the host droid/agent CLI (configurable via `CTS_LLM_CMD` env var; default discovers `droid` binary). No direct API keys handled by chart-test-swarm.
+**LLM interface:** Subprocess shell-out to the host droid/agent CLI (configurable via `CTS_LLM_CMD` env var; default discovers `droid` binary). No direct API keys handled by helm-testgrid-matrix.
 
 ---
 
@@ -232,11 +232,11 @@ user                 cli              engine.sh            LLM (droid CLI)
 
 These invariants hold across the entire system. Worker violations of these are mission-blocking:
 
-1. **Cluster prefix:** Any cluster operation MUST verify the cluster name starts with `chart-test-swarm-` before proceeding.
+1. **Cluster prefix:** Any cluster operation MUST verify the cluster name starts with `helm-testgrid-matrix-` before proceeding.
 2. **Schema validity:** Every scenario file MUST validate against `engine/templates/scenario.schema.json` before being run.
 3. **Artifact completeness:** Every successful run MUST produce `artifacts/scenario.yaml`, `artifacts/applied-overrides.yaml`, `artifacts/versions.json` at minimum.
 4. **Dashboard determinism:** Re-rendering the dashboard against the same `reports/` directory MUST produce byte-identical output (except for absolute timestamps embedded in render).
-5. **No orphan processes:** After any script exits (success or fail), `docker ps` MUST NOT show stranded chart-test-swarm-* containers and `kind get clusters` / `minikube profile list` MUST NOT contain chart-test-swarm-* entries.
+5. **No orphan processes:** After any script exits (success or fail), `docker ps` MUST NOT show stranded helm-testgrid-matrix-* containers and `kind get clusters` / `minikube profile list` MUST NOT contain helm-testgrid-matrix-* entries.
 6. **Cloud-native discipline:** No `kubectl --context` pointing at a non-local cluster from any script in this repo.
 7. **Versions captured:** Every run records exact tool versions in `artifacts/versions.json` for reproducibility.
 

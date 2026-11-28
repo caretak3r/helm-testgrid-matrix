@@ -1,27 +1,27 @@
 ## Area: Engine Foundations
 
 ### VAL-ENGINE-001: cluster-up.sh provisions a minikube profile with the required prefix
-Running `PROVIDER=minikube CLUSTER_NAME=chart-test-swarm-mvalid bash engine/scripts/cluster-up.sh` from a clean state exits 0 within 180 seconds. After it returns, `minikube profile list -o json` contains exactly one entry whose `Name` equals `chart-test-swarm-mvalid` and whose status is `Running`, and `kubectl config current-context` equals `chart-test-swarm-mvalid` (or the minikube-canonical equivalent the script sets). Pass requires both the profile existence and the active context. Fail if the script exits non-zero, the profile is missing, or the profile is in any state other than `Running`.
+Running `PROVIDER=minikube CLUSTER_NAME=helm-testgrid-matrix-mvalid bash engine/scripts/cluster-up.sh` from a clean state exits 0 within 180 seconds. After it returns, `minikube profile list -o json` contains exactly one entry whose `Name` equals `helm-testgrid-matrix-mvalid` and whose status is `Running`, and `kubectl config current-context` equals `helm-testgrid-matrix-mvalid` (or the minikube-canonical equivalent the script sets). Pass requires both the profile existence and the active context. Fail if the script exits non-zero, the profile is missing, or the profile is in any state other than `Running`.
 Tool: bash
 Evidence: terminal-output, exit-code, file(reports/run-*/logs/cluster-up.log), command-output(`minikube profile list -o json`), command-output(`kubectl config current-context`)
 
-### VAL-ENGINE-002: cluster-up.sh refuses cluster names without the chart-test-swarm- prefix
-Running `PROVIDER=kind CLUSTER_NAME=notprefixed bash engine/scripts/cluster-up.sh` exits with a non-zero status (>= 1) within 5 seconds. Stderr contains the literal substring `chart-test-swarm-`. After the call, `kind get clusters` does not list any cluster named `notprefixed`. The same invocation with `PROVIDER=minikube` produces the same refusal behavior. Pass requires non-zero exit, the prefix-related stderr message, AND no side-effect cluster created. Additionally, invoking `cluster-up.sh` with `CLUSTER_NAME` unset MUST produce a cluster name matching `^chart-test-swarm-[a-z0-9-]+$` (i.e., a non-empty suffix is required; the bare prefix `chart-test-swarm` MUST NOT be accepted).
+### VAL-ENGINE-002: cluster-up.sh refuses cluster names without the helm-testgrid-matrix- prefix
+Running `PROVIDER=kind CLUSTER_NAME=notprefixed bash engine/scripts/cluster-up.sh` exits with a non-zero status (>= 1) within 5 seconds. Stderr contains the literal substring `helm-testgrid-matrix-`. After the call, `kind get clusters` does not list any cluster named `notprefixed`. The same invocation with `PROVIDER=minikube` produces the same refusal behavior. Pass requires non-zero exit, the prefix-related stderr message, AND no side-effect cluster created. Additionally, invoking `cluster-up.sh` with `CLUSTER_NAME` unset MUST produce a cluster name matching `^helm-testgrid-matrix-[a-z0-9-]+$` (i.e., a non-empty suffix is required; the bare prefix `helm-testgrid-matrix` MUST NOT be accepted).
 Tool: bash
 Evidence: exit-code, terminal-output(stderr), command-output(`kind get clusters`), command-output(`minikube profile list`)
 
 ### VAL-ENGINE-003: cluster-down.sh idempotently removes a minikube profile
-Given `chart-test-swarm-mtearx` exists as a minikube profile, running `PROVIDER=minikube CLUSTER_NAME=chart-test-swarm-mtearx bash engine/scripts/cluster-down.sh` exits 0 within 120 seconds and the profile no longer appears in `minikube profile list -o json`. Re-running the identical command immediately also exits 0 (no-op branch). Pass requires both invocations exit 0 AND no profile remaining.
+Given `helm-testgrid-matrix-mtearx` exists as a minikube profile, running `PROVIDER=minikube CLUSTER_NAME=helm-testgrid-matrix-mtearx bash engine/scripts/cluster-down.sh` exits 0 within 120 seconds and the profile no longer appears in `minikube profile list -o json`. Re-running the identical command immediately also exits 0 (no-op branch). Pass requires both invocations exit 0 AND no profile remaining.
 Tool: bash
 Evidence: exit-code, terminal-output, command-output(`minikube profile list -o json`)
 
 ### VAL-ENGINE-004: cluster-down.sh idempotently removes a kind cluster (regression)
-Given `chart-test-swarm-ktearx` exists as a kind cluster, running `PROVIDER=kind CLUSTER_NAME=chart-test-swarm-ktearx bash engine/scripts/cluster-down.sh` exits 0 within 60 seconds and the cluster no longer appears in `kind get clusters`. Re-running the same command immediately exits 0. Pass requires both exits 0 AND no kind cluster remaining.
+Given `helm-testgrid-matrix-ktearx` exists as a kind cluster, running `PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix-ktearx bash engine/scripts/cluster-down.sh` exits 0 within 60 seconds and the cluster no longer appears in `kind get clusters`. Re-running the same command immediately exits 0. Pass requires both exits 0 AND no kind cluster remaining.
 Tool: bash
 Evidence: exit-code, terminal-output, command-output(`kind get clusters`)
 
 ### VAL-ENGINE-005: Scenario schema accepts minikube and rejects unknown providers and unprefixed names
-Validating a scenario whose `cluster.provider` is `minikube` against `engine/templates/scenario.schema.json` via `jsonschema -i scenario.yaml engine/templates/scenario.schema.json` exits 0. Validating an otherwise-identical scenario with `cluster.provider: rancher-desktop` exits non-zero and stderr references the provider field. Validating a scenario whose `cluster.name` (or equivalent backend-name field, per F1.1 schema spec) is `mycluster` (missing the required `chart-test-swarm-` prefix) exits non-zero with the pattern-validation error referencing the name field. Pass requires all three outcomes.
+Validating a scenario whose `cluster.provider` is `minikube` against `engine/templates/scenario.schema.json` via `jsonschema -i scenario.yaml engine/templates/scenario.schema.json` exits 0. Validating an otherwise-identical scenario with `cluster.provider: rancher-desktop` exits non-zero and stderr references the provider field. Validating a scenario whose `cluster.name` (or equivalent backend-name field, per F1.1 schema spec) is `mycluster` (missing the required `helm-testgrid-matrix-` prefix) exits non-zero with the pattern-validation error referencing the name field. Pass requires all three outcomes.
 Tool: jsonschema
 Evidence: exit-code, terminal-output(stderr), file(engine/templates/scenario.schema.json)
 
@@ -36,29 +36,29 @@ Tool: jsonschema
 Evidence: exit-code, terminal-output(stderr)
 
 ### VAL-ENGINE-008: apply-scenario.sh applies raw_manifest preinstall items via kubectl
-Given a kind cluster `chart-test-swarm-raw1` is current context and a scenario whose `cluster.preinstall` includes `{kind: raw_manifest, path: <abs path to a ConfigMap manifest in namespace cts-raw>}`, running `bash engine/scripts/apply-scenario.sh <scenario.yaml>` exits 0 within 120 seconds. After it returns, `kubectl -n cts-raw get configmap <name> -o yaml` returns the manifest's resource (exit 0). A scenario combining one `helm` preinstall and one `raw_manifest` preinstall in that order produces both the helm release (`helm list -n <ns>` shows it) and the raw resource (`kubectl get` finds it). Pass requires both single-item and mixed-item scenarios to succeed.
+Given a kind cluster `helm-testgrid-matrix-raw1` is current context and a scenario whose `cluster.preinstall` includes `{kind: raw_manifest, path: <abs path to a ConfigMap manifest in namespace cts-raw>}`, running `bash engine/scripts/apply-scenario.sh <scenario.yaml>` exits 0 within 120 seconds. After it returns, `kubectl -n cts-raw get configmap <name> -o yaml` returns the manifest's resource (exit 0). A scenario combining one `helm` preinstall and one `raw_manifest` preinstall in that order produces both the helm release (`helm list -n <ns>` shows it) and the raw resource (`kubectl get` finds it). Pass requires both single-item and mixed-item scenarios to succeed.
 Tool: bash
 Evidence: exit-code, terminal-output, command-output(`kubectl get configmap -o yaml`), command-output(`helm list -n <ns>`)
 
 ### VAL-ENGINE-009: envoy-gateway primer references the OCI gateway-helm repository
-`grep -rn 'oci://docker.io/envoyproxy/gateway-helm' engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md` exits 0 with at least one match. `grep -rn 'https://gateway.envoyproxy.io/install/' engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md` (the defunct classic-repo URL) returns no matches (exit 1). The associated scenario template under examples or scenarios for envoy-gateway likewise contains the OCI ref and no defunct URL. Pass requires the OCI string present AND the defunct URL absent in both files.
+`grep -rn 'oci://docker.io/envoyproxy/gateway-helm' engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md` exits 0 with at least one match. `grep -rn 'https://gateway.envoyproxy.io/install/' engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md` (the defunct classic-repo URL) returns no matches (exit 1). The associated scenario template under examples or scenarios for envoy-gateway likewise contains the OCI ref and no defunct URL. Pass requires the OCI string present AND the defunct URL absent in both files.
 Tool: bash
-Evidence: exit-code, terminal-output, file(engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md)
+Evidence: exit-code, terminal-output, file(engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md)
 
 ### VAL-ENGINE-010: envoy-gateway scenario runs end-to-end on a kind backend
-`bash engine/scripts/run-scenario.sh <envoy-gateway scenario yaml>` against a fresh kind cluster `chart-test-swarm-eg1` exits 0 within 600 seconds. The emitted `reports/.../scenario-*/result.yaml` has `status: PASS`. `helm list -n envoy-gateway-system` shows the `envoy-gateway` release in `deployed` status. The previously-failing classic-repo error is absent from `reports/.../logs/preinstall.log`. Pass requires exit 0, PASS in result.yaml, AND deployed helm release.
+`bash engine/scripts/run-scenario.sh <envoy-gateway scenario yaml>` against a fresh kind cluster `helm-testgrid-matrix-eg1` exits 0 within 600 seconds. The emitted `reports/.../scenario-*/result.yaml` has `status: PASS`. `helm list -n envoy-gateway-system` shows the `envoy-gateway` release in `deployed` status. The previously-failing classic-repo error is absent from `reports/.../logs/preinstall.log`. Pass requires exit 0, PASS in result.yaml, AND deployed helm release.
 Tool: bash
 Evidence: exit-code, file(reports/run-*/scenario-*/result.yaml), command-output(`helm list -n envoy-gateway-system`), file(reports/.../logs/preinstall.log)
 
 ### VAL-ENGINE-011: Integration primers live under category subdirectories
-`find engine/skills/chart-test-swarm/references/integrations -maxdepth 1 -type f -name '*.md' | wc -l` returns 0 (no primers at the top level). For each of the six pre-existing primers, the file is present under exactly one of `certificates/`, `ingress-controllers/`, `service-mesh/`, `gateway-api/`, or `policy/` (paths: `certificates/cert-manager.md`, `ingress-controllers/traefik.md`, `service-mesh/istio-service-mesh.md`, `service-mesh/istio-ingress-gateway.md`, `gateway-api/gateway-api.md`, `policy/opa-gatekeeper.md`). Pass requires the top-level count to be 0 AND all six expected category paths to exist.
+`find engine/skills/helm-testgrid-matrix/references/integrations -maxdepth 1 -type f -name '*.md' | wc -l` returns 0 (no primers at the top level). For each of the six pre-existing primers, the file is present under exactly one of `certificates/`, `ingress-controllers/`, `service-mesh/`, `gateway-api/`, or `policy/` (paths: `certificates/cert-manager.md`, `ingress-controllers/traefik.md`, `service-mesh/istio-service-mesh.md`, `service-mesh/istio-ingress-gateway.md`, `gateway-api/gateway-api.md`, `policy/opa-gatekeeper.md`). Pass requires the top-level count to be 0 AND all six expected category paths to exist.
 Tool: bash
 Evidence: terminal-output, command-output(`find ... -name '*.md'`), file-existence(per primer path)
 
 ### VAL-ENGINE-012: Primer content is byte-identical to the pre-reorg version
 For each of the six pre-existing primers, `git diff HEAD~<reorg-commit> -- <new path>` shows the file as a pure rename (similarity 100%) OR `sha256sum` of the new file matches the sha256sum of the pre-reorg blob (recorded in the F1.3 commit message). No content edits accompany the move. Pass requires every primer to either be a 100%-similarity git rename OR have matching sha256 sums.
 Tool: bash
-Evidence: command-output(`git log --follow --name-status`), command-output(`sha256sum`), file(engine/skills/chart-test-swarm/references/integrations/<category>/<primer>.md)
+Evidence: command-output(`git log --follow --name-status`), command-output(`sha256sum`), file(engine/skills/helm-testgrid-matrix/references/integrations/<category>/<primer>.md)
 
 ### VAL-ENGINE-013: Every successful run emits artifacts/scenario.yaml and applied-overrides.yaml
 After a successful `bash engine/scripts/run-scenario.sh <scenario>` against a kind backend, the produced `reports/run-*/scenario-*/artifacts/scenario.yaml` exists and `yq -e '.id' artifacts/scenario.yaml` returns the same id as the input scenario. `artifacts/applied-overrides.yaml` exists, is non-empty, and `yq` parses it as a YAML mapping representing the final merged helm values dict for the product chart (key set is a superset of the scenario's `product.set` keys). Pass requires both files exist, parse, and contain the asserted fields.
@@ -76,7 +76,7 @@ Tool: jq
 Evidence: file(reports/run-*/scenario-*/artifacts/versions.json), command-output(`jq -e ...`)
 
 ### VAL-ENGINE-016: A reviewer can re-apply the scenario from artifacts alone
-Copy `reports/run-*/scenario-*/artifacts/` to a tmp dir on a freshly-created kind cluster `chart-test-swarm-replay1` (no access to the source repo's `examples/` tree). Running `bash engine/scripts/apply-scenario.sh <tmp>/artifacts/scenario.yaml` with `PROJECT_DIR=<tmp>/artifacts` exits 0 within 300 seconds and reproduces the helm releases listed in the original run's `result.yaml`. Any fixture paths referenced inside the artifact scenario.yaml resolve relative to the artifact bundle. Pass requires the apply to succeed end-to-end without referencing the source tree.
+Copy `reports/run-*/scenario-*/artifacts/` to a tmp dir on a freshly-created kind cluster `helm-testgrid-matrix-replay1` (no access to the source repo's `examples/` tree). Running `bash engine/scripts/apply-scenario.sh <tmp>/artifacts/scenario.yaml` with `PROJECT_DIR=<tmp>/artifacts` exits 0 within 300 seconds and reproduces the helm releases listed in the original run's `result.yaml`. Any fixture paths referenced inside the artifact scenario.yaml resolve relative to the artifact bundle. Pass requires the apply to succeed end-to-end without referencing the source tree.
 Tool: bash
 Evidence: exit-code, terminal-output, command-output(`helm list -A`), file(<tmp>/artifacts/scenario.yaml)
 
@@ -101,27 +101,27 @@ Tool: mypy
 Evidence: exit-code, terminal-output(stdout, stderr)
 
 ### VAL-ENGINE-021: shellcheck and yamllint pass on touched engine files
-Running `shellcheck engine/scripts/*.sh engine/asserts/*.sh` exits 0 with no findings on stdout. Running `yamllint -c .yamllint engine/skills/chart-test-swarm/references/integrations/**/*.yaml examples/**/scenarios/*.yaml` exits 0 with no findings. Pass requires both commands exit 0 and emit no error/warning lines on touched files.
+Running `shellcheck engine/scripts/*.sh engine/asserts/*.sh` exits 0 with no findings on stdout. Running `yamllint -c .yamllint engine/skills/helm-testgrid-matrix/references/integrations/**/*.yaml examples/**/scenarios/*.yaml` exits 0 with no findings. Pass requires both commands exit 0 and emit no error/warning lines on touched files.
 Tool: shellcheck
 Evidence: exit-code, terminal-output, file(.yamllint), file(engine/scripts/*.sh)
 
 ### VAL-ENGINE-022: INVARIANT — cluster-name prefix is enforced in every cluster-touching script
-For each of `cluster-up.sh`, `cluster-down.sh`, `run-scenario.sh`, and `dispatch-swarm.sh`, invoking the script with a derived cluster name lacking the `chart-test-swarm-` prefix (e.g. `CLUSTER_NAME=evil-cluster`) exits non-zero before any `kind`, `minikube`, `kubectl`, or `helm` action runs. Stderr in each case references the prefix requirement. `kind get clusters` and `minikube profile list -o json` show no new entries after each invocation. Pass requires all four scripts to refuse, with no side effects.
+For each of `cluster-up.sh`, `cluster-down.sh`, `run-scenario.sh`, and `dispatch-swarm.sh`, invoking the script with a derived cluster name lacking the `helm-testgrid-matrix-` prefix (e.g. `CLUSTER_NAME=evil-cluster`) exits non-zero before any `kind`, `minikube`, `kubectl`, or `helm` action runs. Stderr in each case references the prefix requirement. `kind get clusters` and `minikube profile list -o json` show no new entries after each invocation. Pass requires all four scripts to refuse, with no side effects.
 Tool: bash
 Evidence: exit-code, terminal-output(stderr), command-output(`kind get clusters`), command-output(`minikube profile list -o json`)
 
 ### VAL-ENGINE-023: INVARIANT — teardown leaves no orphan kind or minikube clusters
-After any `run-scenario.sh` or `dispatch-swarm.sh` invocation completes (success or failure), with `KEEP_CLUSTER` unset, `kind get clusters | grep '^chart-test-swarm-'` returns no lines (exit 1) and `minikube profile list -o json | jq -e '[.valid[]?.Name | select(startswith("chart-test-swarm-"))] | length == 0'` exits 0. This holds even when the scenario fails mid-preinstall or mid-assert (verified by deliberately failing a scenario and rechecking). Pass requires zero `chart-test-swarm-*` entries in both backends post-run for both pass and fail paths.
+After any `run-scenario.sh` or `dispatch-swarm.sh` invocation completes (success or failure), with `KEEP_CLUSTER` unset, `kind get clusters | grep '^helm-testgrid-matrix-'` returns no lines (exit 1) and `minikube profile list -o json | jq -e '[.valid[]?.Name | select(startswith("helm-testgrid-matrix-"))] | length == 0'` exits 0. This holds even when the scenario fails mid-preinstall or mid-assert (verified by deliberately failing a scenario and rechecking). Pass requires zero `helm-testgrid-matrix-*` entries in both backends post-run for both pass and fail paths.
 Tool: bash
 Evidence: command-output(`kind get clusters`), command-output(`minikube profile list -o json`), exit-code(`grep`), exit-code(`jq -e`)
 
 ### VAL-ENGINE-024: INVARIANT — teardown leaves no orphan docker containers
-After any successful or failed scenario run completes (with `KEEP_CLUSTER` unset), `docker ps --format '{{.Names}}' | grep '^chart-test-swarm-'` returns no lines (exit 1). `docker ps -a --format '{{.Names}}' | grep '^chart-test-swarm-'` likewise returns no lines for the kind/minikube node containers tied to torn-down clusters. Pass requires zero running and zero exited `chart-test-swarm-*` containers attributable to the just-finished run.
+After any successful or failed scenario run completes (with `KEEP_CLUSTER` unset), `docker ps --format '{{.Names}}' | grep '^helm-testgrid-matrix-'` returns no lines (exit 1). `docker ps -a --format '{{.Names}}' | grep '^helm-testgrid-matrix-'` likewise returns no lines for the kind/minikube node containers tied to torn-down clusters. Pass requires zero running and zero exited `helm-testgrid-matrix-*` containers attributable to the just-finished run.
 Tool: bash
 Evidence: command-output(`docker ps --format '{{.Names}}'`), command-output(`docker ps -a --format '{{.Names}}'`), exit-code(`grep`)
 
 ### VAL-ENGINE-025: run-scenario.sh emits an actionable error when a referenced fixture path is missing
-Running `bash engine/scripts/run-scenario.sh <scenario.yaml>` against a scenario whose `cluster.preinstall` includes `{kind: raw_manifest, path: chart-test/fixtures/does-not-exist.yaml}` exits non-zero within 30 seconds **before** any cluster boot is attempted. Stderr names the offending scenario id, the offending preinstall index, AND the missing path literal. No `chart-test-swarm-*` cluster is created (verified via `kind get clusters` + `minikube profile list`). Pass requires: pre-boot failure, named scenario id, named missing path, no cluster side effects.
+Running `bash engine/scripts/run-scenario.sh <scenario.yaml>` against a scenario whose `cluster.preinstall` includes `{kind: raw_manifest, path: chart-test/fixtures/does-not-exist.yaml}` exits non-zero within 30 seconds **before** any cluster boot is attempted. Stderr names the offending scenario id, the offending preinstall index, AND the missing path literal. No `helm-testgrid-matrix-*` cluster is created (verified via `kind get clusters` + `minikube profile list`). Pass requires: pre-boot failure, named scenario id, named missing path, no cluster side effects.
 Tool: bash
 Evidence: exit-code, terminal-output(stderr), command-output(`kind get clusters`), command-output(`minikube profile list -o json`)
 
@@ -131,7 +131,7 @@ Tool: bash
 Evidence: file(reports/run-*/scenario-*/artifacts/scenario.yaml), file(reports/run-*/scenario-*/artifacts/versions.json), file-existence(reports/run-*/scenario-*/artifacts/logs/preinstall.log)
 
 ### VAL-ENGINE-027: run-scenario.sh forwards SIGINT to clean up the cluster
-Running `bash engine/scripts/run-scenario.sh <scenario.yaml>` in the background, waiting for `kind get clusters | grep chart-test-swarm-` to show the cluster, then sending `SIGINT` (Ctrl+C) to the parent script results in: (a) exit within 60 seconds with a non-zero status, (b) `kind get clusters | grep chart-test-swarm-` returns no rows after exit, (c) `docker ps | grep chart-test-swarm-` returns no rows, (d) `reports/run-*/scenario-*/result.yaml` (if written) carries status `INTERRUPTED` or equivalent (NOT `PASS`). Pass requires teardown completion + non-PASS status post-interrupt.
+Running `bash engine/scripts/run-scenario.sh <scenario.yaml>` in the background, waiting for `kind get clusters | grep helm-testgrid-matrix-` to show the cluster, then sending `SIGINT` (Ctrl+C) to the parent script results in: (a) exit within 60 seconds with a non-zero status, (b) `kind get clusters | grep helm-testgrid-matrix-` returns no rows after exit, (c) `docker ps | grep helm-testgrid-matrix-` returns no rows, (d) `reports/run-*/scenario-*/result.yaml` (if written) carries status `INTERRUPTED` or equivalent (NOT `PASS`). Pass requires teardown completion + non-PASS status post-interrupt.
 Tool: bash
 Evidence: exit-code, terminal-output, command-output(`kind get clusters`), command-output(`docker ps`), file(reports/run-*/scenario-*/result.yaml)
 
@@ -145,10 +145,10 @@ Running the same scenario twice into the same `reports/run-<id>/` directory (e.g
 Tool: bash
 Evidence: terminal-output, file-existence(reports/run-fixed/scenario-<id>-*/result.yaml count == 2), exit-code
 
-### VAL-ENGINE-030: Engine script CLUSTER_NAME defaults satisfy the `chart-test-swarm-` prefix invariant
-Each engine script that defaults `CLUSTER_NAME` (`cluster-up.sh` line 6, `cluster-down.sh` line 5, `run-scenario.sh` line 100) yields a default that matches the regex `^chart-test-swarm-[a-z0-9-]+$` (i.e., literally has a non-empty suffix after the `chart-test-swarm-` prefix). Pass requires: invoking each script with the env var unset and `--print-cluster-name` (or via grepping `set -x` output) produces a name that satisfies the prefix invariant asserted elsewhere in VAL-ENGINE-002 / VAL-ENGINE-022. The literal default `chart-test-swarm` (no suffix) MUST NOT appear; if a deterministic suffix (`-default`, `-local`, `-$USER`, etc.) is chosen, the choice is documented in the script header comment.
+### VAL-ENGINE-030: Engine script CLUSTER_NAME defaults satisfy the `helm-testgrid-matrix-` prefix invariant
+Each engine script that defaults `CLUSTER_NAME` (`cluster-up.sh` line 6, `cluster-down.sh` line 5, `run-scenario.sh` line 100) yields a default that matches the regex `^helm-testgrid-matrix-[a-z0-9-]+$` (i.e., literally has a non-empty suffix after the `helm-testgrid-matrix-` prefix). Pass requires: invoking each script with the env var unset and `--print-cluster-name` (or via grepping `set -x` output) produces a name that satisfies the prefix invariant asserted elsewhere in VAL-ENGINE-002 / VAL-ENGINE-022. The literal default `helm-testgrid-matrix` (no suffix) MUST NOT appear; if a deterministic suffix (`-default`, `-local`, `-$USER`, etc.) is chosen, the choice is documented in the script header comment.
 Tool: bash
-Evidence: terminal-output (`bash -x engine/scripts/cluster-up.sh --dry-run 2>&1 | grep CLUSTER_NAME=` shows `chart-test-swarm-` followed by ≥ 1 char), grep-match in source (`rg 'CLUSTER_NAME:-chart-test-swarm[a-z0-9-]+' engine/scripts/`)
+Evidence: terminal-output (`bash -x engine/scripts/cluster-up.sh --dry-run 2>&1 | grep CLUSTER_NAME=` shows `helm-testgrid-matrix-` followed by ≥ 1 char), grep-match in source (`rg 'CLUSTER_NAME:-helm-testgrid-matrix[a-z0-9-]+' engine/scripts/`)
 
 ### VAL-ENGINE-031: `scenarios-snapshot.yaml` carries `product` and `asserts` per scenario (no metadata-only snapshots)
 After `bash engine/scripts/dispatch-swarm.sh <project-dir> <suite> <n>` runs, the produced `reports/run-<id>/scenarios-snapshot.yaml` contains, for every entry in `.scenarios[]`, a non-null `product.chart`, `product.release`, `product.namespace`, AND a non-empty `asserts[]` array whose items match the original scenario YAML byte-for-byte (after YAML normalization). Pass requires: for each matched scenario file, the snapshot's projection includes all five keys (`id`, `cluster`, `product`, `asserts`, plus `mechanisms`/`tags`/`labels`/`name`/`description`).
@@ -171,9 +171,9 @@ Tool: bash
 Evidence: bash-test (synthesize `result.yaml` with the pathological notes string, run `aggregate.sh`, then `python -c 'import csv; ...'` confirms exact round-trip)
 
 ### VAL-ENGINE-035: F1.3 primer reorg updates SKILL.md, workflow.md, and CLI list-integrations to use the new subdir paths
-After F1.3 moves integration primers into category subdirs (`certificates/`, `ingress-controllers/`, `service-mesh/`, `gateway-api/`, `policy/`, `cloud-native/`), the following text references update accordingly: `engine/skills/chart-test-swarm/SKILL.md` lines 10–12 ("dropping a primer in references/integrations/"), line 58 ("whatever has a primer in `references/integrations/`"), line 73 ("`references/integrations/<x>.md`"), line 107 ("`references/integrations/*.md`"); `engine/skills/chart-test-swarm/references/workflow.md` line 11 ("under `references/integrations/`"), line 37 ("Read `references/integrations/<integration>.md`"), line 220 ("`references/integrations/<name>.md` primer"). Pass requires: every textual reference resolves to an existing file on disk OR points to the directory convention (`references/integrations/<category>/<integration>.md`).
+After F1.3 moves integration primers into category subdirs (`certificates/`, `ingress-controllers/`, `service-mesh/`, `gateway-api/`, `policy/`, `cloud-native/`), the following text references update accordingly: `engine/skills/helm-testgrid-matrix/SKILL.md` lines 10–12 ("dropping a primer in references/integrations/"), line 58 ("whatever has a primer in `references/integrations/`"), line 73 ("`references/integrations/<x>.md`"), line 107 ("`references/integrations/*.md`"); `engine/skills/helm-testgrid-matrix/references/workflow.md` line 11 ("under `references/integrations/`"), line 37 ("Read `references/integrations/<integration>.md`"), line 220 ("`references/integrations/<name>.md` primer"). Pass requires: every textual reference resolves to an existing file on disk OR points to the directory convention (`references/integrations/<category>/<integration>.md`).
 Tool: bash
-Evidence: terminal-output (`rg -n 'references/integrations/[a-z-]+\.md' engine/skills/chart-test-swarm/{SKILL.md,references/workflow.md}` — every match resolves with `test -f`), terminal-output (`rg -n 'references/integrations/' engine/skills/chart-test-swarm/` — no FLAT references remain after reorg)
+Evidence: terminal-output (`rg -n 'references/integrations/[a-z-]+\.md' engine/skills/helm-testgrid-matrix/{SKILL.md,references/workflow.md}` — every match resolves with `test -f`), terminal-output (`rg -n 'references/integrations/' engine/skills/helm-testgrid-matrix/` — no FLAT references remain after reorg)
 
 ### VAL-ENGINE-036: `run-meta.yaml` reflects the actual mix of providers/k8s_versions across all scenarios in the run, not just the first
 For a multi-scenario run where scenarios have heterogeneous `cluster.provider` and `cluster.k8s_version` (e.g., one `kind v1.30` + one `minikube v1.29`), the produced `reports/run-<id>/run-meta.yaml` shows EITHER (a) `cluster_provider` and `k8s_version` as YAML lists reflecting the set actually used, OR (b) the dispatcher refuses the run with a clear error naming "mixed-provider suites are not yet supported." Pass requires that the meta file does NOT misleadingly report the FIRST scenario's provider as if it applied to all scenarios.
@@ -196,7 +196,7 @@ Tool: bash
 Evidence: bash-test (`/bin/bash --version` on macOS reports 3.2; `bash engine/scripts/verify.sh` exits non-zero with stderr containing both "bash" and "3.2" or "4" or "version", AND no `mapfile: command not found` text appears)
 
 ### VAL-ENGINE-040: `KEEP_CLUSTER=1` default behavior is observable, not just commented
-After `bash engine/scripts/run-scenario.sh <scenario.yaml>` completes (PASS or FAIL), with `KEEP_CLUSTER` UNSET, the cluster created by the run is STILL present in `kind get clusters | grep chart-test-swarm-` (or `minikube profile list -o json`). Conversely, with `KEEP_CLUSTER=0` explicitly set, the cluster IS torn down (absent post-run). Pass requires both branches.
+After `bash engine/scripts/run-scenario.sh <scenario.yaml>` completes (PASS or FAIL), with `KEEP_CLUSTER` UNSET, the cluster created by the run is STILL present in `kind get clusters | grep helm-testgrid-matrix-` (or `minikube profile list -o json`). Conversely, with `KEEP_CLUSTER=0` explicitly set, the cluster IS torn down (absent post-run). Pass requires both branches.
 Tool: bash
 Evidence: bash-test (run scenario with unset env, assert cluster present; rerun with `KEEP_CLUSTER=0`, assert cluster absent)
 

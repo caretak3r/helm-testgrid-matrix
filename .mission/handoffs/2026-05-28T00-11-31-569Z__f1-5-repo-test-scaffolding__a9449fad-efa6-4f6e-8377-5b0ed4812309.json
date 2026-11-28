@@ -4,12 +4,12 @@
   "featureId": "f1-5-repo-test-scaffolding",
   "milestone": "engine-foundations",
   "commitId": "8ddd90c",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "successState": "success",
   "returnToOrchestrator": true,
   "handoff": {
     "salientSummary": "Implemented F1.5 repo test scaffolding: pytest/ruff/mypy config, shellcheck/yamllint configs, --help banners and bash version preflight on all engine scripts, pre-boot fixture validation, scenario id collision detection, sweep-scenarios.sh (check-jsonschema), orphan-audit.sh, and comprehensive bats+pytest tests. All 81 bats tests and 71 pytest tests pass; all milestone gate commands (lint/typecheck/test) exit 0.",
-    "whatWasImplemented": "F1.5 repo test scaffolding with the following components:\n\n1. **pyproject.toml** — Added dev deps (pytest, ruff, mypy, types-PyYAML), check-jsonschema runtime dep, mypy strict=true config with jinja2 ignore_missing_imports override\n2. **.yamllint** — Root yamllint config with relaxed rules for helm values (line-length 200, document-start disable, truthy relaxed)\n3. **.shellcheckrc** — Root shellcheck config disabling SC1091, SC2155, SC2001, SC2005\n4. **All 10 engine scripts** — Added usage() function with --help BEFORE BASH_VERSINFO preflight (so --help works under bash 3.2 on macOS)\n5. **run-scenario.sh** — Added validate_fixture_paths() for pre-boot fixture path validation (names scenario id, preinstall index, missing path) and scenario id collision detection with deterministic suffix\n6. **sweep-scenarios.sh** — New script using check-jsonschema CLI for cross-scenario schema validation (only scans */scenarios/ directories)\n7. **orphan-audit.sh** — New script auditing chart-test-swarm-* kind clusters, minikube profiles, docker containers with --fix cleanup mode\n8. **bats tests** — 3 new test files: help-banner.bats (11 tests), bash-version-preflight.bats (6 tests), orphan-invariant.bats (2 tests)\n9. **pytest test_scaffolding.py** — 53 test cases covering ruff, mypy, cluster name defaults, help banners, bash preflight, sweep tool, orphan audit, fixture validation, collision detection, pyproject.toml config\n10. **Fixed existing tests** — cluster-lifecycle.bats updated for bash 3.2 compatibility (tests prefix-check library directly under bash 3.2, falls back to source code inspection)\n11. **Fixed yamllint errors** — 5 scenario YAML files had extra spaces after commas\n12. **Removed unnecessary BASH_VERSINFO preflight** from sweep-scenarios.sh (no bash 4+ features used)",
+    "whatWasImplemented": "F1.5 repo test scaffolding with the following components:\n\n1. **pyproject.toml** — Added dev deps (pytest, ruff, mypy, types-PyYAML), check-jsonschema runtime dep, mypy strict=true config with jinja2 ignore_missing_imports override\n2. **.yamllint** — Root yamllint config with relaxed rules for helm values (line-length 200, document-start disable, truthy relaxed)\n3. **.shellcheckrc** — Root shellcheck config disabling SC1091, SC2155, SC2001, SC2005\n4. **All 10 engine scripts** — Added usage() function with --help BEFORE BASH_VERSINFO preflight (so --help works under bash 3.2 on macOS)\n5. **run-scenario.sh** — Added validate_fixture_paths() for pre-boot fixture path validation (names scenario id, preinstall index, missing path) and scenario id collision detection with deterministic suffix\n6. **sweep-scenarios.sh** — New script using check-jsonschema CLI for cross-scenario schema validation (only scans */scenarios/ directories)\n7. **orphan-audit.sh** — New script auditing helm-testgrid-matrix-* kind clusters, minikube profiles, docker containers with --fix cleanup mode\n8. **bats tests** — 3 new test files: help-banner.bats (11 tests), bash-version-preflight.bats (6 tests), orphan-invariant.bats (2 tests)\n9. **pytest test_scaffolding.py** — 53 test cases covering ruff, mypy, cluster name defaults, help banners, bash preflight, sweep tool, orphan audit, fixture validation, collision detection, pyproject.toml config\n10. **Fixed existing tests** — cluster-lifecycle.bats updated for bash 3.2 compatibility (tests prefix-check library directly under bash 3.2, falls back to source code inspection)\n11. **Fixed yamllint errors** — 5 scenario YAML files had extra spaces after commas\n12. **Removed unnecessary BASH_VERSINFO preflight** from sweep-scenarios.sh (no bash 4+ features used)",
     "whatWasLeftUndone": "No remote git push possible (no git remote configured). All work is committed locally on branch feat/f1-2-raw-manifest-preinstall.",
     "verification": {
       "commandsRun": [
@@ -39,7 +39,7 @@
           "observation": "No findings"
         },
         {
-          "command": "yamllint engine/skills/chart-test-swarm/references/integrations examples/sample-product-chart/chart-test/scenarios",
+          "command": "yamllint engine/skills/helm-testgrid-matrix/references/integrations examples/sample-product-chart/chart-test/scenarios",
           "exitCode": 0,
           "observation": "No findings"
         },
@@ -51,7 +51,7 @@
         {
           "command": "/bin/bash engine/scripts/orphan-audit.sh",
           "exitCode": 0,
-          "observation": "Orphan audit PASSED: no chart-test-swarm-* orphans found"
+          "observation": "Orphan audit PASSED: no helm-testgrid-matrix-* orphans found"
         },
         {
           "command": "/bin/bash engine/scripts/sweep-scenarios.sh",

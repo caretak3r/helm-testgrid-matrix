@@ -1,4 +1,4 @@
-"""Tests for F9.3 — ``chart-test-swarm dashboard`` subcommand.
+"""Tests for F9.3 — ``helm-testgrid-matrix dashboard`` subcommand.
 
 Validates:
   - VAL-CLI-011: dashboard shells out to build-dashboard.sh and produces index.html
@@ -16,7 +16,7 @@ from textwrap import dedent
 import pytest
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 
 runner = CliRunner()
 
@@ -304,7 +304,7 @@ class TestDashboardWithRealReports:
                 cat > "{reports_dir}/dist/index.html" << 'HTMLEOF'
                 <!DOCTYPE html>
                 <html>
-                <head><title>chart-test-swarm</title></head>
+                <head><title>helm-testgrid-matrix</title></head>
                 <body>
                 <section class="runs">
                 <table><tbody>
@@ -496,13 +496,13 @@ class TestDashboardScanReports:
 
     def test_empty_dir_returns_empty_dict(self) -> None:
         """_scan_reports returns {} for a non-existent directory."""
-        from chart_test_swarm.commands.dashboard_cmd import _scan_reports
+        from helm_testgrid_matrix.commands.dashboard_cmd import _scan_reports
 
         assert _scan_reports(Path("/nonexistent/path/ctstest42")) == {}
 
     def test_detects_run_dirs(self, tmp_path: Path) -> None:
         """_scan_reports detects run-* dirs with their mtimes."""
-        from chart_test_swarm.commands.dashboard_cmd import _scan_reports
+        from helm_testgrid_matrix.commands.dashboard_cmd import _scan_reports
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -516,7 +516,7 @@ class TestDashboardScanReports:
 
     def test_ignores_non_run_dirs(self, tmp_path: Path) -> None:
         """_scan_reports ignores directories not starting with 'run-'."""
-        from chart_test_swarm.commands.dashboard_cmd import _scan_reports
+        from helm_testgrid_matrix.commands.dashboard_cmd import _scan_reports
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -534,7 +534,7 @@ class TestDashboardScanReports:
         """_scan_reports returns different state when a file inside a run changes."""
         import time as _time
 
-        from chart_test_swarm.commands.dashboard_cmd import _scan_reports
+        from helm_testgrid_matrix.commands.dashboard_cmd import _scan_reports
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -559,7 +559,7 @@ class TestDashboardClampInterval:
 
     def test_below_minimum_clamped_to_5(self) -> None:
         """Values below 5 are clamped to 5."""
-        from chart_test_swarm.commands.dashboard_cmd import _clamp_interval
+        from helm_testgrid_matrix.commands.dashboard_cmd import _clamp_interval
 
         assert _clamp_interval(3) == 5
         assert _clamp_interval(1) == 5
@@ -568,7 +568,7 @@ class TestDashboardClampInterval:
 
     def test_above_minimum_passes_through(self) -> None:
         """Values >= 5 are returned unchanged."""
-        from chart_test_swarm.commands.dashboard_cmd import _clamp_interval
+        from helm_testgrid_matrix.commands.dashboard_cmd import _clamp_interval
 
         assert _clamp_interval(5) == 5
         assert _clamp_interval(30) == 30
@@ -577,7 +577,7 @@ class TestDashboardClampInterval:
 
     def test_clamping_prints_warning(self, capsys: pytest.CaptureFixture[str]) -> None:
         """Clamping prints a warning to stderr."""
-        from chart_test_swarm.commands.dashboard_cmd import _clamp_interval
+        from helm_testgrid_matrix.commands.dashboard_cmd import _clamp_interval
 
         _clamp_interval(3)
         captured = capsys.readouterr()
@@ -592,7 +592,7 @@ class TestDashboardWatchLoop:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """_watch_loop prints a timestamped status line each poll cycle."""
-        from chart_test_swarm.commands.dashboard_cmd import _watch_loop
+        from helm_testgrid_matrix.commands.dashboard_cmd import _watch_loop
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -613,7 +613,7 @@ class TestDashboardWatchLoop:
 
         # Stub _run_build to a no-op
         monkeypatch.setattr(
-            "chart_test_swarm.commands.dashboard_cmd._run_build",
+            "helm_testgrid_matrix.commands.dashboard_cmd._run_build",
             lambda *_a: None,
             raising=False,
         )
@@ -630,7 +630,7 @@ class TestDashboardWatchLoop:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """_watch_loop rebuilds the dashboard when a new run-* dir appears."""
-        from chart_test_swarm.commands.dashboard_cmd import _watch_loop
+        from helm_testgrid_matrix.commands.dashboard_cmd import _watch_loop
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -661,7 +661,7 @@ class TestDashboardWatchLoop:
 
         monkeypatch.setattr("time.sleep", _fake_sleep)
         monkeypatch.setattr(
-            "chart_test_swarm.commands.dashboard_cmd._run_build",
+            "helm_testgrid_matrix.commands.dashboard_cmd._run_build",
             _fake_build,
         )
 
@@ -678,7 +678,7 @@ class TestDashboardWatchLoop:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """KeyboardInterrupt terminates _watch_loop cleanly without raising."""
-        from chart_test_swarm.commands.dashboard_cmd import _watch_loop
+        from helm_testgrid_matrix.commands.dashboard_cmd import _watch_loop
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -697,7 +697,7 @@ class TestDashboardWatchLoop:
 
         # Stub _run_build
         monkeypatch.setattr(
-            "chart_test_swarm.commands.dashboard_cmd._run_build",
+            "helm_testgrid_matrix.commands.dashboard_cmd._run_build",
             lambda *_a: None,
             raising=False,
         )
@@ -715,7 +715,7 @@ class TestDashboardWatchLoop:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """_watch_loop rebuilds when an existing run's result.yaml is modified."""
-        from chart_test_swarm.commands.dashboard_cmd import _watch_loop
+        from helm_testgrid_matrix.commands.dashboard_cmd import _watch_loop
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -748,7 +748,7 @@ class TestDashboardWatchLoop:
 
         monkeypatch.setattr("time.sleep", _fake_sleep)
         monkeypatch.setattr(
-            "chart_test_swarm.commands.dashboard_cmd._run_build",
+            "helm_testgrid_matrix.commands.dashboard_cmd._run_build",
             _fake_build,
         )
 
@@ -802,7 +802,7 @@ exit 0
         monkeypatch.setattr("time.sleep", lambda s: sleep_calls.append(s))
 
         # Monkeypatch _watch_loop to run a bounded number of cycles
-        import chart_test_swarm.commands.dashboard_cmd as dash_mod
+        import helm_testgrid_matrix.commands.dashboard_cmd as dash_mod
 
         original_watch_loop = dash_mod._watch_loop
 

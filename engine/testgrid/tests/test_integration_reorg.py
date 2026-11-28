@@ -22,10 +22,10 @@ import pytest
 
 # The integrations directory inside the repo.
 # test file: engine/testgrid/tests/test_integration_reorg.py
-# repo root: chart-test-swarm/  (parents[3])
+# repo root: helm-testgrid-matrix/  (parents[3])
 REPO_ROOT = Path(__file__).resolve().parents[3]
 INTEGRATIONS_DIR = (
-    REPO_ROOT / "engine" / "skills" / "chart-test-swarm" / "references" / "integrations"
+    REPO_ROOT / "engine" / "skills" / "helm-testgrid-matrix" / "references" / "integrations"
 )
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 

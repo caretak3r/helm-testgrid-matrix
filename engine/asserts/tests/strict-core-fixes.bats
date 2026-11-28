@@ -15,7 +15,7 @@ setup() {
   mkdir -p "$STUB_BIN"
   export PATH="$STUB_BIN:$PATH"
   export RELEASE="test-release"
-  export KUBE_CONTEXT="kind-chart-test-swarm-strict"
+  export KUBE_CONTEXT="kind-helm-testgrid-matrix-strict"
 }
 
 teardown() {

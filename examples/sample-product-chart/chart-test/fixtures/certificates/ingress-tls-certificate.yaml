@@ -9,7 +9,7 @@ spec:
   duration: 24h
   renewBefore: 12h
   issuerRef:
-    name: chart-test-swarm-selfsigned
+    name: helm-testgrid-matrix-selfsigned
     kind: ClusterIssuer
   commonName: "sample.test.local"
   dnsNames:

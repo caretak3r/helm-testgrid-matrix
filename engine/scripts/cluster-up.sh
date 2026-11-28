@@ -17,7 +17,7 @@ Options:
   --help    Show this usage banner and exit
 
 Environment:
-  CLUSTER_NAME  Cluster name (must match ^chart-test-swarm-[a-z0-9-]+\$; default: chart-test-swarm-default)
+  CLUSTER_NAME  Cluster name (must match ^helm-testgrid-matrix-[a-z0-9-]+\$; default: helm-testgrid-matrix-default)
   PROVIDER       Cluster provider: kind|minikube|k3d (default: kind)
   K8S_VERSION    Kubernetes version, e.g. v1.30.0
   KIND_CONFIG    Path to kind --config file
@@ -40,15 +40,15 @@ if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
   exit 1
 fi
 
-# Default cluster name satisfies ^chart-test-swarm-[a-z0-9-]+$
-CLUSTER_NAME="${CLUSTER_NAME:-chart-test-swarm-default}"
+# Default cluster name satisfies ^helm-testgrid-matrix-[a-z0-9-]+$
+CLUSTER_NAME="${CLUSTER_NAME:-helm-testgrid-matrix-default}"
 PROVIDER="${PROVIDER:-kind}"
 K8S_VERSION="${K8S_VERSION:-}"          # e.g. v1.30.0 — provider-specific node image is resolved below
 KIND_CONFIG="${KIND_CONFIG:-}"          # optional path to a kind --config file (per-scenario)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-# Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^chart-test-swarm-[a-z0-9-]+$
+# Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 
 # _read_k8s_version_from_config: read kubernetes.<provider> version from merged versions config.

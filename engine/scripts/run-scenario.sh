@@ -37,7 +37,7 @@ Environment:
   KEEP_ON_FAILURE   1 = keep cluster on failure/signal, 0 = tear down (default)
   REPORTS_DIR    Override reports root directory
   PROJECT_DIR    Consumer chart project root (for path resolution)
-  CLUSTER_NAME   Cluster name (must match ^chart-test-swarm-[a-z0-9-]+\$)
+  CLUSTER_NAME   Cluster name (must match ^helm-testgrid-matrix-[a-z0-9-]+\$)
   PROVIDER       Cluster provider: kind|minikube|k3d (from scenario YAML)
 EOF
   exit 0
@@ -76,8 +76,8 @@ restore_original_context() {
 }
 trap 'restore_original_context' EXIT
 
-# Default cluster name satisfies ^chart-test-swarm-[a-z0-9-]+$
-CLUSTER_NAME="${CLUSTER_NAME:-chart-test-swarm-default}"
+# Default cluster name satisfies ^helm-testgrid-matrix-[a-z0-9-]+$
+CLUSTER_NAME="${CLUSTER_NAME:-helm-testgrid-matrix-default}"
 # KEEP_CLUSTER=1 means keep cluster (default), =0 means tear it down.
 KEEP_CLUSTER="${KEEP_CLUSTER:-1}"
 # KEEP_ON_FAILURE=0 means tear down on failure/signal by default.
@@ -89,7 +89,7 @@ export KEEP_ON_FAILURE
 # when set -e races the SIGINT trap handler (VAL-ENGINE-027).
 _interrupted=0
 
-# Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^chart-test-swarm-[a-z0-9-]+$
+# Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 
 # Resolve PROJECT_DIR (same logic as apply-scenario.sh; could share but keep
@@ -97,7 +97,7 @@ _interrupted=0
 resolve_project_dir() {
   local d; d="$(cd "$(dirname "$SCENARIO")" && pwd)"
   while [ "$d" != "/" ]; do
-    [ -f "$d/chart-test-swarm.yaml" ] && { echo "$d"; return; }
+    [ -f "$d/helm-testgrid-matrix.yaml" ] && { echo "$d"; return; }
     d="$(dirname "$d")"
   done
   local s; s="$(cd "$(dirname "$SCENARIO")" && pwd)"

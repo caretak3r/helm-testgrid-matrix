@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://chart-test-swarm.dev/schemas/scenario.schema.json",
-  "title": "chart-test-swarm scenario",
-  "description": "One customer-shaped cluster + product chart + assertions. Path fields are resolved relative to the consumer project root (the dir containing chart-test-swarm.yaml).",
+  "$id": "https://helm-testgrid-matrix.dev/schemas/scenario.schema.json",
+  "title": "helm-testgrid-matrix scenario",
+  "description": "One customer-shaped cluster + product chart + assertions. Path fields are resolved relative to the consumer project root (the dir containing helm-testgrid-matrix.yaml).",
   "type": "object",
   "required": ["id", "cluster", "product", "asserts"],
   "not": {
@@ -102,7 +102,7 @@
       "description": "Provenance: who/what generated this scenario. Optional but useful for dashboard filtering of LLM-generated scenarios.",
       "additionalProperties": false,
       "properties": {
-        "by":          { "type": "string", "description": "e.g. 'chart-test-swarm-skill', 'hand-authored'" },
+        "by":          { "type": "string", "description": "e.g. 'helm-testgrid-matrix-skill', 'hand-authored'" },
         "integration": { "type": "string", "description": "Integration target the scenario was generated for, e.g. 'cert-manager'" },
         "at":          { "type": "string", "description": "ISO-8601 UTC timestamp" },
         "skill_version": { "type": "string" }

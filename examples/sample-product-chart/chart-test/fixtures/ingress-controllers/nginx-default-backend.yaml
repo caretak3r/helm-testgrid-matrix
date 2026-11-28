@@ -45,7 +45,7 @@ data:
       listen 80 default_server;
       server_name _;
       location / {
-        return 200 'chart-test-swarm-default-backend';
+        return 200 'helm-testgrid-matrix-default-backend';
         add_header Content-Type text/plain;
       }
     }

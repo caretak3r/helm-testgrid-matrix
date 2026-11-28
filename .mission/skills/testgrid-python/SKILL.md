@@ -53,7 +53,7 @@ NOTE: Startup and cleanup are handled by `worker-base`. This skill defines the W
    - DO NOT run the full `commands.test` set — that is the scrutiny validator's job.
 
 6. **Cluster + process hygiene at handoff.**
-   - Even though this skill rarely touches clusters, run `kind get clusters` and `minikube profile list -o json | jq -r '.valid[].Name'` and verify no `chart-test-swarm-*` residue. Tear down anything you created.
+   - Even though this skill rarely touches clusters, run `kind get clusters` and `minikube profile list -o json | jq -r '.valid[].Name'` and verify no `helm-testgrid-matrix-*` residue. Tear down anything you created.
    - No `pytest` background processes; no jupyter or watch-mode servers.
 
 7. **Commit and close.**

@@ -96,7 +96,7 @@ class TestErrorLogNoDeadLinks:
         reports = tmp_path / "reports"
         reports.mkdir()
         _build_fail_run_with_log_dir(
-            reports, "run-fail-code", log_dir="/tmp/chart-test-swarm/scenario-12345/"
+            reports, "run-fail-code", log_dir="/tmp/helm-testgrid-matrix/scenario-12345/"
         )
 
         run = collect_run(reports, "run-fail-code")
@@ -135,7 +135,7 @@ class TestErrorLogNoDeadLinks:
         reports = tmp_path / "reports"
         reports.mkdir()
         _build_fail_run_with_log_dir(
-            reports, "run-abs-path", log_dir="/tmp/chart-test-swarm/customer-A-istio-12348/"
+            reports, "run-abs-path", log_dir="/tmp/helm-testgrid-matrix/customer-A-istio-12348/"
         )
 
         run = collect_run(reports, "run-abs-path")
@@ -168,7 +168,7 @@ class TestErrorLogNoDeadLinks:
         reports = tmp_path / "reports"
         reports.mkdir()
         _build_fail_run_with_log_dir(
-            reports, "run-log-display", log_dir="/tmp/chart-test-swarm/test-scenario-logs/"
+            reports, "run-log-display", log_dir="/tmp/helm-testgrid-matrix/test-scenario-logs/"
         )
 
         run = collect_run(reports, "run-log-display")
@@ -201,7 +201,7 @@ class TestErrorLogNoDeadLinks:
         _build_fail_run_with_log_dir(
             reports,
             "run-fail-both",
-            log_dir="/tmp/chart-test-swarm/cluster-up-logs/",
+            log_dir="/tmp/helm-testgrid-matrix/cluster-up-logs/",
             fail_msg="Cluster creation failed: timeout",
         )
 
@@ -236,7 +236,7 @@ class TestErrorLogNoDeadLinks:
         reports = tmp_path / "reports"
         reports.mkdir()
         _build_fail_run_with_log_dir(
-            reports, "run-dead-link-check", log_dir="/tmp/chart-test-swarm/istio-12348/"
+            reports, "run-dead-link-check", log_dir="/tmp/helm-testgrid-matrix/istio-12348/"
         )
 
         run = collect_run(reports, "run-dead-link-check")

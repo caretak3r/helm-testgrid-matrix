@@ -1,0 +1,568 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helm-testgrid-matrix.dev/schemas/scenario.schema.json",
+  "title": "helm-testgrid-matrix scenario",
+  "description": "One customer-shaped cluster + product chart + assertions. Path fields are resolved relative to the consumer project root (the dir containing helm-testgrid-matrix.yaml).",
+  "type": "object",
+  "required": ["id", "cluster", "product", "asserts"],
+  "not": {
+    "type": "object",
+    "required": ["capability", "integration"],
+    "description": "capability and integration are mutually exclusive — a scenario must have one or neither, never both."
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id":   { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "name": { "type": "string" },
+    "description": { "type": "string" },
+    "labels": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "cluster": {
+      "type": "object",
+      "required": ["provider"],
+      "additionalProperties": false,
+      "properties": {
+        "provider":     { "enum": ["kind", "minikube", "k3d", "eks", "gke", "aks", "vcluster"] },
+        "k8s_version":  { "type": "string" },
+        "config":       { "type": "string", "description": "Path to provider-specific config (e.g. kind --config yaml). Relative to project root." },
+        "preinstall":   {
+          "type": "array",
+          "items": { "$ref": "#/$defs/preinstall_item" }
+        },
+        "helm_timeout": { "type": "string", "default": "5m", "description": "Timeout for helm install --wait of the product chart. Increase to 10m for clusters with service-mesh sidecar injection (Istio/Linkerd) or other slow-starting addons." },
+        "cni": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider"],
+          "properties": {
+            "provider": { "enum": ["cilium"] },
+            "version":  { "type": "string", "description": "Cilium chart version; falls back to versions.yaml cni.cilium.version, then engine default." },
+            "values":   { "type": "string", "description": "Project-relative path to a Cilium helm values file (ingress controller, policy modes, etc.)." },
+            "kube_proxy_replacement": { "type": "boolean", "default": true, "description": "Install Cilium in full eBPF kube-proxy replacement mode." }
+          }
+        }
+      }
+    },
+    "product": {
+      "type": "object",
+      "required": ["chart", "release", "namespace"],
+      "additionalProperties": false,
+      "properties": {
+        "chart":     { "type": "string", "description": "Path or OCI ref (oci://...) to the chart. Local paths resolve against project root." },
+        "release":   { "type": "string" },
+        "namespace": { "type": "string" },
+        "values":    { "type": "string", "description": "Path to values.yaml override. Relative to project root." },
+        "set":       {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "number", "boolean"] },
+          "description": "helm --set key=value overrides applied on top of values."
+        },
+        "subcharts": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Informational: which subchart variants are exercised. Surfaces in dashboard rollup."
+        }
+      }
+    },
+    "asserts": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/assertion" }
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Suite membership filter (pr-subset, nightly, customer-replica, ...)."
+    },
+    "category": {
+      "type": "string",
+      "description": "Library taxonomy category (e.g. networking, gateway-api, service-mesh, certificates, storage, capability, cloud-native). Drives catalog grouping and support-matrix placement."
+    },
+    "capability": {
+      "type": "string",
+      "description": "Chart capability/compliance test name (e.g. label-all-objects, scheme-enforced). Mutually exclusive with 'integration' at the scenario level — one or the other (or neither)."
+    },
+    "integration": {
+      "type": "string",
+      "description": "Integration target name (e.g. cert-manager, traefik, istio). Mutually exclusive with 'capability' at the scenario level — one or the other (or neither)."
+    },
+    "tier": {
+      "enum": ["live", "authored-only", "capability"],
+      "description": "Execution tier. live: runs on local kind. authored-only: cloud-specific, off by default. capability: addon-less render+deploy + manifest introspection."
+    },
+    "mechanisms": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Free-vocabulary rollup labels for the dashboard. Convention: <kind>:<name>, e.g. addon:istio, subchart:postgres-internal."
+    },
+    "generated_by": {
+      "type": "object",
+      "description": "Provenance: who/what generated this scenario. Optional but useful for dashboard filtering of LLM-generated scenarios.",
+      "additionalProperties": false,
+      "properties": {
+        "by":          { "type": "string", "description": "e.g. 'helm-testgrid-matrix-skill', 'hand-authored'" },
+        "integration": { "type": "string", "description": "Integration target the scenario was generated for, e.g. 'cert-manager'" },
+        "at":          { "type": "string", "description": "ISO-8601 UTC timestamp" },
+        "skill_version": { "type": "string" }
+      }
+    }
+  },
+  "$defs": {
+    "preinstall_item": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": ["helm", "raw_manifest"],
+          "default": "helm",
+          "description": "Preinstall item kind. Defaults to 'helm' for backward compatibility with pre-F1.2 scenarios that omit this field."
+        }
+      },
+      "oneOf": [
+        {
+          "title": "Helm chart preinstall",
+          "description": "Install a Helm chart before the product chart. This is the default kind when 'kind' is omitted.",
+          "type": "object",
+          "properties": {
+            "kind":          { "enum": ["helm"] },
+            "chart":         { "type": "string", "description": "Helm chart ref. Either 'repo/name' (needs prior helm repo add) or OCI ref (oci://...)." },
+            "version":       { "type": "string" },
+            "release":       { "type": "string" },
+            "namespace":     { "type": "string" },
+            "values":        { "type": ["string", "object"], "description": "Path to values.yaml or inline object. Path is relative to project root." },
+            "repo": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "url":  { "type": "string", "format": "uri" }
+              },
+              "required": ["name", "url"],
+              "description": "If set, runs 'helm repo add <name> <url>' before install."
+            },
+            "wait": {
+              "enum": ["none", "helm-deployed", "pods-ready"],
+              "default": "pods-ready"
+            },
+            "wait_timeout": { "type": "string", "default": "5m" }
+          },
+          "required": ["chart", "release", "namespace"],
+          "additionalProperties": false
+        },
+        {
+          "title": "Raw manifest preinstall",
+          "description": "Apply a raw Kubernetes manifest via kubectl apply -f before the product chart.",
+          "type": "object",
+          "properties": {
+            "kind":      { "const": "raw_manifest" },
+            "path":      { "type": "string", "description": "Path to the manifest file (relative to project root) or a URL (https://...). Required." },
+            "namespace": { "type": "string", "description": "Optional namespace override passed via kubectl --namespace." }
+          },
+          "required": ["kind", "path"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "assertion": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type":    { "type": "string", "description": "Assert type identifier. Known types are validated by oneOf branches; consumer-custom types pass through to depth enforcement." },
+        "timeout": { "type": "string", "default": "5m", "description": "Per-assert timeout (e.g. 30s, 5m). Used as the overall wait ceiling by wait_with_backoff." },
+        "retries": { "type": "integer", "minimum": 0, "default": 0, "description": "Number of retry attempts after the initial probe. 0 means a single attempt. Must be a non-negative integer." }
+      },
+      "unevaluatedProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "type":      { "const": "pods-ready" },
+            "namespace": { "type": "string" },
+            "selector":  { "type": "string", "description": "label selector, e.g. app=my-product" }
+          },
+          "required": ["namespace"]
+        },
+        {
+          "properties": {
+            "type":      { "const": "service-reachable" },
+            "service":   { "type": "string", "description": "<name>.<namespace>" },
+            "port":      { "type": "integer" },
+            "path":      { "type": "string", "default": "/" },
+            "expect":    { "type": "integer", "default": 200 }
+          },
+          "required": ["service", "port"]
+        },
+        {
+          "properties": {
+            "type":    { "const": "helm-status-deployed" },
+            "release": { "type": "string" },
+            "namespace": { "type": "string" }
+          },
+          "required": ["release", "namespace"]
+        },
+        {
+          "properties": {
+            "type": { "const": "smoke-script" },
+            "path": { "type": "string", "description": "Path to executable. Receives RELEASE, NAMESPACE, KUBECONFIG as env." }
+          },
+          "required": ["path"]
+        },
+        {
+          "description": "Addon-less capability assert: every rendered/live object carries the configured extra labels.",
+          "properties": {
+            "type":      { "const": "labels-present" },
+            "namespace": { "type": "string", "description": "Product namespace." },
+            "labels":    { "type": "object", "additionalProperties": { "type": "string" }, "description": "Map of key=value labels expected on ALL objects (both .metadata.labels and pod template labels)." },
+            "source":    { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect: helm template output, live kubectl output, or both." },
+            "kinds":     { "type": "array", "items": { "type": "string" }, "description": "Kubernetes kinds to check (default: all rendered/live kinds)." }
+          },
+          "required": ["namespace", "labels"]
+        },
+        {
+          "description": "Addon-less capability assert: every rendered/live object carries the configured extra annotations.",
+          "properties": {
+            "type":        { "const": "annotations-present" },
+            "namespace":   { "type": "string", "description": "Product namespace." },
+            "annotations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Map of key=value annotations expected on ALL objects (both .metadata.annotations and pod template annotations)." },
+            "source":      { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "kinds":       { "type": "array", "items": { "type": "string" }, "description": "Kubernetes kinds to check (default: all rendered/live kinds)." }
+          },
+          "required": ["namespace", "annotations"]
+        },
+        {
+          "description": "Addon-less capability assert: no plain-HTTP port/scheme when HTTPS-only is configured; Service/container ports reflect the configured scheme.",
+          "properties": {
+            "type":      { "const": "scheme-enforced" },
+            "namespace": { "type": "string", "description": "Product namespace." },
+            "scheme":    { "enum": ["https-only", "allow-http"], "description": "Expected scheme policy. https-only: no port 80 or http scheme on Service/container/probe/Ingress. allow-http: baseline check that http/80 is present." },
+            "source":    { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." }
+          },
+          "required": ["namespace", "scheme"]
+        },
+        {
+          "description": "Addon-less capability assert: rbac.create=true yields expected ServiceAccount + Role/ClusterRole + RoleBinding/ClusterRoleBinding; false yields none.",
+          "properties": {
+            "type":           { "const": "rbac-objects" },
+            "namespace":      { "type": "string", "description": "Product namespace." },
+            "expect_present": { "type": "boolean", "description": "true: RBAC objects MUST exist and be wired. false: zero RBAC-kind objects." },
+            "source":         { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: pod-level and container-level securityContext knobs are rendered with configured values (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":                      { "const": "security-context" },
+            "namespace":                 { "type": "string", "description": "Product namespace." },
+            "expect_present":            { "type": "boolean", "description": "true: pod-level and container-level securityContext fields MUST appear with configured values. false: no securityContext block on any workload." },
+            "source":                    { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "podSecurityContext":        { "type": "object", "description": "Expected pod-level securityContext fields (e.g. runAsNonRoot, seccompProfile.type). Checked when expect_present=true.", "additionalProperties": true },
+            "containerSecurityContext":  { "type": "object", "description": "Expected container-level securityContext fields (e.g. readOnlyRootFilesystem, allowPrivilegeEscalation, capabilities). Checked when expect_present=true.", "additionalProperties": true }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: networkPolicy.enabled=true yields a NetworkPolicy selecting the product pods; false yields none.",
+          "properties": {
+            "type":           { "const": "network-policy" },
+            "namespace":      { "type": "string", "description": "Product namespace." },
+            "expect_present": { "type": "boolean", "description": "true: at least one NetworkPolicy MUST exist selecting the workload. false: zero NetworkPolicy documents." },
+            "source":         { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: resource requests/limits are set on every workload container (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":           { "const": "resources-present" },
+            "namespace":      { "type": "string", "description": "Product namespace." },
+            "expect_present": { "type": "boolean", "description": "true: every workload container MUST carry resources.requests and resources.limits. false: no populated resources block on any container." },
+            "source":         { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "requests":       { "type": "object", "description": "Expected resources.requests fields (e.g. cpu, memory). Checked when expect_present=true.", "additionalProperties": true },
+            "limits":         { "type": "object", "description": "Expected resources.limits fields (e.g. cpu, memory). Checked when expect_present=true.", "additionalProperties": true }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: imagePullSecrets propagate to every workload pod spec and optionally to the chart ServiceAccount (expect_present=true) or are absent (expect_present=false).",
+          "properties": {
+            "type":             { "const": "imagepullsecrets-present" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: imagePullSecrets MUST appear on every workload pod spec (and ServiceAccount if one exists). false: no imagePullSecrets on any pod spec or ServiceAccount." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "secret_names":     { "type": "array", "items": { "type": "string" }, "description": "Expected imagePullSecret name(s) (e.g. ['regcred']). Checked when expect_present=true." },
+            "check_service_account": { "type": "boolean", "default": true, "description": "Also check imagePullSecrets on the chart's ServiceAccount (if one is rendered)." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: ServiceAccount carries configured cloud-identity annotations (IRSA / Azure workload identity / GKE WI) when expect_present=true, or omits them when false.",
+          "properties": {
+            "type":             { "const": "serviceaccount-annotations" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: the rendered ServiceAccount MUST carry the configured annotations. false: the ServiceAccount MUST NOT carry cloud-identity annotation keys." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "annotations":      { "type": "object", "additionalProperties": { "type": "string" }, "description": "Expected annotation key=value pairs on the ServiceAccount. Checked when expect_present=true." },
+            "identity_keys":    { "type": "array", "items": { "type": "string" }, "description": "Cloud-identity annotation keys that MUST be absent when expect_present=false (e.g. eks.amazonaws.com/role-arn, azure.workload.identity/client-id, iam.gke.io/gcp-service-account)." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: scheduling knobs (nodeSelector, tolerations, affinity, topologySpreadConstraints) are rendered with configured values on ALL workloads (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":                            { "const": "scheduling-present" },
+            "namespace":                       { "type": "string", "description": "Product namespace." },
+            "expect_present":                  { "type": "boolean", "description": "true: configured scheduling fields MUST appear on every workload pod spec. false: none of the checked scheduling fields may appear." },
+            "source":                          { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "check_nodeSelector":              { "type": "boolean", "default": true, "description": "Check nodeSelector field on pod specs." },
+            "check_tolerations":               { "type": "boolean", "default": true, "description": "Check tolerations field on pod specs." },
+            "check_affinity":                  { "type": "boolean", "default": true, "description": "Check affinity field on pod specs." },
+            "check_topologySpreadConstraints": { "type": "boolean", "default": true, "description": "Check topologySpreadConstraints field on pod specs." },
+            "nodeSelector":                    { "type": "object", "description": "Expected nodeSelector key=value pairs. Checked when expect_present=true and check_nodeSelector=true.", "additionalProperties": true },
+            "tolerations":                     { "type": "array", "description": "Expected tolerations entries. Checked when expect_present=true and check_tolerations=true.", "items": { "type": "object", "additionalProperties": true } },
+            "affinity":                        { "type": "object", "description": "Expected affinity block. Checked when expect_present=true and check_affinity=true.", "additionalProperties": true },
+            "topologySpreadConstraints":       { "type": "array", "description": "Expected topologySpreadConstraints entries. Checked when expect_present=true and check_topologySpreadConstraints=true.", "items": { "type": "object", "additionalProperties": true } }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: priorityClassName is rendered with configured value on ALL workloads (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":                { "const": "priority-class-present" },
+            "namespace":           { "type": "string", "description": "Product namespace." },
+            "expect_present":      { "type": "boolean", "description": "true: priorityClassName MUST appear on every workload pod spec with the configured value. false: no priorityClassName on any workload." },
+            "source":              { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "priority_class_name": { "type": "string", "description": "Expected priorityClassName value. Checked when expect_present=true." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "L3 behavioral assert: proves NetworkPolicy/CiliumNetworkPolicy enforcement — allowed traffic succeeds AND denied traffic is blocked. SKIPs when the platform capability is absent.",
+          "properties": {
+            "type":            { "const": "network-policy-enforced" },
+            "namespace":       { "type": "string", "description": "Product namespace." },
+            "port":            { "type": "integer", "default": 80, "description": "Service port to probe." },
+            "allowed_label":   { "type": "string", "default": "access=allowed", "description": "Label for the allowed probe pod." },
+            "expected_status": { "type": "integer", "default": 200, "description": "Expected HTTP status from the allowed probe." },
+            "curl_image":      { "type": "string", "description": "Curl image for in-cluster probing." },
+            "timeout":         { "type": "string", "description": "Per-assert timeout." },
+            "retries":         { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
+          },
+          "required": ["namespace", "port", "allowed_label", "expected_status"],
+          "additionalProperties": false
+        },
+        {
+          "description": "L3 behavioral assert: proves service mesh mTLS enforcement — plaintext is rejected AND in-mesh traffic succeeds over auto-upgraded mTLS. SKIPs when the platform capability is absent.",
+          "properties": {
+            "type":              { "const": "mesh-mtls-enforced" },
+            "namespace":         { "type": "string", "description": "Product namespace." },
+            "port":              { "type": "integer", "default": 80, "description": "Service port to probe." },
+            "mesh_type":         { "enum": ["istio", "linkerd"], "default": "istio", "description": "Service mesh type." },
+            "control_namespace": { "type": "string", "description": "Non-mesh control namespace for plaintext probe." },
+            "curl_image":        { "type": "string", "description": "Curl image for in-cluster probing." },
+            "timeout":           { "type": "string", "description": "Per-assert timeout." },
+            "retries":           { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
+          },
+          "required": ["namespace", "port", "mesh_type", "control_namespace"],
+          "additionalProperties": false
+        },
+        {
+          "description": "L3 behavioral assert: proves a valid TLS certificate is served — real cert, not expired, SAN matches host, CA trusted. SKIPs when the platform capability is absent.",
+          "properties": {
+            "type":            { "const": "tls-cert-valid" },
+            "namespace":       { "type": "string", "description": "Product namespace." },
+            "tls_secret":      { "type": "string", "description": "TLS Secret name (default: <release>-tls)." },
+            "tls_host":        { "type": "string", "description": "TLS hostname for SAN verification (default: <release>.<namespace>.svc)." },
+            "port":            { "type": "integer", "default": 443, "description": "HTTPS port to probe." },
+            "expected_status": { "type": "integer", "default": 200, "description": "Expected HTTP status from the HTTPS probe." },
+            "curl_image":      { "type": "string", "description": "Curl image for in-cluster probing." },
+            "timeout":         { "type": "string", "description": "Per-assert timeout." },
+            "retries":         { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
+          },
+          "required": ["namespace", "tls_secret", "tls_host", "port", "expected_status"],
+          "additionalProperties": false
+        },
+        {
+          "description": "L3 behavioral assert: proves an Ingress controller actually routes traffic to the product backend. SKIPs when the platform capability is absent.",
+          "properties": {
+            "type":                 { "const": "ingress-routes-traffic" },
+            "namespace":            { "type": "string", "description": "Product namespace." },
+            "ingress_host":         { "type": "string", "description": "Host header for the probe (default: <release>.<namespace>.svc)." },
+            "ingress_name":         { "type": "string", "description": "Ingress object name (default: <release>)." },
+            "controller_namespace": { "type": "string", "description": "Namespace of the ingress controller (default: ingress-nginx)." },
+            "controller_label":     { "type": "string", "description": "Label selector for controller pods (default: app.kubernetes.io/name=ingress-nginx)." },
+            "controller_port":      { "type": "integer", "default": 80, "description": "HTTP port of the controller pod (default: 80; Traefik/Kong use 8000)." },
+            "expected_status":      { "type": "integer", "default": 200, "description": "Expected HTTP status from the ingress probe." },
+            "curl_image":           { "type": "string", "description": "Curl image for in-cluster probing." },
+            "timeout":              { "type": "string", "description": "Per-assert timeout." },
+            "retries":              { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
+          },
+          "required": ["namespace", "ingress_host", "controller_namespace", "expected_status"],
+          "additionalProperties": false
+        },
+        {
+          "description": "L3 behavioral assert: proves a Gateway API route actually serves traffic through the data plane. SKIPs when the platform capability is absent.",
+          "properties": {
+            "type":                 { "const": "gateway-routes-traffic" },
+            "namespace":            { "type": "string", "description": "Product namespace." },
+            "gateway_host":         { "type": "string", "description": "Host header for the probe (default: <release>.<namespace>.svc)." },
+            "gateway_class":        { "type": "string", "description": "GatewayClass name (default: envoy)." },
+            "gateway_name":         { "type": "string", "description": "Gateway name (default: <release>-gw)." },
+            "route_name":           { "type": "string", "description": "HTTPRoute name (default: <release>-route)." },
+            "controller_namespace": { "type": "string", "description": "Namespace of the gateway controller (default: envoy-gateway-system)." },
+            "expected_status":      { "type": "integer", "default": 200, "description": "Expected HTTP status from the gateway probe." },
+            "curl_image":           { "type": "string", "description": "Curl image for in-cluster probing." },
+            "timeout":              { "type": "string", "description": "Per-assert timeout." },
+            "retries":              { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
+          },
+          "required": ["namespace", "gateway_host", "gateway_class", "gateway_name", "controller_namespace", "expected_status"],
+          "additionalProperties": false
+        },
+        {
+          "description": "L3 behavioral assert: proves an admission policy actually denies a violating object and admits a compliant one. SKIPs when the platform capability is absent.",
+          "properties": {
+            "type":              { "const": "policy-denies-violation" },
+            "namespace":         { "type": "string", "description": "Product namespace." },
+            "policy_type":       { "enum": ["kyverno", "gatekeeper", "vap"], "default": "kyverno", "description": "Admission engine type." },
+            "violating_fixture": { "type": "string", "description": "Path relative to PROJECT_DIR of a fixture that SHOULD be denied by the policy." },
+            "compliant_fixture": { "type": "string", "description": "Path relative to PROJECT_DIR of a fixture that SHOULD be admitted by the policy." },
+            "policy_name":       { "type": "string", "description": "Name of the policy/constraint to check for readiness." },
+            "policy_namespace":  { "type": "string", "description": "Namespace where the admission controller pods run." },
+            "timeout":           { "type": "string", "description": "Per-assert timeout." },
+            "retries":           { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
+          },
+          "required": ["namespace", "violating_fixture", "compliant_fixture", "policy_type", "policy_name"],
+          "additionalProperties": false
+        },
+        {
+          "description": "L3 behavioral assert: proves RBAC permissions are effectively granted via kubectl auth can-i. SKIPs when the ServiceAccount is absent.",
+          "properties": {
+            "type":             { "const": "rbac-effective" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "service_account":  { "type": "string", "description": "ServiceAccount name (default: release name)." },
+            "granted":          { "type": "array", "minItems": 1, "items": { "type": "object", "properties": { "verb": {"type": "string"}, "resource": {"type": "string"}, "subresource": {"type": "string"} }, "required": ["verb", "resource"], "additionalProperties": false }, "description": "Verb/resource pairs that SHOULD return 'yes'." },
+            "denied":           { "type": "array", "minItems": 1, "items": { "type": "object", "properties": { "verb": {"type": "string"}, "resource": {"type": "string"}, "subresource": {"type": "string"} }, "required": ["verb", "resource"], "additionalProperties": false }, "description": "Verb/resource pairs that SHOULD return 'no' (boundary check)." },
+            "timeout":          { "type": "string", "description": "Per-assert timeout." },
+            "retries":          { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
+          },
+          "required": ["namespace", "service_account", "granted", "denied"],
+          "additionalProperties": false
+        },
+        {
+          "description": "L3 behavioral assert: proves pods actually land on the targeted node via nodeName verification. SKIPs when no scheduling config or no pods.",
+          "properties": {
+            "type":         { "const": "scheduled-on-target" },
+            "namespace":    { "type": "string", "description": "Product namespace." },
+            "target_label": { "type": "string", "description": "Label key=value that target nodes MUST carry (e.g. 'node-role.kubernetes.io/worker=')." },
+            "timeout":      { "type": "string", "description": "Per-assert timeout." },
+            "retries":      { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
+          },
+          "required": ["namespace", "target_label"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Addon-less capability assert: probes (readiness, liveness, startup) are rendered on workload containers (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":             { "const": "probes-present" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: every workload container MUST carry the configured probe types. false: no probe blocks on any container." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "check_readiness":  { "type": "boolean", "default": true, "description": "Check readinessProbe on container specs." },
+            "check_liveness":   { "type": "boolean", "default": true, "description": "Check livenessProbe on container specs." },
+            "check_startup":    { "type": "boolean", "default": false, "description": "Check startupProbe on container specs." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: volumeMounts and matching volumes are rendered on workload containers (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":             { "const": "volume-mounts-present" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: every workload container MUST carry volumeMounts with matching volumes. false: no volumeMounts on any container." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "mountPath":        { "type": "string", "description": "Expected mountPath value to verify on volumeMounts." },
+            "volume_name":      { "type": "string", "description": "Expected volume name referenced by the volumeMount at mountPath." },
+            "source_type":      { "type": "string", "description": "Expected volume source type (e.g. configMap, secret, emptyDir, hostPath) for the backing volume." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: a PodDisruptionBudget selects the release workload (expect_present=true) or no PDB exists (expect_present=false).",
+          "properties": {
+            "type":             { "const": "pdb-present" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: at least one PDB MUST exist whose selector matches release workload labels. false: no PDB may exist." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: an HPA targets the release workload with correct min/max replicas (expect_present=true) or no HPA exists (expect_present=false).",
+          "properties": {
+            "type":             { "const": "hpa-present" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: at least one HPA MUST exist whose scaleTargetRef points at a release workload. false: no HPA may exist." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "min_replicas":     { "type": "integer", "description": "Expected minReplicas value. Checked when expect_present=true." },
+            "max_replicas":     { "type": "integer", "description": "Expected maxReplicas value. Checked when expect_present=true." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: initContainers are rendered on workload pod specs (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":             { "const": "init-containers" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: every workload pod spec MUST carry a non-empty initContainers list. false: no initContainers on any workload." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "names":            { "type": "array", "items": { "type": "string" }, "description": "Expected init container names. Checked when expect_present=true." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: hostNetwork is rendered on workload pod specs (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":             { "const": "host-network" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: every workload pod spec MUST have hostNetwork=true. false: no hostNetwork on any workload." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "check_host_port":  { "type": "boolean", "default": false, "description": "Also verify at least one container port declares a hostPort." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: lifecycle hooks (postStart and/or preStop) are rendered on workload containers (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":             { "const": "lifecycle-hooks" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: every workload container MUST carry the configured lifecycle hook types. false: no lifecycle hooks on any container." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "check_postStart":  { "type": "boolean", "default": true, "description": "Check postStart lifecycle hook on container specs." },
+            "check_preStop":    { "type": "boolean", "default": true, "description": "Check preStop lifecycle hook on container specs." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Addon-less capability assert: dnsPolicy and/or dnsConfig are rendered on workload pod specs (expect_present=true) or absent (expect_present=false).",
+          "properties": {
+            "type":             { "const": "dns-config" },
+            "namespace":        { "type": "string", "description": "Product namespace." },
+            "expect_present":   { "type": "boolean", "description": "true: every workload pod spec MUST carry the configured dnsPolicy/dnsConfig. false: no custom DNS settings." },
+            "source":           { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
+            "dns_policy":       { "type": "string", "description": "Expected dnsPolicy value (e.g. None, ClusterFirstWithHostNet). Checked when expect_present=true." },
+            "nameservers":      { "type": "array", "items": { "type": "string" }, "description": "Expected dnsConfig.nameservers entries. Checked when expect_present=true." }
+          },
+          "required": ["namespace", "expect_present"]
+        },
+        {
+          "description": "Consumer-custom or unknown assert type — structural validation deferred to depth enforcement and the consumer assert script. Accepts any properties via additionalProperties.",
+          "properties": {
+            "type": { "not": { "enum": ["pods-ready", "service-reachable", "helm-status-deployed", "smoke-script", "labels-present", "annotations-present", "scheme-enforced", "rbac-objects", "security-context", "network-policy", "resources-present", "imagepullsecrets-present", "serviceaccount-annotations", "scheduling-present", "priority-class-present", "probes-present", "volume-mounts-present", "pdb-present", "hpa-present", "init-containers", "host-network", "lifecycle-hooks", "dns-config", "network-policy-enforced", "mesh-mtls-enforced", "tls-cert-valid", "ingress-routes-traffic", "gateway-routes-traffic", "policy-denies-violation", "rbac-effective", "scheduled-on-target"] } }
+          },
+          "required": ["type"],
+          "additionalProperties": true
+        }
+      ]
+    }
+  }
+}

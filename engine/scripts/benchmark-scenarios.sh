@@ -121,7 +121,7 @@ fi
 
 # ---- Pre-cleanup: sweep stale clusters from SIGKILL-interrupted prior runs ----
 echo "==> Pre-cleanup: checking for stale benchmark clusters..."
-STALE_CLUSTERS=$(kind get clusters 2>/dev/null | grep '^chart-test-swarm-bench-' || true)
+STALE_CLUSTERS=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true)
 if [ -n "$STALE_CLUSTERS" ]; then
   echo "==> Found stale benchmark clusters, cleaning up..."
   for stale in $STALE_CLUSTERS; do
@@ -142,7 +142,7 @@ cleanup_on_interrupt() {
   echo "" >&2
   echo "==> SIGINT/SIGTERM received — cleaning up benchmark clusters" >&2
   _bench_interrupted=1
-  for leftover in $(kind get clusters 2>/dev/null | grep '^chart-test-swarm-bench-' || true); do
+  for leftover in $(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true); do
     echo "==> Removing leftover cluster: $leftover" >&2
     kind delete cluster --name "$leftover" 2>/dev/null || true
   done
@@ -187,7 +187,7 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
   fi
 
   # Generate a unique cluster name with the benchmark prefix
-  CLUSTER_NAME="chart-test-swarm-bench-${INDEX}"
+  CLUSTER_NAME="helm-testgrid-matrix-bench-${INDEX}"
 
   echo ""
   echo "============================================================"
@@ -286,15 +286,15 @@ echo "============================================================"
 
 # ---- Final cleanup: ensure no benchmark clusters remain ----
 echo "==> Final cluster cleanup..."
-for leftover in $(kind get clusters 2>/dev/null | grep '^chart-test-swarm-bench-' || true); do
+for leftover in $(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true); do
   echo "==> Removing leftover cluster: $leftover"
   kind delete cluster --name "$leftover" 2>/dev/null || true
 done
 
-# Verify no chart-test-swarm-* containers remain (warn but don't fail)
-BENCH_CONTAINERS=$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^chart-test-swarm-' || true)
+# Verify no helm-testgrid-matrix-* containers remain (warn but don't fail)
+BENCH_CONTAINERS=$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
 if [ -n "$BENCH_CONTAINERS" ]; then
-  echo "WARN: leftover chart-test-swarm-* containers found:" >&2
+  echo "WARN: leftover helm-testgrid-matrix-* containers found:" >&2
   echo "$BENCH_CONTAINERS" >&2
 fi
 

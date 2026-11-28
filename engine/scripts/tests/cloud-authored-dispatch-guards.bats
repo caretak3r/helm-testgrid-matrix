@@ -91,15 +91,15 @@ setup() {
     [ -f "$cloud_scen" ]
 
     # Before: count clusters
-    before=$(kind get clusters 2>/dev/null | grep -c 'chart-test-swarm' || true)
+    before=$(kind get clusters 2>/dev/null | grep -c 'helm-testgrid-matrix' || true)
     before=$(echo "$before" | tr -d '[:space:]')
     [ "${before:-0}" -ge 0 ]
 
     run "$BASH_CMD" "$ENGINE_DIR/scripts/run-scenario.sh" "$cloud_scen"
     [ "$status" -eq 0 ]
 
-    # After: no new chart-test-swarm-* clusters
-    after=$(kind get clusters 2>/dev/null | grep -c 'chart-test-swarm' || true)
+    # After: no new helm-testgrid-matrix-* clusters
+    after=$(kind get clusters 2>/dev/null | grep -c 'helm-testgrid-matrix' || true)
     after=$(echo "$after" | tr -d '[:space:]')
     [ "${after:-0}" -eq "${before:-0}" ]
 }
@@ -113,8 +113,8 @@ setup() {
     run "$BASH_CMD" "$ENGINE_DIR/scripts/run-scenario.sh" "$cloud_scen"
     [ "$status" -eq 0 ]
 
-    # No minikube profile with chart-test-swarm- prefix created
-    profiles=$(minikube profile list -o json 2>/dev/null | jq -r '.valid[].Name' 2>/dev/null | grep -c 'chart-test-swarm' || true)
+    # No minikube profile with helm-testgrid-matrix- prefix created
+    profiles=$(minikube profile list -o json 2>/dev/null | jq -r '.valid[].Name' 2>/dev/null | grep -c 'helm-testgrid-matrix' || true)
     profiles=$(echo "$profiles" | tr -d '[:space:]')
     [ "${profiles:-0}" -eq 0 ]
 }
@@ -137,7 +137,7 @@ setup() {
 # ── VAL-CLOUDX-009: default run --all excludes cloud-authored scenarios ──
 
 @test "VAL-CLOUDX-009: dispatch --dry-run with suite 'all' lists zero cloud-authored ids" {
-    [ -f "$PROJECT_DIR/chart-test-swarm.yaml" ]
+    [ -f "$PROJECT_DIR/helm-testgrid-matrix.yaml" ]
 
     run "$BASH_CMD" "$ENGINE_DIR/scripts/dispatch-swarm.sh" "$PROJECT_DIR" all 2 --dry-run
     [ "$status" -eq 0 ]
@@ -151,7 +151,7 @@ setup() {
 }
 
 @test "VAL-CLOUDX-009: dispatch with CTS_INCLUDE_CLOUD_NATIVE=1 --dry-run includes cloud-authored ids" {
-    [ -f "$PROJECT_DIR/chart-test-swarm.yaml" ]
+    [ -f "$PROJECT_DIR/helm-testgrid-matrix.yaml" ]
 
     # Count how many cloud-authored scenarios exist
     cloud_count=0
@@ -350,8 +350,8 @@ EOF
 }
 
 @test "VAL-CLOUDX-015: cloud-authored scenario ids appear in no default suite manifest" {
-    # Check chart-test-swarm.yaml suites do not list cloud-native scenarios
-    config="$PROJECT_DIR/chart-test-swarm.yaml"
+    # Check helm-testgrid-matrix.yaml suites do not list cloud-native scenarios
+    config="$PROJECT_DIR/helm-testgrid-matrix.yaml"
     [ -f "$config" ]
 
     # The default suites should not reference cloud-native scenario ids

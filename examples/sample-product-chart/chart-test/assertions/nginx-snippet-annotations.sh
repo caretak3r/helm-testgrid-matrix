@@ -11,7 +11,7 @@ RELEASE="${RELEASE:-sample}"
 NGINX_NS="ingress-nginx"
 HOST="sample.test.local"
 EXPECTED_HEADER="X-Test"
-EXPECTED_VALUE="chart-test-swarm"
+EXPECTED_VALUE="helm-testgrid-matrix"
 
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 

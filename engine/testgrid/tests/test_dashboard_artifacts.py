@@ -26,7 +26,7 @@ from pathlib import Path
 
 import yaml
 
-# repo root: engine/testgrid/tests/ -> engine/testgrid/ -> engine/ -> chart-test-swarm/
+# repo root: engine/testgrid/tests/ -> engine/testgrid/ -> engine/ -> helm-testgrid-matrix/
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TESTGRID_DIR = REPO_ROOT / "engine" / "testgrid"
 

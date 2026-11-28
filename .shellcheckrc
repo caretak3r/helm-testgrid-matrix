@@ -1,4 +1,4 @@
-# Root shellcheck configuration for chart-test-swarm.
+# Root shellcheck configuration for helm-testgrid-matrix.
 # Applied to all engine/scripts/*.sh and engine/asserts/*.sh files.
 
 # SC1091: Not following sourced files — we use -x or external sourcing.

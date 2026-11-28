@@ -4,7 +4,7 @@ Behavioral validation assertions for Milestone 6 — service-mesh integrations:
 F6.1 `istio-service-mesh`, F6.2 `istio-ingress-gateway`, F6.3 `linkerd`.
 
 All cluster operations are executed on a kind cluster whose name matches
-`chart-test-swarm-<id>`. Assertions are written so they can be re-derived from
+`helm-testgrid-matrix-<id>`. Assertions are written so they can be re-derived from
 the reports artifact bundle alone.
 
 ---
@@ -14,7 +14,7 @@ The primer markdown file MUST exist at the canonical post-reorg path,
 documenting cluster preinstall, feasibility checklist, helm-test pattern, and
 common failure modes for the integration.
 Tool: bash
-Evidence: file(engine/skills/chart-test-swarm/references/integrations/service-mesh/istio-service-mesh.md)
+Evidence: file(engine/skills/helm-testgrid-matrix/references/integrations/service-mesh/istio-service-mesh.md)
 
 ### VAL-MESH-002: istio-ingress-gateway primer present after category reorg
 The primer markdown file MUST exist at the canonical post-reorg path with the
@@ -22,7 +22,7 @@ gateway-component preinstall block, feasibility checklist, helm-test pattern
 covering Gateway + VirtualService application, and Istio Gateway vs Gateway API
 disambiguation guidance.
 Tool: bash
-Evidence: file(engine/skills/chart-test-swarm/references/integrations/service-mesh/istio-ingress-gateway.md)
+Evidence: file(engine/skills/helm-testgrid-matrix/references/integrations/service-mesh/istio-ingress-gateway.md)
 
 ### VAL-MESH-003: linkerd primer authored
 A new Linkerd primer MUST exist documenting `linkerd-control-plane` preinstall,
@@ -30,7 +30,7 @@ feasibility checklist (no `hostNetwork`, no `runAsNonRoot: false`-forbidden
 constraints), helm-test pattern injecting the test pod, and failure-mode
 discussion (`linkerd check` failures, proxy not injected, mTLS rotation lag).
 Tool: bash
-Evidence: file(engine/skills/chart-test-swarm/references/integrations/service-mesh/linkerd.md)
+Evidence: file(engine/skills/helm-testgrid-matrix/references/integrations/service-mesh/linkerd.md)
 
 ### VAL-MESH-004: every service-mesh scenario YAML validates against schema
 Each scenario file produced for F6.1/F6.2/F6.3 (the 12 variants combined) MUST
@@ -40,7 +40,7 @@ Tool: jsonschema
 Evidence: terminal-output (exit code 0; no error lines per file)
 
 ### VAL-MESH-005: istio-service-mesh has 3-4 schema-valid variants
-Scenarios named `service-mesh-istio-service-mesh-{sidecar-injection,strict-mtls,peer-authentication,telemetry-v2}.yaml` MUST exist under `examples/sample-product-chart/chart-test/scenarios/`, each with `cluster.provider: kind`, designed to be invoked with the `CLUSTER_NAME` env var matching `^chart-test-swarm-[a-z0-9-]+$`, and a complete `cluster.preinstall` list referencing the istio base + istiod charts.
+Scenarios named `service-mesh-istio-service-mesh-{sidecar-injection,strict-mtls,peer-authentication,telemetry-v2}.yaml` MUST exist under `examples/sample-product-chart/chart-test/scenarios/`, each with `cluster.provider: kind`, designed to be invoked with the `CLUSTER_NAME` env var matching `^helm-testgrid-matrix-[a-z0-9-]+$`, and a complete `cluster.preinstall` list referencing the istio base + istiod charts.
 Tool: yq
 Evidence: file(examples/sample-product-chart/chart-test/scenarios/service-mesh-istio-service-mesh-*.yaml) for each of the 4 variants
 
@@ -151,7 +151,7 @@ Tool: helm
 Evidence: terminal-output — `helm lint` reports `1 chart(s) linted, 0 chart(s) failed`
 
 ### VAL-MESH-021: yamllint clean on all service-mesh scenario files
-`yamllint engine/skills/chart-test-swarm/references/integrations/service-mesh/**/*.yaml examples/sample-product-chart/chart-test/scenarios/service-mesh-*.yaml` exits 0 (after the milestone's clean-as-you-go pass) — no remaining style errors on mesh-touched files.
+`yamllint engine/skills/helm-testgrid-matrix/references/integrations/service-mesh/**/*.yaml examples/sample-product-chart/chart-test/scenarios/service-mesh-*.yaml` exits 0 (after the milestone's clean-as-you-go pass) — no remaining style errors on mesh-touched files.
 Tool: bash
 Evidence: terminal-output — `yamllint` exit code 0, no error lines
 

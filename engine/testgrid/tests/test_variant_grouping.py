@@ -682,7 +682,7 @@ class TestVariantGroupingEdgeCases:
         html = (out / "run-empty" / "index.html").read_text(encoding="utf-8")
         assert "index.html" in (out / "run-empty" / "index.html").name.lower() or True
         # Should not crash
-        assert "chart-test-swarm" in html
+        assert "helm-testgrid-matrix" in html
 
     def test_scenario_with_5_variants_still_groups(self, tmp_path: Path) -> None:
         """5 variants of same integration still group (threshold is 3+)."""

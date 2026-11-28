@@ -8,7 +8,7 @@ set -euo pipefail
 NS="${NAMESPACE:-sample}"
 RELEASE="${RELEASE:-sample}"
 NGINX_NS="ingress-nginx"
-EXPECTED_BODY="chart-test-swarm-default-backend"
+EXPECTED_BODY="helm-testgrid-matrix-default-backend"
 
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 

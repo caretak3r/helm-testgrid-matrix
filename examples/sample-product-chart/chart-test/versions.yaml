@@ -1,4 +1,4 @@
-# Project-level version overrides for chart-test-swarm.
+# Project-level version overrides for helm-testgrid-matrix.
 # Values here take precedence over engine/defaults/versions.yaml.
 # Engine defaults fill gaps for any keys not specified here.
 

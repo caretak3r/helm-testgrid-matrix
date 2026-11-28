@@ -2,7 +2,7 @@
   "features": [
     {
       "id": "f-fix-1-4b-apply-scenario-product-replay",
-      "description": "Extend apply-scenario.sh to install product.chart (the product helm release) in addition to cluster.preinstall items, so `PROJECT_DIR=<bundle> apply-scenario.sh artifacts/scenario.yaml` fully replays a scenario from artifacts alone. Add a `--preinstall-only` flag that run-scenario.sh uses to preserve current behavior (it installs the product chart itself after calling apply-scenario.sh). Update run-scenario.sh to pass `--preinstall-only` to apply-scenario.sh. Add a real bats integration test: copy artifacts/ to a tmpdir, spin up a fresh chart-test-swarm-replay1 kind cluster, run `PROJECT_DIR=<tmpdir> apply-scenario.sh <tmpdir>/scenario.yaml` against it, assert the helm release is deployed, then tear down.",
+      "description": "Extend apply-scenario.sh to install product.chart (the product helm release) in addition to cluster.preinstall items, so `PROJECT_DIR=<bundle> apply-scenario.sh artifacts/scenario.yaml` fully replays a scenario from artifacts alone. Add a `--preinstall-only` flag that run-scenario.sh uses to preserve current behavior (it installs the product chart itself after calling apply-scenario.sh). Update run-scenario.sh to pass `--preinstall-only` to apply-scenario.sh. Add a real bats integration test: copy artifacts/ to a tmpdir, spin up a fresh helm-testgrid-matrix-replay1 kind cluster, run `PROJECT_DIR=<tmpdir> apply-scenario.sh <tmpdir>/scenario.yaml` against it, assert the helm release is deployed, then tear down.",
       "skillName": "engine-bash",
       "milestone": "engine-foundations",
       "preconditions": [
@@ -27,7 +27,7 @@
     },
     {
       "id": "f-misc-engine-1-minor-quality",
-      "description": "Two minor non-blocking quality fixes from round-2 scrutiny: (1) engine/testgrid/tests/test_integration_reorg.py defines REQUIRED_H2_SECTIONS (a set of named section titles: Overview, Variants, How to apply, Assertions, Known gotchas) but the structural check is count-based (>=3 H2), not name-based. Either enforce named-section checking using REQUIRED_H2_SECTIONS (preferred — aligns with primer-author SKILL.md requirements), or remove the unused constant. (2) engine/scripts/tests/context-and-failure-cleanup.bats has one bats case that only asserts the ABSENCE of a prefix-error string rather than positive teardown behavior — tighten it to assert the cluster was actually removed (kind get clusters shows no chart-test-swarm-* entry after the step).",
+      "description": "Two minor non-blocking quality fixes from round-2 scrutiny: (1) engine/testgrid/tests/test_integration_reorg.py defines REQUIRED_H2_SECTIONS (a set of named section titles: Overview, Variants, How to apply, Assertions, Known gotchas) but the structural check is count-based (>=3 H2), not name-based. Either enforce named-section checking using REQUIRED_H2_SECTIONS (preferred — aligns with primer-author SKILL.md requirements), or remove the unused constant. (2) engine/scripts/tests/context-and-failure-cleanup.bats has one bats case that only asserts the ABSENCE of a prefix-error string rather than positive teardown behavior — tighten it to assert the cluster was actually removed (kind get clusters shows no helm-testgrid-matrix-* entry after the step).",
       "skillName": "testgrid-python",
       "milestone": "misc-fixes-1",
       "preconditions": [
@@ -36,7 +36,7 @@
       ],
       "expectedBehavior": [
         "TestPrimerStructure either enforces named H2 sections from REQUIRED_H2_SECTIONS or removes the unused constant — no dead code",
-        "The tightened bats case asserts a positive side effect (kind get clusters shows no chart-test-swarm-* entry) rather than only absence of a string",
+        "The tightened bats case asserts a positive side effect (kind get clusters shows no helm-testgrid-matrix-* entry) rather than only absence of a string",
         "All existing pytest + bats tests continue to pass"
       ],
       "fulfills": [],
@@ -798,7 +798,7 @@
         "engine/skills/.../cloud-native/aks.md exists with H2 sections for Workload Identity, AGIC, App Routing addon, Azure Policy and an explicit 'AUTHORED ONLY' notice; documents credential + cluster prerequisites",
         "At least 3 scenario YAMLs exist per cloud under examples/sample-product-chart/chart-test/scenarios/cloud-native/ (gke-*, eks-*, aks-*)",
         "Every cloud-native scenario sets cluster.provider to one of gke|eks|aks — no kind/minikube/k3d slips in",
-        "Every cloud-native scenario is designed to be invoked with CLUSTER_NAME matching ^chart-test-swarm-[a-z0-9-]+$; the script-level prefix guard accepts chart-test-swarm-* and refuses bad-name",
+        "Every cloud-native scenario is designed to be invoked with CLUSTER_NAME matching ^helm-testgrid-matrix-[a-z0-9-]+$; the script-level prefix guard accepts helm-testgrid-matrix-* and refuses bad-name",
         "Every cloud-native scenario passes jsonschema validation",
         "Every cloud-native scenario applies cleanly with kubectl apply -f --dry-run=client -o yaml",
         "Every raw_manifest preinstall path passes kubeval --strict --kubernetes-version <pinned>",
@@ -807,11 +807,11 @@
         "dispatch-swarm.sh on a cloud-native scenario emits an explanatory 'authored only; skipping cluster operations' stderr message, exits 0, and invokes no kind / minikube / kubectl --context / gcloud / aws / az",
         "Static grep across engine/scripts/*.sh shows any kubectl --context is gated by a cluster.provider check excluding gke|eks|aks (or no such invocation exists)",
         "Static grep across engine/scripts/ and engine/testgrid/src/ shows no gcloud/aws/az subprocess calls outside comments/docstrings",
-        "Default chart-test-swarm run --all filters out cloud-native scenarios; --include-cloud-native opts them in and each is annotated as authored-only",
+        "Default helm-testgrid-matrix run --all filters out cloud-native scenarios; --include-cloud-native opts them in and each is annotated as authored-only",
         "Cloud-native fixtures contain only placeholders (e.g. <REPLACE_WITH_PROJECT_ID>) — no AKIA*, no arn:aws:iam::*, no real project ids, no private_key blobs",
         "yamllint on cloud-native primers and scenarios exits 0",
         "Each cloud-native primer has top-level H2 'Credential prerequisites' and 'Cluster prerequisites' sections",
-        "Each cloud-native primer documents a 'Target Kubernetes version'; every authored YAML carries chart-test-swarm/target-k8s-version annotation matching the kubeval-pinned version",
+        "Each cloud-native primer documents a 'Target Kubernetes version'; every authored YAML carries helm-testgrid-matrix/target-k8s-version annotation matching the kubeval-pinned version",
         "Cross-feature: a mixed scenario set drawn from every integration category renders on the dashboard with six category groupings and cloud-native cards visually distinct",
         "Cross-feature: cloud-native scenarios appear alongside locally-run scenarios on the dashboard with AUTHORED ONLY indicator (not failure / not untested) while local scenarios show PASS/FAIL",
         "Cross-feature: the full lint suite (yamllint + kubectl --dry-run=client + helm lint + kubeval) passes over every cloud-native YAML"
@@ -846,19 +846,19 @@
     },
     {
       "id": "f9-1-cli-scaffolding",
-      "description": "Scaffold the `chart-test-swarm` console script as a typer-based CLI installed via engine/testgrid/pyproject.toml. Wire the root command, --help, --version, and the four subcommand stubs (run, dashboard, list, generate). Make the binary discoverable on PATH after `uv sync` and ensure no-args / unknown-subcommand produce clear errors.",
+      "description": "Scaffold the `helm-testgrid-matrix` console script as a typer-based CLI installed via engine/testgrid/pyproject.toml. Wire the root command, --help, --version, and the four subcommand stubs (run, dashboard, list, generate). Make the binary discoverable on PATH after `uv sync` and ensure no-args / unknown-subcommand produce clear errors.",
       "skillName": "cli-builder",
       "preconditions": [
         "F1.5 pytest + ruff + mypy harness installed",
         "engine/testgrid/ uses uv with pyproject.toml"
       ],
       "expectedBehavior": [
-        "engine/testgrid/pyproject.toml [project.scripts] declares a chart-test-swarm entry pointing at a main/app callable in the testgrid package",
-        "After uv sync, engine/testgrid/.venv/bin/chart-test-swarm is executable; chart-test-swarm --help/--version yields non-empty stdout",
-        "chart-test-swarm --help exits 0 and lists all four subcommands: run, dashboard, list, generate",
-        "chart-test-swarm with no subcommand exits non-zero and prints a Usage / subcommand list message",
-        "chart-test-swarm not-a-real-subcommand exits non-zero with stderr naming the offending token",
-        "chart-test-swarm --version exits 0 within 2s and prints a semver-shaped version matching engine/testgrid/pyproject.toml [project].version"
+        "engine/testgrid/pyproject.toml [project.scripts] declares a helm-testgrid-matrix entry pointing at a main/app callable in the testgrid package",
+        "After uv sync, engine/testgrid/.venv/bin/helm-testgrid-matrix is executable; helm-testgrid-matrix --help/--version yields non-empty stdout",
+        "helm-testgrid-matrix --help exits 0 and lists all four subcommands: run, dashboard, list, generate",
+        "helm-testgrid-matrix with no subcommand exits non-zero and prints a Usage / subcommand list message",
+        "helm-testgrid-matrix not-a-real-subcommand exits non-zero with stderr naming the offending token",
+        "helm-testgrid-matrix --version exits 0 within 2s and prints a semver-shaped version matching engine/testgrid/pyproject.toml [project].version"
       ],
       "fulfills": [
         "VAL-CLI-001",
@@ -876,27 +876,27 @@
     },
     {
       "id": "f9-2-run-subcommand",
-      "description": "Implement `chart-test-swarm run` wrapping engine/scripts/dispatch-swarm.sh with flags --scenario, --integration, --backend, --parallelism, --cluster-name, --run-id, --reports-dir, --project-dir, --suite. Enforce cluster-name prefix before subprocess dispatch, emit the run id as the last line of stdout for chaining, return clear errors on missing scenarios, surface artifacts equivalent to direct script invocation, document the flag→env-var mapping, and stress-test concurrent invocations.",
+      "description": "Implement `helm-testgrid-matrix run` wrapping engine/scripts/dispatch-swarm.sh with flags --scenario, --integration, --backend, --parallelism, --cluster-name, --run-id, --reports-dir, --project-dir, --suite. Enforce cluster-name prefix before subprocess dispatch, emit the run id as the last line of stdout for chaining, return clear errors on missing scenarios, surface artifacts equivalent to direct script invocation, document the flag→env-var mapping, and stress-test concurrent invocations.",
       "skillName": "cli-builder",
       "preconditions": [
         "F9.1 CLI scaffolding installed",
         "F1.1-F1.4 engine work merged (minikube backend, raw_manifest, artifact contract)"
       ],
       "expectedBehavior": [
-        "chart-test-swarm run --help exits 0 and advertises --scenario, --integration, --backend, --parallelism",
+        "helm-testgrid-matrix run --help exits 0 and advertises --scenario, --integration, --backend, --parallelism",
         "run --scenario <path> dispatches via dispatch-swarm.sh (verifiable via PATH stub) and creates a single new reports/run-* dir with result.yaml",
         "run --integration <name> filters scenarios to those whose path/integration field matches; mismatch yields exit non-zero with 'no scenarios matched'",
         "run --backend minikube forwards backend to engine scripts (PROVIDER=minikube); invalid backend yields non-zero with the schema enum hint before any cluster work",
         "run --parallelism N caps concurrent scenarios at N; --parallelism 0/-1/foo are rejected non-zero",
         "Cluster name prefix is enforced before any cluster-creating subprocess dispatch; CLUSTER_NAME=not-prefixed-cluster yields non-zero with the offending name in stderr and no kind create/minikube start invocation",
-        "After CLI run exits, docker ps / kind get clusters / minikube profile list show no chart-test-swarm-* entries; no child processes of the CLI remain",
+        "After CLI run exits, docker ps / kind get clusters / minikube profile list show no helm-testgrid-matrix-* entries; no child processes of the CLI remain",
         "run emits the resolved RUN_ID (matching ^run-[0-9]{8}-[0-9]{6}$) as the last line of stdout; reports/<run-id>/ exists on disk",
         "run --scenario /tmp/does-not-exist.yaml exits non-zero within 5s, stderr names the path + actionable phrasing ('not found' / 'no such file'), no Python traceback",
         "CLI run and bash engine/scripts/run-scenario.sh produce equivalent reports/run-* outputs (status equivalence + artifact-shape equivalence: scenario.yaml byte-identical, versions.json keys identical, applied-overrides.yaml byte-identical)",
         "Every CLI flag has a documented engine-script env-var mapping (FLAG_TO_ENV dict); CTS_DEBUG=1 trace shows PROVIDER, NUM_AGENTS, CLUSTER_NAME, RUN_ID, REPORTS_DIR, PROJECT_DIR, SUITE set from CLI flags",
-        "Cross-feature: --parallelism 2 with scenarios from two different categories produces two simultaneous chart-test-swarm-* clusters; both result.yaml's written under the same run-<id>/; dashboard shows both cards under their category groupings",
+        "Cross-feature: --parallelism 2 with scenarios from two different categories produces two simultaneous helm-testgrid-matrix-* clusters; both result.yaml's written under the same run-<id>/; dashboard shows both cards under their category groupings",
         "Cross-feature: re-running the full pipeline from a clean state produces byte-identical PASS/FAIL outcomes across two runs (deterministic)",
-        "Cross-feature: --backend minikube triggers minikube start --profile chart-test-swarm-*; --backend kind triggers kind create cluster",
+        "Cross-feature: --backend minikube triggers minikube start --profile helm-testgrid-matrix-*; --backend kind triggers kind create cluster",
         "Cross-feature: --parallelism 4 against a multi-scenario suite clamps to <=2 concurrent clusters; monitoring loop confirms peak <=2; run-meta.yaml shows num_agents capped",
         "Cross-feature: two concurrent CLI run invocations produce distinct reports/run-<id>/ subdirs (no overlap, both visible in rebuilt dashboard)"
       ],
@@ -926,15 +926,15 @@
     },
     {
       "id": "f9-3-dashboard-subcommand",
-      "description": "Implement `chart-test-swarm dashboard` wrapping engine/scripts/build-dashboard.sh so users can render the dashboard from the CLI without invoking the bash script directly.",
+      "description": "Implement `helm-testgrid-matrix dashboard` wrapping engine/scripts/build-dashboard.sh so users can render the dashboard from the CLI without invoking the bash script directly.",
       "skillName": "cli-builder",
       "preconditions": [
         "F9.1 CLI scaffolding installed",
         "F2.x dashboard features available"
       ],
       "expectedBehavior": [
-        "chart-test-swarm dashboard shells out to engine/scripts/build-dashboard.sh and on a non-empty reports/ tree writes reports/<run-id>/dist/index.html (or reports/dist/index.html); stub mode captures build-dashboard.sh in argv log",
-        "Cross-feature end-to-end: chart-test-swarm run <scenario> followed by chart-test-swarm dashboard renders reports/run-<id>/dist/index.html with a card whose artifact anchors (scenario.yaml, applied-overrides.yaml, fixtures, manifests) all resolve on disk"
+        "helm-testgrid-matrix dashboard shells out to engine/scripts/build-dashboard.sh and on a non-empty reports/ tree writes reports/<run-id>/dist/index.html (or reports/dist/index.html); stub mode captures build-dashboard.sh in argv log",
+        "Cross-feature end-to-end: helm-testgrid-matrix run <scenario> followed by helm-testgrid-matrix dashboard renders reports/run-<id>/dist/index.html with a card whose artifact anchors (scenario.yaml, applied-overrides.yaml, fixtures, manifests) all resolve on disk"
       ],
       "fulfills": [
         "VAL-CLI-011",
@@ -948,7 +948,7 @@
     },
     {
       "id": "f9-4-list-subcommand",
-      "description": "Implement `chart-test-swarm list integrations` (walks category subdirs) and `chart-test-swarm list variants --integration <name>` (walks examples scenarios). Add pytest coverage for every CLI subcommand, repo lint/typecheck gates, the service-reachable.sh kubectl flag audit, and the area-wide --help coverage cross-check.",
+      "description": "Implement `helm-testgrid-matrix list integrations` (walks category subdirs) and `helm-testgrid-matrix list variants --integration <name>` (walks examples scenarios). Add pytest coverage for every CLI subcommand, repo lint/typecheck gates, the service-reachable.sh kubectl flag audit, and the area-wide --help coverage cross-check.",
       "skillName": "cli-builder",
       "preconditions": [
         "F9.1, F9.2, F9.3 subcommands implemented",
@@ -980,14 +980,14 @@
     },
     {
       "id": "f10-1-generate-pick",
-      "description": "Implement `chart-test-swarm generate pick` as a non-interactive selector over (category, integration, variant) tuples that emits a schema-valid scenario YAML. Supports --category/--integration/--variant flags, stdin JSON/YAML feed, and --output for file capture.",
+      "description": "Implement `helm-testgrid-matrix generate pick` as a non-interactive selector over (category, integration, variant) tuples that emits a schema-valid scenario YAML. Supports --category/--integration/--variant flags, stdin JSON/YAML feed, and --output for file capture.",
       "skillName": "llm-generator",
       "preconditions": [
         "F9.1-F9.4 CLI scaffolding + subcommands installed",
         "F1.3 category reorg so pick can walk subdirs"
       ],
       "expectedBehavior": [
-        "chart-test-swarm generate --help exits 0 and advertises all three modes (pick, author, explore)",
+        "helm-testgrid-matrix generate --help exits 0 and advertises all three modes (pick, author, explore)",
         "generate pick --category certificates --integration cert-manager --variant self-signed --non-interactive (or equivalent stdin feed) completes without prompting and exits 0; with no selection in a non-TTY context, exits non-zero within 5s with a clear 'no selection provided' message (no hang)",
         "YAML emitted by generate pick (stdout or --output file) validates against engine/templates/scenario.schema.json",
         "generate pick --output /tmp/pick.yaml writes the scenario to the file and stdout contains only a confirmation/path line (no YAML body)"
@@ -1006,21 +1006,21 @@
     },
     {
       "id": "f10-2-generate-author",
-      "description": "Implement `chart-test-swarm generate author <description>` which shells out to CTS_LLM_CMD (default discovers `droid` on PATH) to author a schema-valid scenario YAML from natural language. Bounded retries on invalid LLM output, reject empty descriptions, clear actionable error when no LLM binary is reachable, diagnose schema-failing output with offending field path.",
+      "description": "Implement `helm-testgrid-matrix generate author <description>` which shells out to CTS_LLM_CMD (default discovers `droid` on PATH) to author a schema-valid scenario YAML from natural language. Bounded retries on invalid LLM output, reject empty descriptions, clear actionable error when no LLM binary is reachable, diagnose schema-failing output with offending field path.",
       "skillName": "llm-generator",
       "preconditions": [
         "F10.1 generate pick provides shared schema/scenario emission plumbing",
         "Host droid/agent CLI may be discoverable on PATH"
       ],
       "expectedBehavior": [
-        "With CTS_LLM_CMD set to a fake stub that echoes a canned scenario, generate author '<desc>' emits that canned YAML on stdout; the chart-test-swarm process makes zero outbound network calls",
+        "With CTS_LLM_CMD set to a fake stub that echoes a canned scenario, generate author '<desc>' emits that canned YAML on stdout; the helm-testgrid-matrix process makes zero outbound network calls",
         "YAML emitted by generate author (with a schema-valid fake) validates against engine/templates/scenario.schema.json",
         "With a fake that emits invalid YAML on the first 2 calls and valid on the 3rd, generate author --max-retries 3 exits 0 with exactly 3 fake invocations; --max-retries 1 against the same fake exits non-zero with stderr naming 'invalid' or 'schema'",
         "generate author '' and generate author '   ' exit non-zero before invoking the LLM; stderr explains a non-empty description is required",
         "With CTS_LLM_CMD unset AND no droid on PATH, generate author '<desc>' exits non-zero with stderr explaining how to set CTS_LLM_CMD and which binaries were searched",
         "Auto-discovery: when CTS_LLM_CMD is unset but a droid shim is on PATH, generate author invokes that shim (not any vendored binary), the description is passed through unchanged",
         "When CTS_LLM_CMD emits parseable but schema-failing YAML and retries are exhausted, CLI exits non-zero with stderr naming the failing schema path (e.g., cluster.provider: not in enum)",
-        "Cross-feature: generate author '<desc>' emits schema-valid YAML; piped to chart-test-swarm run, it executes end-to-end; resulting dashboard card carries generated_by.by provenance"
+        "Cross-feature: generate author '<desc>' emits schema-valid YAML; piped to helm-testgrid-matrix run, it executes end-to-end; resulting dashboard card carries generated_by.by provenance"
       ],
       "fulfills": [
         "VAL-LLM-005",
@@ -1040,11 +1040,11 @@
     },
     {
       "id": "f10-3-generate-explore",
-      "description": "Implement `chart-test-swarm generate explore --chart <path> --integrations <list>` that iteratively shells out to CTS_LLM_CMD to propose combos, invokes `chart-test-swarm run` per iteration, feeds the prior result back to the LLM, and emits an incremental summary report. Bounded by --max-iterations and --budget. Carries generated_by provenance, refuses to overwrite without --force, rejects mid-iteration scenarios that fail schema/prefix validation before any cluster spin-up, and audits bd issue closures at mission close.",
+      "description": "Implement `helm-testgrid-matrix generate explore --chart <path> --integrations <list>` that iteratively shells out to CTS_LLM_CMD to propose combos, invokes `helm-testgrid-matrix run` per iteration, feeds the prior result back to the LLM, and emits an incremental summary report. Bounded by --max-iterations and --budget. Carries generated_by provenance, refuses to overwrite without --force, rejects mid-iteration scenarios that fail schema/prefix validation before any cluster spin-up, and audits bd issue closures at mission close.",
       "skillName": "llm-generator",
       "preconditions": [
         "F10.1 generate pick + F10.2 generate author are implemented",
-        "F9.2 chart-test-swarm run is callable in-process or via subprocess"
+        "F9.2 helm-testgrid-matrix run is callable in-process or via subprocess"
       ],
       "expectedBehavior": [
         "generate explore --chart <path> --integrations <list> --max-iterations 3 performs exactly 3 propose→run iterations against a fake CTS_LLM_CMD that always proposes",
@@ -1058,8 +1058,8 @@
         "explore writes its summary incrementally: with a fake that succeeds iter 1 then crashes (exit 137) iter 2, the summary JSON has exactly one record and is valid JSON",
         "Every scenario from pick/author/explore carries top-level generated_by mapping with `by` (pick|author|explore), `cmd` (resolved CTS_LLM_CMD for author/explore; absent/null for pick), `timestamp` (ISO-8601 UTC)",
         "explore rejects mid-iteration scenarios that fail prefix/schema validation BEFORE any cluster spin-up — the offending iteration is recorded with the schema/prefix error reason; no cluster created for the rejected iteration",
-        "Cross-feature: explore drives the LLM through >=2 combos, invokes chart-test-swarm run per combo, and emits a summary listing each combo with outcome + reasoning",
-        "Cross-feature: explore shells out to chart-test-swarm run (not stubs), real reports/run-*/ dirs with artifacts are produced per iteration, and the LLM's feed-result step reads those real files",
+        "Cross-feature: explore drives the LLM through >=2 combos, invokes helm-testgrid-matrix run per combo, and emits a summary listing each combo with outcome + reasoning",
+        "Cross-feature: explore shells out to helm-testgrid-matrix run (not stubs), real reports/run-*/ dirs with artifacts are produced per iteration, and the LLM's feed-result step reads those real files",
         "Cross-feature: at mission close, bd list --status closed matches the feature ids from features.json (one closed bd issue per feature)"
       ],
       "fulfills": [
@@ -1086,14 +1086,14 @@
     },
     {
       "id": "f-misc-1-bats-teardown-cluster-lifecycle",
-      "description": "Add a teardown() block to engine/scripts/tests/cluster-lifecycle.bats that runs `minikube delete -p chart-test-swarm-bats-mk 2>/dev/null || true` (and any other transient profiles created by the suite) so that interrupted bats runs don't leave stale minikube profiles behind. Optionally gate the real-cluster bats cases behind an env flag (e.g. CTS_BATS_REAL_CLUSTERS=1) so the default run is fast and hermetic. Verify by interrupting the suite mid-run and confirming `minikube profile list` shows no chart-test-swarm-bats-* entries.",
+      "description": "Add a teardown() block to engine/scripts/tests/cluster-lifecycle.bats that runs `minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true` (and any other transient profiles created by the suite) so that interrupted bats runs don't leave stale minikube profiles behind. Optionally gate the real-cluster bats cases behind an env flag (e.g. CTS_BATS_REAL_CLUSTERS=1) so the default run is fast and hermetic. Verify by interrupting the suite mid-run and confirming `minikube profile list` shows no helm-testgrid-matrix-bats-* entries.",
       "skillName": "engine-bash",
       "preconditions": [
         "engine/scripts/tests/cluster-lifecycle.bats exists from f1-1",
         "minikube binary is on PATH"
       ],
       "expectedBehavior": [
-        "Running `bats engine/scripts/tests/cluster-lifecycle.bats` followed by SIGINT mid-suite leaves zero chart-test-swarm-bats-* minikube profiles",
+        "Running `bats engine/scripts/tests/cluster-lifecycle.bats` followed by SIGINT mid-suite leaves zero helm-testgrid-matrix-bats-* minikube profiles",
         "Existing 14 cluster-lifecycle.bats cases continue to pass (no regression)",
         "If gating env flag added, default run skips real-cluster cases and completes in <10s with all-pass"
       ],
@@ -1106,7 +1106,7 @@
     },
     {
       "id": "f1-1-minikube-backend",
-      "description": "Extend cluster-up.sh and cluster-down.sh with a minikube branch so the engine can spin up and tear down minikube profiles alongside kind. Add `minikube` to the scenario schema provider enum so scenarios can target it. Enforce the `chart-test-swarm-*` cluster name prefix invariant in every cluster-touching script and validate that the default CLUSTER_NAME values satisfy the prefix.",
+      "description": "Extend cluster-up.sh and cluster-down.sh with a minikube branch so the engine can spin up and tear down minikube profiles alongside kind. Add `minikube` to the scenario schema provider enum so scenarios can target it. Enforce the `helm-testgrid-matrix-*` cluster name prefix invariant in every cluster-touching script and validate that the default CLUSTER_NAME values satisfy the prefix.",
       "skillName": "engine-bash",
       "preconditions": [
         "kind, minikube, kubectl, helm, jsonschema are installed",
@@ -1114,16 +1114,16 @@
         "engine/templates/scenario.schema.json exists with provider enum"
       ],
       "expectedBehavior": [
-        "cluster-up.sh PROVIDER=minikube creates a chart-test-swarm-* minikube profile within 180s and sets the active kubeconfig context",
-        "cluster-up.sh and cluster-down.sh refuse any CLUSTER_NAME lacking the chart-test-swarm- prefix (and refuse the bare prefix with no suffix) before any kind/minikube operation",
+        "cluster-up.sh PROVIDER=minikube creates a helm-testgrid-matrix-* minikube profile within 180s and sets the active kubeconfig context",
+        "cluster-up.sh and cluster-down.sh refuse any CLUSTER_NAME lacking the helm-testgrid-matrix- prefix (and refuse the bare prefix with no suffix) before any kind/minikube operation",
         "cluster-down.sh idempotently removes minikube and kind clusters (re-running on a removed cluster exits 0)",
         "Scenario schema accepts cluster.provider=minikube and rejects unknown providers and unprefixed cluster names",
         "All cluster-touching engine scripts (cluster-up.sh, cluster-down.sh, run-scenario.sh, dispatch-swarm.sh) enforce the prefix at the script level with stderr referencing the requirement",
         "Failed/interrupted scenarios still tear down their cluster (SIGINT cleanup); partial artifacts bundle persists",
         "cluster-up.sh does not mutate the user's global active kubeconfig context",
         "KEEP_CLUSTER=1 default keeps the cluster around; KEEP_CLUSTER=0 tears it down (observable, not just commented)",
-        "Default CLUSTER_NAME values in cluster-up.sh, cluster-down.sh, run-scenario.sh satisfy ^chart-test-swarm-[a-z0-9-]+$",
-        "Static audit confirms no engine script ever creates a cluster without the chart-test-swarm- prefix"
+        "Default CLUSTER_NAME values in cluster-up.sh, cluster-down.sh, run-scenario.sh satisfy ^helm-testgrid-matrix-[a-z0-9-]+$",
+        "Static audit confirms no engine script ever creates a cluster without the helm-testgrid-matrix- prefix"
       ],
       "fulfills": [
         "VAL-ENGINE-001",
@@ -1159,7 +1159,7 @@
         "Schema validates scenarios containing {kind: raw_manifest, path: ...} preinstall items, rejects raw_manifest with no path, and still validates helm-only preinstall items (no regression)",
         "Schema rejects unknown preinstall kinds (e.g. kustomize) with a stderr message naming the kind discriminator",
         "apply-scenario.sh executes raw_manifest preinstall items via kubectl apply -f, and mixed (helm + raw_manifest) preinstall lists succeed in declared order",
-        "engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md (and its scenario template) reference the OCI helm chart and contain none of the old gateway.envoyproxy.io/install/ URL",
+        "engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md (and its scenario template) reference the OCI helm chart and contain none of the old gateway.envoyproxy.io/install/ URL",
         "Envoy-gateway scenario runs end-to-end on kind, status PASS, helm release deployed, no classic-repo error",
         "Pre-F1.2 helm-only scenarios (customer-A-istio.yaml, with-cert-manager.yaml, customer-B-gatekeeper.yaml, subchart-postgres-internal.yaml, minimal.yaml) continue to validate against the post-F1.2 schema with no warnings"
       ],
@@ -1181,7 +1181,7 @@
     },
     {
       "id": "f1-3-integration-category-reorg",
-      "description": "Move the six pre-existing integration primers into category subdirectories under `engine/skills/chart-test-swarm/references/integrations/` (certificates/, ingress-controllers/, service-mesh/, gateway-api/, policy/). The move is byte-identical (pure git renames). collect.py and any scenario-discovery code must walk the new subdir layout.",
+      "description": "Move the six pre-existing integration primers into category subdirectories under `engine/skills/helm-testgrid-matrix/references/integrations/` (certificates/, ingress-controllers/, service-mesh/, gateway-api/, policy/). The move is byte-identical (pure git renames). collect.py and any scenario-discovery code must walk the new subdir layout.",
       "skillName": "testgrid-python",
       "preconditions": [
         "Six pre-existing primers live at the top of references/integrations/",
@@ -1274,15 +1274,15 @@
         "ruff check on src/testgrid exits 0 with no findings",
         "mypy on src/testgrid exits 0 (no missing-stub diagnostics for yaml or jinja2; if jinja2-stubs is not available on PyPI, configure mypy to ignore-missing-imports for jinja2 specifically rather than disabling strict mode wholesale)",
         "shellcheck on engine/scripts/*.sh and engine/asserts/*.sh exits 0; yamllint on integration primers and example scenarios exits 0",
-        "INVARIANT: post-run, kind get clusters and minikube profile list show no chart-test-swarm-* entries for both pass and fail paths",
-        "INVARIANT: post-run, docker ps / docker ps -a show no chart-test-swarm-* containers attributable to the run",
+        "INVARIANT: post-run, kind get clusters and minikube profile list show no helm-testgrid-matrix-* entries for both pass and fail paths",
+        "INVARIANT: post-run, docker ps / docker ps -a show no helm-testgrid-matrix-* containers attributable to the run",
         "run-scenario.sh emits an actionable pre-boot error naming the offending scenario id, preinstall index, and missing path when a fixture path is missing — no cluster created",
         "Every engine script accepts --help and exits 0 with a Usage banner; no cluster ops performed",
         "Scenario id collisions in the same reports/run-<id>/ produce a deterministic suffix or refusal — never silent overwrite",
         "Engine scripts either run cleanly under bash 3.2 or fail preflight with a clear bash-version error (never the cryptic `mapfile: command not found`)",
         "A sweep tool runs schema validation (using check-jsonschema CLI; install via uv if not present) over every scenario YAML under examples and exits 0 across all integrations",
-        "An orphan-cleanup audit confirms zero chart-test-swarm-* kind/minikube clusters after each integration-category scenario run",
-        "An orphan-cleanup audit confirms zero chart-test-swarm-* docker containers after each integration-category scenario run",
+        "An orphan-cleanup audit confirms zero helm-testgrid-matrix-* kind/minikube clusters after each integration-category scenario run",
+        "An orphan-cleanup audit confirms zero helm-testgrid-matrix-* docker containers after each integration-category scenario run",
         "Milestone gate: commands.test, commands.typecheck, commands.lint from services.yaml each exit 0 against the modified codebase"
       ],
       "fulfills": [
@@ -1311,14 +1311,14 @@
     },
     {
       "id": "f-fix-1-1-context-and-failure-cleanup",
-      "description": "Two cluster-lifecycle fixes for run-scenario.sh + cluster-up.sh: (1) Pin the scenario workflow to the newly created chart-test-swarm-<id> context. cluster-up.sh must NOT restore the caller's previous context on EXIT until the full scenario lifecycle is done; OR pass explicit `--context $CLUSTER_NAME` to every kubectl/helm invocation inside apply-scenario.sh/run-scenario.sh so it never depends on global current-context. The kubeconfig restore must happen at the very end (after cluster-down) so a long-running scenario does not race the caller's kubectl. (2) Clarify KEEP_CLUSTER semantics: KEEP_CLUSTER=1 (default) means 'keep on success'. On failure or SIGINT/SIGTERM, the cluster MUST be torn down regardless of KEEP_CLUSTER unless KEEP_ON_FAILURE=1 is set (new explicit override for debug). Update bats tests for both behaviors.",
+      "description": "Two cluster-lifecycle fixes for run-scenario.sh + cluster-up.sh: (1) Pin the scenario workflow to the newly created helm-testgrid-matrix-<id> context. cluster-up.sh must NOT restore the caller's previous context on EXIT until the full scenario lifecycle is done; OR pass explicit `--context $CLUSTER_NAME` to every kubectl/helm invocation inside apply-scenario.sh/run-scenario.sh so it never depends on global current-context. The kubeconfig restore must happen at the very end (after cluster-down) so a long-running scenario does not race the caller's kubectl. (2) Clarify KEEP_CLUSTER semantics: KEEP_CLUSTER=1 (default) means 'keep on success'. On failure or SIGINT/SIGTERM, the cluster MUST be torn down regardless of KEEP_CLUSTER unless KEEP_ON_FAILURE=1 is set (new explicit override for debug). Update bats tests for both behaviors.",
       "skillName": "engine-bash",
       "preconditions": [
         "f1-1 already added kubeconfig save/restore via EXIT trap",
         "f1-1 added KEEP_CLUSTER=1 default but does not tear down on failure"
       ],
       "expectedBehavior": [
-        "While a scenario runs, kubectl/helm invocations executed by apply-scenario.sh and asserts run against the chart-test-swarm-<id> cluster regardless of the caller's previous current-context",
+        "While a scenario runs, kubectl/helm invocations executed by apply-scenario.sh and asserts run against the helm-testgrid-matrix-<id> cluster regardless of the caller's previous current-context",
         "After run-scenario.sh exits (success OR failure), the caller's pre-existing current-context is restored",
         "Failure path: any non-zero exit from a step tears down the cluster (unless KEEP_ON_FAILURE=1 is explicitly set)",
         "SIGINT/SIGTERM path: trap writes INTERRUPTED status and tears down the cluster regardless of KEEP_CLUSTER",

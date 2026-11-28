@@ -4,7 +4,7 @@
   "featureId": "f1-2-raw-manifest-preinstall",
   "milestone": "engine-foundations",
   "commitId": "bc0074c",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "successState": "success",
   "returnToOrchestrator": true,
   "handoff": {
@@ -39,9 +39,9 @@
           "observation": "0 matches for defunct URL in both files (exit 1 = grep found nothing, which is correct)."
         },
         {
-          "command": "kind get clusters; minikube profile list -o json | jq; docker ps --filter name=chart-test-swarm-",
+          "command": "kind get clusters; minikube profile list -o json | jq; docker ps --filter name=helm-testgrid-matrix-",
           "exitCode": 0,
-          "observation": "No chart-test-swarm-* entries in kind, minikube, or docker. Clean cluster hygiene."
+          "observation": "No helm-testgrid-matrix-* entries in kind, minikube, or docker. Clean cluster hygiene."
         }
       ],
       "interactiveChecks": []
@@ -119,8 +119,8 @@
     "discoveredIssues": [
       {
         "severity": "non_blocking",
-        "description": "Pre-existing: cluster-lifecycle.bats test 'cluster-up accepts PROVIDER=minikube with valid prefixed name' creates a real minikube profile but the teardown is incomplete when bats times out, leaving chart-test-swarm-bats-mk behind. Manually cleaned up during this session.",
-        "suggestedFix": "Add a teardown() block to cluster-lifecycle.bats that runs minikube delete -p chart-test-swarm-bats-mk 2>/dev/null or skip the real-cluster tests by default."
+        "description": "Pre-existing: cluster-lifecycle.bats test 'cluster-up accepts PROVIDER=minikube with valid prefixed name' creates a real minikube profile but the teardown is incomplete when bats times out, leaving helm-testgrid-matrix-bats-mk behind. Manually cleaned up during this session.",
+        "suggestedFix": "Add a teardown() block to cluster-lifecycle.bats that runs minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null or skip the real-cluster tests by default."
       },
       {
         "severity": "non_blocking",

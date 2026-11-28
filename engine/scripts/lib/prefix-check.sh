@@ -8,17 +8,17 @@
 #
 # Requires: CLUSTER_NAME must be set (with a default in the caller if desired).
 # Exits 1 with a stderr message if CLUSTER_NAME does not match
-# ^chart-test-swarm-[a-z0-9-]+$ (i.e., must start with the prefix and have a
+# ^helm-testgrid-matrix-[a-z0-9-]+$ (i.e., must start with the prefix and have a
 # non-empty suffix after the dash).
 
 cts_check_cluster_name() {
   local name="${1:?cts_check_cluster_name: CLUSTER_NAME argument required}"
-  # The name must match: chart-test-swarm-<suffix> where <suffix> is [a-z0-9-]+
-  # and the suffix must be non-empty (bare "chart-test-swarm" is rejected).
-  if ! printf '%s' "$name" | grep -qE '^chart-test-swarm-[a-z0-9-]+$'; then
-    echo "ERROR: CLUSTER_NAME='$name' does not match required pattern ^chart-test-swarm-[a-z0-9-]+\$" >&2
-    echo "       All cluster names must carry the chart-test-swarm- prefix with a non-empty suffix." >&2
-    echo "       Example valid names: chart-test-swarm-test1, chart-test-swarm-pr-42, chart-test-swarm-mk-nightly" >&2
+  # The name must match: helm-testgrid-matrix-<suffix> where <suffix> is [a-z0-9-]+
+  # and the suffix must be non-empty (bare "helm-testgrid-matrix" is rejected).
+  if ! printf '%s' "$name" | grep -qE '^helm-testgrid-matrix-[a-z0-9-]+$'; then
+    echo "ERROR: CLUSTER_NAME='$name' does not match required pattern ^helm-testgrid-matrix-[a-z0-9-]+\$" >&2
+    echo "       All cluster names must carry the helm-testgrid-matrix- prefix with a non-empty suffix." >&2
+    echo "       Example valid names: helm-testgrid-matrix-test1, helm-testgrid-matrix-pr-42, helm-testgrid-matrix-mk-nightly" >&2
     return 1
   fi
   return 0
@@ -30,7 +30,7 @@ cts_check_cluster_name() {
 # default RUN_IDs like run-20260601-070133-7511), and truncates to the LAST
 # 24 characters (the tail carries the timestamp+PID uniqueness). Falls back
 # to the current PID if the result is empty, so the composed cluster name
-# always satisfies ^chart-test-swarm-[a-z0-9-]+$.
+# always satisfies ^helm-testgrid-matrix-[a-z0-9-]+$.
 cts_run_id_slug() {
   local raw="${1:-}"
   local slug

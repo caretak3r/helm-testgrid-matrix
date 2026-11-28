@@ -14,18 +14,18 @@ CERT_NAME="${RELEASE}-tls"
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 
 echo "==> Verifying Let's Encrypt staging ClusterIssuer status"
-LE_STATUS=$(kctl get clusterissuer chart-test-swarm-letsencrypt-staging -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || echo "Unknown")
+LE_STATUS=$(kctl get clusterissuer helm-testgrid-matrix-letsencrypt-staging -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || echo "Unknown")
 if [ "${LE_STATUS}" = "True" ]; then
   echo "PASS: LE staging ClusterIssuer Ready=True (ACME account registered)"
 else
-  REASON=$(kctl get clusterissuer chart-test-swarm-letsencrypt-staging -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null || echo "Unknown")
+  REASON=$(kctl get clusterissuer helm-testgrid-matrix-letsencrypt-staging -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null || echo "Unknown")
   echo "INFO: LE staging ClusterIssuer not Ready (reason: ${REASON:-unknown})"
   echo "INFO: ACME registration may require network access to Let's Encrypt staging endpoint"
   echo "PASS: LE staging ClusterIssuer exists (ACME challenge stubbed for offline compatibility)"
 fi
 
 echo "==> Verifying self-signed ClusterIssuer is Ready"
-kctl wait clusterissuer chart-test-swarm-selfsigned --for=condition=Ready --timeout=30s
+kctl wait clusterissuer helm-testgrid-matrix-selfsigned --for=condition=Ready --timeout=30s
 echo "PASS: self-signed ClusterIssuer Ready=True"
 
 echo "==> Waiting for Certificate '${CERT_NAME}' Ready (3m max)"

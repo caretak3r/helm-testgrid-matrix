@@ -2,7 +2,7 @@
   "featureId": "f1-5-repo-test-scaffolding",
   "reviewedAt": "2026-05-28T00:26:34Z",
   "commitId": "8ddd90c",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "transcriptSkeletonReviewed": true,
   "diffReviewed": true,
   "status": "pass",
@@ -55,7 +55,7 @@
     },
     {
       "source": "services.yaml:4",
-      "detail": "The shared test command still invokes `uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid pytest -n 2` after the bats suites."
+      "detail": "The shared test command still invokes `uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid pytest -n 2` after the bats suites."
     },
     {
       "source": "engine/testgrid/pyproject.toml:16-20",

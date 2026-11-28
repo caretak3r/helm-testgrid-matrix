@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Stub for chart-test-swarm run during generate explore tests.
+# Stub for helm-testgrid-matrix run during generate explore tests.
 #
 # Usage:
 #   CTS_RUN_CMD="bash tests/stubs/run-stub.sh" \
-#     chart-test-swarm generate explore ...
+#     helm-testgrid-matrix generate explore ...
 #
 # Simulates a successful or failed scenario run by creating a minimal
 # reports/run-* directory with a result.yaml and artifacts/.

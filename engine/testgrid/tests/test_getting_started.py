@@ -93,7 +93,7 @@ class TestCheckClusterStatus:
         """check_cluster_status returns True when kind cluster is running."""
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(
-                stdout="chart-test-swarm-test\n",
+                stdout="helm-testgrid-matrix-test\n",
                 returncode=0,
             )
             result = check_cluster_status()
@@ -415,7 +415,7 @@ class TestGettingStartedStepsSection:
         assert "make up" in html
 
     def test_step_3_is_run_scenarios(self, tmp_path: Path) -> None:
-        """Step 3 is 'Run scenarios' with chart-test-swarm run command."""
+        """Step 3 is 'Run scenarios' with helm-testgrid-matrix run command."""
         prereqs = {
             "kind": True,
             "k3d": True,
@@ -428,7 +428,7 @@ class TestGettingStartedStepsSection:
         render_getting_started(prereqs=prereqs, cluster_running=True, out_dir=tmp_path)
         html = (tmp_path / "getting-started.html").read_text(encoding="utf-8")
         assert "run" in html.lower() or "scenario" in html.lower()
-        assert "chart-test-swarm run" in html
+        assert "helm-testgrid-matrix run" in html
 
     def test_step_4_is_view_results(self, tmp_path: Path) -> None:
         """Step 4 is 'View results' with link to runs.html."""
@@ -851,8 +851,8 @@ class TestOneCommandSection:
         html = (tmp_path / "getting-started.html").read_text(encoding="utf-8")
         assert "/helm-swarm-test" in html
 
-    def test_section_surfaces_chart_test_swarm_test_cli(self, tmp_path: Path) -> None:
-        """The section mentions chart-test-swarm test CLI."""
+    def test_section_surfaces_helm_testgrid_matrix_test_cli(self, tmp_path: Path) -> None:
+        """The section mentions helm-testgrid-matrix test CLI."""
         prereqs = {
             "kind": True,
             "k3d": True,
@@ -864,7 +864,7 @@ class TestOneCommandSection:
         }
         render_getting_started(prereqs=prereqs, cluster_running=True, out_dir=tmp_path)
         html = (tmp_path / "getting-started.html").read_text(encoding="utf-8")
-        assert "chart-test-swarm test" in html
+        assert "helm-testgrid-matrix test" in html
 
     def test_one_command_section_appears_before_workflow(self, tmp_path: Path) -> None:
         """One-command section appears before the step-by-step workflow."""
@@ -888,7 +888,7 @@ class TestOneCommandCopyable:
     """VAL-GSU-002: One-command section shows copy-able command."""
 
     def test_command_in_code_block(self, tmp_path: Path) -> None:
-        """The chart-test-swarm test command is in a code block."""
+        """The helm-testgrid-matrix test command is in a code block."""
         prereqs = {
             "kind": True,
             "k3d": True,
@@ -901,7 +901,7 @@ class TestOneCommandCopyable:
         render_getting_started(prereqs=prereqs, cluster_running=True, out_dir=tmp_path)
         html = (tmp_path / "getting-started.html").read_text(encoding="utf-8")
         # The command should appear inside a code block within the one-command section
-        assert "<code>chart-test-swarm test</code>" in html
+        assert "<code>helm-testgrid-matrix test</code>" in html
 
     def test_command_has_copy_button(self, tmp_path: Path) -> None:
         """The command in the one-command section has a copy button."""
@@ -991,7 +991,7 @@ class TestOneCommandNoRegression:
             assert str(i) in html, f"Step {i} not found"
         assert "make verify" in html
         assert "make up" in html
-        assert "chart-test-swarm run" in html
+        assert "helm-testgrid-matrix run" in html
         assert "runs.html" in html
         assert "recommendations.html" in html
         assert "make down" in html

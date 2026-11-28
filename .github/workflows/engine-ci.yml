@@ -51,7 +51,7 @@ jobs:
         run: pipx install check-jsonschema
 
       # recursive-discovery.bats shells out to `uv run --directory engine/testgrid
-      # chart-test-swarm ...`, so the shell suite needs the Python toolchain too.
+      # helm-testgrid-matrix ...`, so the shell suite needs the Python toolchain too.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -126,7 +126,7 @@ jobs:
       # Wider than the README's glob, which covered only engine/scripts/*.sh and
       # engine/asserts/*.sh. It now also covers engine/scripts/lib/*.sh (home of
       # prefix-check.sh, the cluster safety guard), init.sh, and the skill's own
-      # scripts. engine/skills/chart-test-swarm/engine/** is intentionally absent:
+      # scripts. engine/skills/helm-testgrid-matrix/engine/** is intentionally absent:
       # it is a generated copy of engine/, so we lint the canonical source and let
       # the bundle-drift job prove the copy matches.
       # ubuntu-latest ships shellcheck 0.9.0, which raises SC2317 ("command appears
@@ -146,7 +146,7 @@ jobs:
             engine/scripts/*.sh \
             engine/scripts/lib/*.sh \
             engine/asserts/*.sh \
-            engine/skills/chart-test-swarm/scripts/*.sh \
+            engine/skills/helm-testgrid-matrix/scripts/*.sh \
             init.sh
 
   helm-lint:
@@ -163,7 +163,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # engine/skills/chart-test-swarm/engine/ is a vendored copy of engine/. If it
+      # engine/skills/helm-testgrid-matrix/engine/ is a vendored copy of engine/. If it
       # drifts, the shipped skill serves stale code. --check diffs without writing.
       - name: Check vendored engine is in sync
-        run: engine/skills/chart-test-swarm/scripts/sync-engine.sh --check
+        run: engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh --check

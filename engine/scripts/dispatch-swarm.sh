@@ -26,14 +26,14 @@ Options:
              creating the run directory structure. Scenarios are run
              sequentially with KEEP_CLUSTER=0 / KEEP_ON_FAILURE=0 so
              clusters are always torn down. Each scenario gets a fresh
-             kind cluster named chart-test-swarm-<run-id-slug>-<index>;
+             kind cluster named helm-testgrid-matrix-<run-id-slug>-<index>;
              cleanup removes ONLY clusters created by this invocation.
              A run-level result.yaml summarizing all scenario outcomes
              is written on completion.
 
 Arguments:
-  project-dir  Path to the consumer chart project (containing chart-test-swarm.yaml)
-  suite        Suite name defined in chart-test-swarm.yaml, or "all" to
+  project-dir  Path to the consumer chart project (containing helm-testgrid-matrix.yaml)
+  suite        Suite name defined in helm-testgrid-matrix.yaml, or "all" to
                enumerate every scenario recursively across category subdirs
                (VAL-CAT-002). Default: pr-subset
   num-agents   Number of parallel agents (default: 2)
@@ -44,7 +44,7 @@ Environment:
   SUITE         Override suite name
   NUM_AGENTS    Override number of agents
   RUN_ID        Override run identifier
-  CLUSTER_NAME  Cluster name (must match ^chart-test-swarm-[a-z0-9-]+\$)
+  CLUSTER_NAME  Cluster name (must match ^helm-testgrid-matrix-[a-z0-9-]+\$)
   REPORTS_DIR   Override reports root directory
   CTS_INCLUDE_CLOUD_NATIVE  Set to 1 to include authored-only cloud-native
                             scenarios in dispatch (default: 0)
@@ -85,8 +85,8 @@ NUM_AGENTS="${NUM_AGENTS:-${3:-2}}"
 # Default RUN_ID includes PID ($$) for uniqueness across concurrent dispatches (VAL-CROSS-028)
 RUN_ID="${RUN_ID:-${4:-run-$(date +%Y%m%d-%H%M%S)-$$}}"
 
-# Default cluster name satisfies ^chart-test-swarm-[a-z0-9-]+$
-CLUSTER_NAME="${CLUSTER_NAME:-chart-test-swarm-default}"
+# Default cluster name satisfies ^helm-testgrid-matrix-[a-z0-9-]+$
+CLUSTER_NAME="${CLUSTER_NAME:-helm-testgrid-matrix-default}"
 
 command -v yq >/dev/null 2>&1 || { echo "ERROR: yq required" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "ERROR: jq required" >&2; exit 1; }
@@ -96,14 +96,14 @@ ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROOT_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 TEMPLATE="$ENGINE_DIR/templates/agent-brief.md.tmpl"
 
-# Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^chart-test-swarm-[a-z0-9-]+$
+# Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 
 export CLUSTER_NAME
 
 PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd)"
-CONFIG="$PROJECT_DIR/chart-test-swarm.yaml"
-[ -f "$CONFIG" ] || { echo "ERROR: no chart-test-swarm.yaml at $CONFIG" >&2; exit 1; }
+CONFIG="$PROJECT_DIR/helm-testgrid-matrix.yaml"
+[ -f "$CONFIG" ] || { echo "ERROR: no helm-testgrid-matrix.yaml at $CONFIG" >&2; exit 1; }
 [ -f "$TEMPLATE" ] || { echo "ERROR: missing brief template at $TEMPLATE" >&2; exit 1; }
 
 PROJECT_NAME=$(yq '.project.name // "unknown"' "$CONFIG")
@@ -114,10 +114,10 @@ SCEN_DIR="$PROJECT_DIR/$SCEN_REL"
 # ---- Suite resolution ─────────────────────────────────────────────────────
 # Special suite name "all": enumerate every YAML file under the scenarios dir
 # recursively, bypassing tag filtering entirely.  This supports
-# `chart-test-swarm run --all` / `dispatch-swarm.sh <project> all` which
+# `helm-testgrid-matrix run --all` / `dispatch-swarm.sh <project> all` which
 # discovers scenarios across category subdirectories (VAL-CAT-002).
 #
-# Regular suites: read tag_filter from chart-test-swarm.yaml and match.
+# Regular suites: read tag_filter from helm-testgrid-matrix.yaml and match.
 #
 # CTS_SCENARIOS (from CLI wrapper) takes precedence over both paths:
 # newline-separated list of absolute scenario file paths.
@@ -461,7 +461,7 @@ echo "==> RUN_ID=$RUN_ID"
 # VAL-E2E-002: each live/capability/gap-probe member produces a result.yaml
 # VAL-E2E-010: no orphan kind clusters created by this run after completion
 #              (cleanup is scoped to the exact names this invocation created;
-#              unrelated chart-test-swarm-* clusters are never touched)
+#              unrelated helm-testgrid-matrix-* clusters are never touched)
 # VAL-E2E-011: no orphan docker containers after completion
 
 if [ "$_EXECUTE_RUN" -eq 1 ]; then
@@ -475,7 +475,7 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
   # Embedding the slug in every per-scenario cluster name makes concurrent
   # dispatches collision-free (VAL-CROSS-028) while staying within kind's
   # practical name-length limit (slug is capped at 24 chars; final name is
-  # chart-test-swarm-<slug>-<index>, and kind appends -control-plane).
+  # helm-testgrid-matrix-<slug>-<index>, and kind appends -control-plane).
   _RUN_SLUG="$(cts_run_id_slug "$_dispatch_run_id")"
 
   # Force cluster teardown on both success and failure paths
@@ -497,7 +497,7 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
 
   # Delete ONLY the clusters this invocation created (recorded in
   # _CREATED_CLUSTERS as they are created). Never pattern-match: unrelated
-  # chart-test-swarm-* clusters (a developer's chart-test-swarm-default,
+  # helm-testgrid-matrix-* clusters (a developer's helm-testgrid-matrix-default,
   # another concurrent dispatch's clusters) must survive this run.
   _cleanup_created_clusters() {
     if [ "${#_CREATED_CLUSTERS[@]}" -gt 0 ]; then
@@ -551,7 +551,7 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
     # RUN_ID-slug-scoped cluster name: unique across concurrent dispatches and
     # still well under the 64-char hostname limit (slug capped at 24 chars;
     # kind appends -control-plane to the cluster name for the node hostname).
-    _cluster_name="chart-test-swarm-${_RUN_SLUG}-${_RUN_IDX}"
+    _cluster_name="helm-testgrid-matrix-${_RUN_SLUG}-${_RUN_IDX}"
     # Belt-and-braces: the composed name must satisfy the shared prefix guard.
     cts_check_cluster_name "$_cluster_name" || exit 1
     # Record BEFORE creating so a signal arriving mid-create still cleans it up.
@@ -637,8 +637,8 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
   echo "============================================================"
 
   # ---- Final cleanup: remove leftovers among the clusters THIS run created ──
-  # Scoped to exact recorded names; unrelated chart-test-swarm-* clusters
-  # (e.g. chart-test-swarm-default, another dispatch's clusters) survive.
+  # Scoped to exact recorded names; unrelated helm-testgrid-matrix-* clusters
+  # (e.g. helm-testgrid-matrix-default, another dispatch's clusters) survive.
   _cleanup_created_clusters
 
   # Reset trap to default

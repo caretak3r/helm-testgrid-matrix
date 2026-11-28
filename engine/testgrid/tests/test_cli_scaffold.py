@@ -1,7 +1,7 @@
 """Tests for F9.1 — CLI scaffolding.
 
 Validates:
-  - VAL-CLI-001: pyproject.toml declares chart-test-swarm entry point
+  - VAL-CLI-001: pyproject.toml declares helm-testgrid-matrix entry point
   - VAL-CLI-002: binary is executable after uv sync
   - VAL-CLI-003: root --help exits 0 and lists all four subcommands
   - VAL-CLI-004: no-args invocation exits non-zero with help message
@@ -17,14 +17,14 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from chart_test_swarm import __version__
-from chart_test_swarm.main import app
+from helm_testgrid_matrix import __version__
+from helm_testgrid_matrix.main import app
 
 # Paths
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TESTGRID_DIR = REPO_ROOT / "engine" / "testgrid"
 PYPROJECT = TESTGRID_DIR / "pyproject.toml"
-VENV_BIN = TESTGRID_DIR / ".venv" / "bin" / "chart-test-swarm"
+VENV_BIN = TESTGRID_DIR / ".venv" / "bin" / "helm-testgrid-matrix"
 
 runner = CliRunner()
 
@@ -35,30 +35,30 @@ runner = CliRunner()
 
 
 class TestPyprojectEntryPoint:
-    """VAL-CLI-001: pyproject.toml declares chart-test-swarm entry point."""
+    """VAL-CLI-001: pyproject.toml declares helm-testgrid-matrix entry point."""
 
     def test_console_script_declared(self) -> None:
-        """chart-test-swarm entry exists in [project.scripts]."""
+        """helm-testgrid-matrix entry exists in [project.scripts]."""
         import tomllib
 
         data = tomllib.loads(PYPROJECT.read_text())
         scripts = data.get("project", {}).get("scripts", {})
-        assert "chart-test-swarm" in scripts, (
-            f"chart-test-swarm not found in [project.scripts]: {list(scripts.keys())}"
+        assert "helm-testgrid-matrix" in scripts, (
+            f"helm-testgrid-matrix not found in [project.scripts]: {list(scripts.keys())}"
         )
 
     def test_entry_points_to_main_app(self) -> None:
-        """Entry points at chart_test_swarm.main:app."""
+        """Entry points at helm_testgrid_matrix.main:app."""
         import tomllib
 
         data = tomllib.loads(PYPROJECT.read_text())
-        entry = data["project"]["scripts"]["chart-test-swarm"]
+        entry = data["project"]["scripts"]["helm-testgrid-matrix"]
         # Should end with :app or :main
         assert entry.endswith(":app") or entry.endswith(":main"), (
             f"Expected entry ending in :app or :main, got: {entry}"
         )
-        assert "chart_test_swarm.main" in entry, (
-            f"Expected entry in chart_test_swarm.main, got: {entry}"
+        assert "helm_testgrid_matrix.main" in entry, (
+            f"Expected entry in helm_testgrid_matrix.main, got: {entry}"
         )
 
 
@@ -71,7 +71,7 @@ class TestBinaryInstall:
     """VAL-CLI-002: binary is executable after uv sync."""
 
     def test_binary_exists(self) -> None:
-        """chart-test-swarm binary exists in .venv/bin."""
+        """helm-testgrid-matrix binary exists in .venv/bin."""
         assert VENV_BIN.exists(), f"Binary not found: {VENV_BIN}"
 
     def test_binary_is_executable(self) -> None:
@@ -212,7 +212,7 @@ class TestVersion:
         assert match, f"Expected semver in output, got: {result.stdout}"
 
     def test_version_matches_init(self) -> None:
-        """--version version matches chart_test_swarm.__version__."""
+        """--version version matches helm_testgrid_matrix.__version__."""
         result = runner.invoke(app, ["--version"])
         assert __version__ in result.stdout, (
             f"Expected version '{__version__}' in output, got: {result.stdout}"

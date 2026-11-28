@@ -10,11 +10,11 @@ spec:
   renewBefore: 12h
   subject:
     organizations:
-      - chart-test-swarm
+      - helm-testgrid-matrix
   commonName: sample.sample.svc.cluster.local
   dnsNames:
     - sample.sample.svc.cluster.local
   issuerRef:
-    name: chart-test-swarm-selfsigned
+    name: helm-testgrid-matrix-selfsigned
     kind: ClusterIssuer
     group: cert-manager.io

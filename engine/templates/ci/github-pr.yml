@@ -1,6 +1,6 @@
 # Copy into your chart repo at .github/workflows/chart-test-pr.yml
 # Runs the pr-subset suite on every PR. Hard-capped wall-clock for fast feedback.
-name: chart-test-swarm (PR subset)
+name: helm-testgrid-matrix (PR subset)
 
 on:
   pull_request:
@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      ENGINE_REPO: yourorg/chart-test-swarm
+      ENGINE_REPO: yourorg/helm-testgrid-matrix
       ENGINE_REF:  v0.1.0
       # One explicit reports root, shared by dispatch/aggregate/dashboard and the
       # upload step below. Absolute so it is stable regardless of working-directory.
@@ -65,7 +65,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: chart-test-swarm-${{ env.RUN_ID }}
+          name: helm-testgrid-matrix-${{ env.RUN_ID }}
           path: |
             reports/${{ env.RUN_ID }}
             reports/dist

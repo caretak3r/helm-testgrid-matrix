@@ -3,16 +3,16 @@
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: chart-test-swarm-ca
+  name: helm-testgrid-matrix-ca
   namespace: sample
 spec:
   isCA: true
-  secretName: chart-test-swarm-ca-tls
+  secretName: helm-testgrid-matrix-ca-tls
   duration: 720h
   renewBefore: 360h
   issuerRef:
-    name: chart-test-swarm-selfsigned-issuer
+    name: helm-testgrid-matrix-selfsigned-issuer
     kind: Issuer
-  commonName: "chart-test-swarm-ca"
+  commonName: "helm-testgrid-matrix-ca"
   dnsNames:
-    - "chart-test-swarm-ca"
+    - "helm-testgrid-matrix-ca"

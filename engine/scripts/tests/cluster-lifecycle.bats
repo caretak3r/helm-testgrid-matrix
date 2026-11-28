@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # bats tests for cluster-up.sh and cluster-down.sh covering:
 #   - minikube provider support
-#   - chart-test-swarm- prefix enforcement
+#   - helm-testgrid-matrix- prefix enforcement
 #   - idempotent teardown
 #   - kubeconfig context non-mutation
 #   - KEEP_CLUSTER semantics
@@ -24,11 +24,11 @@ setup() {
 teardown() {
   # Clean up any minikube profiles created by this test suite.
   # This ensures interrupted bats runs don't leave stale profiles behind.
-  # The primary profile is chart-test-swarm-bats-mk (created by the
+  # The primary profile is helm-testgrid-matrix-bats-mk (created by the
   # PROVIDER=minikube cluster-up test). We also catch any other
-  # chart-test-swarm-bats-* profiles that may have been left from
+  # helm-testgrid-matrix-bats-* profiles that may have been left from
   # interrupted runs.
-  for profile in chart-test-swarm-bats-mk; do
+  for profile in helm-testgrid-matrix-bats-mk; do
     minikube delete -p "$profile" 2>/dev/null || true
   done
 }
@@ -43,21 +43,21 @@ _has_modern_bash() {
 # and works under any bash version. This avoids the BASH_VERSINFO
 # preflight guard blocking execution under bash 3.2.
 
-@test "prefix-check rejects CLUSTER_NAME without chart-test-swarm- prefix" {
+@test "prefix-check rejects CLUSTER_NAME without helm-testgrid-matrix- prefix" {
   # Source the library function and test it directly
   run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name evil-cluster"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
 }
 
-@test "prefix-check rejects bare prefix chart-test-swarm with no suffix" {
-  run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name chart-test-swarm"
+@test "prefix-check rejects bare prefix helm-testgrid-matrix with no suffix" {
+  run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name helm-testgrid-matrix"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
 }
 
-@test "prefix-check accepts valid chart-test-swarm-<suffix>" {
-  run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name chart-test-swarm-bats"
+@test "prefix-check accepts valid helm-testgrid-matrix-<suffix>" {
+  run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name helm-testgrid-matrix-bats"
   [ "$status" -eq 0 ]
 }
 
@@ -65,7 +65,7 @@ _has_modern_bash() {
   # Sourcing with a bad CLUSTER_NAME should exit 1
   run /bin/bash -c "CLUSTER_NAME=evil-cluster . '$LIB_DIR/prefix-check.sh'"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
 }
 
 # --- RUN_ID slug sanitization (cts_run_id_slug, no cluster I/O) ---
@@ -109,95 +109,95 @@ _has_modern_bash() {
 }
 
 @test "cluster name composed from cts_run_id_slug passes cts_check_cluster_name" {
-  run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name \"chart-test-swarm-\$(cts_run_id_slug 'run-20260601-070133-7511')-12\""
+  run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name \"helm-testgrid-matrix-\$(cts_run_id_slug 'run-20260601-070133-7511')-12\""
   [ "$status" -eq 0 ]
 }
 
-@test "cluster-up rejects CLUSTER_NAME without chart-test-swarm- prefix (kind)" {
+@test "cluster-up rejects CLUSTER_NAME without helm-testgrid-matrix- prefix (kind)" {
   if ! _has_modern_bash; then
     # Under bash 3.2, test prefix-check directly (same logic cluster-up uses)
     run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; CLUSTER_NAME=evil-cluster cts_check_cluster_name evil-cluster"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"chart-test-swarm-"* ]]
+    [[ "$output" == *"helm-testgrid-matrix-"* ]]
     return
   fi
   run env PROVIDER=kind CLUSTER_NAME=evil-cluster $BASH_CMD "$SCRIPT_DIR/cluster-up.sh"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
   # No side-effect cluster created
   run kind get clusters
   [[ "$output" != *"evil-cluster"* ]]
 }
 
-@test "cluster-up rejects CLUSTER_NAME without chart-test-swarm- prefix (minikube)" {
+@test "cluster-up rejects CLUSTER_NAME without helm-testgrid-matrix- prefix (minikube)" {
   if ! _has_modern_bash; then
     run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name evil-cluster"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"chart-test-swarm-"* ]]
+    [[ "$output" == *"helm-testgrid-matrix-"* ]]
     return
   fi
   run env PROVIDER=minikube CLUSTER_NAME=evil-cluster $BASH_CMD "$SCRIPT_DIR/cluster-up.sh"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
 }
 
-@test "cluster-up rejects bare prefix chart-test-swarm with no suffix" {
+@test "cluster-up rejects bare prefix helm-testgrid-matrix with no suffix" {
   if ! _has_modern_bash; then
-    run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name chart-test-swarm"
+    run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name helm-testgrid-matrix"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"chart-test-swarm-"* ]]
+    [[ "$output" == *"helm-testgrid-matrix-"* ]]
     return
   fi
-  run env PROVIDER=kind CLUSTER_NAME=chart-test-swarm $BASH_CMD "$SCRIPT_DIR/cluster-up.sh"
+  run env PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix $BASH_CMD "$SCRIPT_DIR/cluster-up.sh"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
 }
 
-@test "cluster-down rejects CLUSTER_NAME without chart-test-swarm- prefix" {
+@test "cluster-down rejects CLUSTER_NAME without helm-testgrid-matrix- prefix" {
   if ! _has_modern_bash; then
     run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name evil-cluster"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"chart-test-swarm-"* ]]
+    [[ "$output" == *"helm-testgrid-matrix-"* ]]
     return
   fi
   run env PROVIDER=kind CLUSTER_NAME=evil-cluster $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
 }
 
 @test "cluster-down rejects bare prefix with no suffix" {
   if ! _has_modern_bash; then
-    run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name chart-test-swarm"
+    run /bin/bash -c ". '$LIB_DIR/prefix-check.sh'; cts_check_cluster_name helm-testgrid-matrix"
     [ "$status" -ne 0 ]
-    [[ "$output" == *"chart-test-swarm-"* ]]
+    [[ "$output" == *"helm-testgrid-matrix-"* ]]
     return
   fi
-  run env PROVIDER=kind CLUSTER_NAME=chart-test-swarm $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
+  run env PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
 }
 
 # --- Default CLUSTER_NAME must satisfy prefix regex ---
 
-@test "cluster-up default CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+\$" {
+@test "cluster-up default CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+\$" {
   # When CLUSTER_NAME is unset, the script defaults to a value that
   # must match the prefix regex. We extract the default from the
   # ${CLUSTER_NAME:-<default>} pattern.
-  default=$(grep -oE 'CLUSTER_NAME:-chart-test-swarm-[a-z0-9-]+' "$SCRIPT_DIR/cluster-up.sh" | head -1 | sed 's/CLUSTER_NAME:-//')
+  default=$(grep -oE 'CLUSTER_NAME:-helm-testgrid-matrix-[a-z0-9-]+' "$SCRIPT_DIR/cluster-up.sh" | head -1 | sed 's/CLUSTER_NAME:-//')
   [ -n "$default" ]
-  [[ "$default" =~ ^chart-test-swarm-[a-z0-9-]+$ ]]
+  [[ "$default" =~ ^helm-testgrid-matrix-[a-z0-9-]+$ ]]
 }
 
-@test "cluster-down default CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+\$" {
-  default=$(grep -oE 'CLUSTER_NAME:-chart-test-swarm-[a-z0-9-]+' "$SCRIPT_DIR/cluster-down.sh" | head -1 | sed 's/CLUSTER_NAME:-//')
+@test "cluster-down default CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+\$" {
+  default=$(grep -oE 'CLUSTER_NAME:-helm-testgrid-matrix-[a-z0-9-]+' "$SCRIPT_DIR/cluster-down.sh" | head -1 | sed 's/CLUSTER_NAME:-//')
   [ -n "$default" ]
-  [[ "$default" =~ ^chart-test-swarm-[a-z0-9-]+$ ]]
+  [[ "$default" =~ ^helm-testgrid-matrix-[a-z0-9-]+$ ]]
 }
 
-@test "run-scenario default CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+\$" {
-  default=$(grep -oE 'CLUSTER_NAME:-chart-test-swarm-[a-z0-9-]+' "$SCRIPT_DIR/run-scenario.sh" | head -1 | sed 's/CLUSTER_NAME:-//')
+@test "run-scenario default CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+\$" {
+  default=$(grep -oE 'CLUSTER_NAME:-helm-testgrid-matrix-[a-z0-9-]+' "$SCRIPT_DIR/run-scenario.sh" | head -1 | sed 's/CLUSTER_NAME:-//')
   [ -n "$default" ]
-  [[ "$default" =~ ^chart-test-swarm-[a-z0-9-]+$ ]]
+  [[ "$default" =~ ^helm-testgrid-matrix-[a-z0-9-]+$ ]]
 }
 
 @test "Makefile default CLUSTER_NAME is accepted by cts_check_cluster_name" {
@@ -228,10 +228,10 @@ _has_modern_bash() {
   # at the prefix/provider validation stage.
   # Using a short-circuit approach: we check that the error is NOT about
   # prefix or unknown provider.
-  run env PROVIDER=minikube CLUSTER_NAME=chart-test-swarm-bats-mk $BASH_CMD "$SCRIPT_DIR/cluster-up.sh"
+  run env PROVIDER=minikube CLUSTER_NAME=helm-testgrid-matrix-bats-mk $BASH_CMD "$SCRIPT_DIR/cluster-up.sh"
   # Either succeeds or fails at the minikube step, not at prefix/provider check
   if [ "$status" -ne 0 ]; then
-    [[ "$output" != *"chart-test-swarm- prefix"* ]] || false
+    [[ "$output" != *"helm-testgrid-matrix- prefix"* ]] || false
     [[ "$output" != *"unknown PROVIDER"* ]] || false
   fi
 }
@@ -243,7 +243,7 @@ _has_modern_bash() {
     grep -q 'minikube' "$SCRIPT_DIR/cluster-down.sh"
     return
   fi
-  run env PROVIDER=minikube CLUSTER_NAME=chart-test-swarm-bats-mk $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
+  run env PROVIDER=minikube CLUSTER_NAME=helm-testgrid-matrix-bats-mk $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
   # Should exit 0 (idempotent — no such profile to delete)
   [ "$status" -eq 0 ]
 }
@@ -256,7 +256,7 @@ _has_modern_bash() {
     grep -q 'delete cluster' "$SCRIPT_DIR/cluster-down.sh"
     return
   fi
-  run env PROVIDER=kind CLUSTER_NAME=chart-test-swarm-bats-nothere $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
+  run env PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix-bats-nothere $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
   [ "$status" -eq 0 ]
 }
 
@@ -266,7 +266,7 @@ _has_modern_bash() {
     grep -q 'minikube delete' "$SCRIPT_DIR/cluster-down.sh"
     return
   fi
-  run env PROVIDER=minikube CLUSTER_NAME=chart-test-swarm-bats-nothere $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
+  run env PROVIDER=minikube CLUSTER_NAME=helm-testgrid-matrix-bats-nothere $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
   [ "$status" -eq 0 ]
 }
 
@@ -325,7 +325,7 @@ _has_modern_bash() {
     grep -qE '(unknown PROVIDER|PROVIDER.*kind|PROVIDER.*minikube)' "$SCRIPT_DIR/cluster-up.sh"
     return
   fi
-  run env PROVIDER=docker-desktop CLUSTER_NAME=chart-test-swarm-test $BASH_CMD "$SCRIPT_DIR/cluster-up.sh"
+  run env PROVIDER=docker-desktop CLUSTER_NAME=helm-testgrid-matrix-test $BASH_CMD "$SCRIPT_DIR/cluster-up.sh"
   [ "$status" -ne 0 ]
   [[ "$output" == *"unknown PROVIDER"* ]] || [[ "$output" == *"PROVIDER"* ]]
 }
@@ -336,7 +336,7 @@ _has_modern_bash() {
     grep -qE '(unknown PROVIDER|PROVIDER.*kind|PROVIDER.*minikube)' "$SCRIPT_DIR/cluster-down.sh"
     return
   fi
-  run env PROVIDER=docker-desktop CLUSTER_NAME=chart-test-swarm-test $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
+  run env PROVIDER=docker-desktop CLUSTER_NAME=helm-testgrid-matrix-test $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
   [ "$status" -ne 0 ]
   [[ "$output" == *"unknown PROVIDER"* ]] || [[ "$output" == *"PROVIDER"* ]]
 }

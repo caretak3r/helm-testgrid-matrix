@@ -25,11 +25,11 @@ setup() {
 }
 
 teardown() {
-  # Clean up any leftover chart-test-swarm- clusters
-  kind get clusters 2>/dev/null | grep '^chart-test-swarm-' | while read -r c; do
+  # Clean up any leftover helm-testgrid-matrix- clusters
+  kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | while read -r c; do
     kind delete cluster --name "$c" 2>/dev/null || true
   done
-  minikube delete -p chart-test-swarm-bats-mk 2>/dev/null || true
+  minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true
 }
 
 _has_modern_bash() {
@@ -109,7 +109,7 @@ _has_modern_bash() {
     skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
   fi
 
-  local cluster="chart-test-swarm-egcrd1"
+  local cluster="helm-testgrid-matrix-egcrd1"
   local tmp_reports="${BATS_TMPDIR:-/tmp}/reports-egcrd-$$"
   mkdir -p "$tmp_reports"
 
@@ -167,7 +167,7 @@ _has_modern_bash() {
     skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
   fi
 
-  local cluster="chart-test-swarm-egcrd2"
+  local cluster="helm-testgrid-matrix-egcrd2"
   local tmp_reports="${BATS_TMPDIR:-/tmp}/reports-egcrd2-$$"
   mkdir -p "$tmp_reports"
 
@@ -199,9 +199,9 @@ _has_modern_bash() {
   rm -rf "$tmp_reports" 2>/dev/null || true
 }
 
-@test "cleanup: no chart-test-swarm- clusters remain after envoy-crd tests" {
+@test "cleanup: no helm-testgrid-matrix- clusters remain after envoy-crd tests" {
   local clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^chart-test-swarm-' || true)
+  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
   if [ -n "$clusters" ]; then
     echo "Cleaning up leftover clusters: $clusters" >&2
     echo "$clusters" | while read -r c; do
@@ -209,7 +209,7 @@ _has_modern_bash() {
     done
   fi
 
-  # Final assertion: no chart-test-swarm- clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^chart-test-swarm-' || true)
+  # Final assertion: no helm-testgrid-matrix- clusters
+  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
   [ -z "$clusters" ]
 }

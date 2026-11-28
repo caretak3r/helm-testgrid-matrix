@@ -5,16 +5,16 @@ F3.3 mounted-tls-certs primer + variants, F3.4 shared certificates fixture set u
 `examples/sample-product-chart/chart-test/fixtures/certificates/`.
 
 All cluster operations referenced below run on a cluster whose name matches
-`^chart-test-swarm-[a-z0-9-]+$` (per the mission's hard constraint). Scenario YAMLs live
+`^helm-testgrid-matrix-[a-z0-9-]+$` (per the mission's hard constraint). Scenario YAMLs live
 under `examples/sample-product-chart/chart-test/scenarios/` and are validated against
 `engine/templates/scenario.schema.json`.
 
 ### Structural / artifact assertions (per integration)
 
 ### VAL-CERT-001: cert-manager primer exists with required sections
-The primer file at `engine/skills/chart-test-swarm/references/integrations/certificates/cert-manager.md` exists, is non-empty, and contains a non-empty `## Cluster preinstall` section plus a section explaining *what* the integration does, *when* to use it, and *how* the consumer chart wires the resulting Secret into pods (mount + env vars).
+The primer file at `engine/skills/helm-testgrid-matrix/references/integrations/certificates/cert-manager.md` exists, is non-empty, and contains a non-empty `## Cluster preinstall` section plus a section explaining *what* the integration does, *when* to use it, and *how* the consumer chart wires the resulting Secret into pods (mount + env vars).
 Tool: bash
-Evidence: file(`engine/skills/chart-test-swarm/references/integrations/certificates/cert-manager.md`), terminal-output of `grep -c '^## ' engine/skills/chart-test-swarm/references/integrations/certificates/cert-manager.md` (≥ 3)
+Evidence: file(`engine/skills/helm-testgrid-matrix/references/integrations/certificates/cert-manager.md`), terminal-output of `grep -c '^## ' engine/skills/helm-testgrid-matrix/references/integrations/certificates/cert-manager.md` (≥ 3)
 
 ### VAL-CERT-002: cert-manager scenario YAMLs exist (≥ 3 variants)
 At least three scenario files exist matching `examples/sample-product-chart/chart-test/scenarios/certificates-cert-manager-*.yaml`, covering self-signed-ca, lets-encrypt-staging, wildcard, and (optionally) jks-pkcs12. Each file's `id` field matches its filename stem.
@@ -22,9 +22,9 @@ Tool: bash
 Evidence: terminal-output of `ls examples/sample-product-chart/chart-test/scenarios/certificates-cert-manager-*.yaml | wc -l` ≥ 3, file paths listed
 
 ### VAL-CERT-003: manual-tls-secret primer exists with required sections
-The primer file at `engine/skills/chart-test-swarm/references/integrations/certificates/manual-tls-secret.md` exists, is non-empty, and documents what manual TLS Secret provisioning is, when a consumer ships a chart against a pre-existing TLS Secret, and how the scenario delivers the Secret via a `raw_manifest` preinstall item.
+The primer file at `engine/skills/helm-testgrid-matrix/references/integrations/certificates/manual-tls-secret.md` exists, is non-empty, and documents what manual TLS Secret provisioning is, when a consumer ships a chart against a pre-existing TLS Secret, and how the scenario delivers the Secret via a `raw_manifest` preinstall item.
 Tool: bash
-Evidence: file(`engine/skills/chart-test-swarm/references/integrations/certificates/manual-tls-secret.md`), terminal-output of `grep -E '^## (What|When|How|Cluster preinstall)' engine/skills/chart-test-swarm/references/integrations/certificates/manual-tls-secret.md` returns ≥ 3 matches
+Evidence: file(`engine/skills/helm-testgrid-matrix/references/integrations/certificates/manual-tls-secret.md`), terminal-output of `grep -E '^## (What|When|How|Cluster preinstall)' engine/skills/helm-testgrid-matrix/references/integrations/certificates/manual-tls-secret.md` returns ≥ 3 matches
 
 ### VAL-CERT-004: manual-tls-secret scenario YAMLs exist (≥ 3 variants)
 At least three scenario files exist matching `examples/sample-product-chart/chart-test/scenarios/certificates-manual-tls-secret-*.yaml`, covering basic, multiple-sans, and ecdsa variants. Each file's `id` matches its filename stem.
@@ -32,9 +32,9 @@ Tool: bash
 Evidence: terminal-output of `ls examples/sample-product-chart/chart-test/scenarios/certificates-manual-tls-secret-*.yaml | wc -l` ≥ 3
 
 ### VAL-CERT-005: mounted-tls-certs primer exists with required sections
-The primer at `engine/skills/chart-test-swarm/references/integrations/certificates/mounted-tls-certs.md` exists, is non-empty, and documents what mounted-TLS-from-volume is, when to use it (PVC vs projected vs CSI secret-store), and how the consumer chart references the mounted path.
+The primer at `engine/skills/helm-testgrid-matrix/references/integrations/certificates/mounted-tls-certs.md` exists, is non-empty, and documents what mounted-TLS-from-volume is, when to use it (PVC vs projected vs CSI secret-store), and how the consumer chart references the mounted path.
 Tool: bash
-Evidence: file(`engine/skills/chart-test-swarm/references/integrations/certificates/mounted-tls-certs.md`), terminal-output of `grep -c '^## ' engine/skills/chart-test-swarm/references/integrations/certificates/mounted-tls-certs.md` ≥ 3
+Evidence: file(`engine/skills/helm-testgrid-matrix/references/integrations/certificates/mounted-tls-certs.md`), terminal-output of `grep -c '^## ' engine/skills/helm-testgrid-matrix/references/integrations/certificates/mounted-tls-certs.md` ≥ 3
 
 ### VAL-CERT-006: mounted-tls-certs scenario YAMLs exist (≥ 3 variants)
 At least three scenario files exist matching `examples/sample-product-chart/chart-test/scenarios/certificates-mounted-tls-certs-*.yaml`, covering pvc-mount, projected-volume, and csi-secret-store variants.
@@ -44,7 +44,7 @@ Evidence: terminal-output of `ls examples/sample-product-chart/chart-test/scenar
 ### Variant execution assertions (cert-manager)
 
 ### VAL-CERT-007: cert-manager self-signed-ca scenario runs PASS
-Running `bash engine/scripts/run-scenario.sh examples/sample-product-chart/chart-test/scenarios/certificates-cert-manager-self-signed-ca.yaml` against a `chart-test-swarm-<test-id>` kind cluster results in `status: PASS`. The cluster shows: a `cert-manager` namespace with controller + webhook + cainjector pods Ready; a `ClusterIssuer` of type `selfSigned`; a `Certificate` whose `Ready` condition is `True`; and a TLS `Secret` containing `tls.crt`, `tls.key`, and `ca.crt` data keys.
+Running `bash engine/scripts/run-scenario.sh examples/sample-product-chart/chart-test/scenarios/certificates-cert-manager-self-signed-ca.yaml` against a `helm-testgrid-matrix-<test-id>` kind cluster results in `status: PASS`. The cluster shows: a `cert-manager` namespace with controller + webhook + cainjector pods Ready; a `ClusterIssuer` of type `selfSigned`; a `Certificate` whose `Ready` condition is `True`; and a TLS `Secret` containing `tls.crt`, `tls.key`, and `ca.crt` data keys.
 Tool: run-scenario.sh
 Evidence: file(`reports/run-*/scenario-certificates-cert-manager-self-signed-ca-*/result.yaml`) with `status: PASS`, kubectl-output(`kubectl get certificate -n sample -o jsonpath='{.items[0].status.conditions[?(@.type=="Ready")].status}'` == `True`), kubectl-output(`kubectl get secret sample-tls -n sample -o json | jq -r '.data | keys[]' | sort` produces lines `ca.crt`, `tls.crt`, `tls.key`)
 

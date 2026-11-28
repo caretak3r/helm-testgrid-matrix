@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# bats tests for the chart-test-swarm- prefix invariant across ALL
+# bats tests for the helm-testgrid-matrix- prefix invariant across ALL
 # cluster-touching scripts: cluster-up.sh, cluster-down.sh,
 # run-scenario.sh, dispatch-swarm.sh
 
@@ -45,7 +45,7 @@ asserts:
 EOF
   run env CLUSTER_NAME=evil-cluster $BASH_CMD "$SCRIPT_DIR/run-scenario.sh" "$tmpscen"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
   rm -f "$tmpscen"
 }
 
@@ -64,9 +64,9 @@ asserts:
   - type: pods-ready
     namespace: test
 EOF
-  run env CLUSTER_NAME=chart-test-swarm $BASH_CMD "$SCRIPT_DIR/run-scenario.sh" "$tmpscen"
+  run env CLUSTER_NAME=helm-testgrid-matrix $BASH_CMD "$SCRIPT_DIR/run-scenario.sh" "$tmpscen"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"chart-test-swarm-"* ]]
+  [[ "$output" == *"helm-testgrid-matrix-"* ]]
   rm -f "$tmpscen"
 }
 
@@ -74,19 +74,19 @@ EOF
   # dispatch-swarm.sh takes a project-dir as argument. The prefix check
   # should fail before any real dispatch work. We test by checking that
   # the prefix check function exists and is sourced.
-  grep -q 'chart-test-swarm-' "$SCRIPT_DIR/dispatch-swarm.sh"
+  grep -q 'helm-testgrid-matrix-' "$SCRIPT_DIR/dispatch-swarm.sh"
 }
 
-@test "static audit: no engine script creates a cluster without chart-test-swarm- prefix" {
+@test "static audit: no engine script creates a cluster without helm-testgrid-matrix- prefix" {
   # Verify that every cluster-creating call in engine/scripts/ uses a name
-  # that defaults to or is explicitly chart-test-swarm-* prefixed.
-  # Check that the CLUSTER_NAME defaults all start with chart-test-swarm-
+  # that defaults to or is explicitly helm-testgrid-matrix-* prefixed.
+  # Check that the CLUSTER_NAME defaults all start with helm-testgrid-matrix-
   for script in cluster-up.sh cluster-down.sh run-scenario.sh dispatch-swarm.sh; do
     if [ -f "$SCRIPT_DIR/$script" ]; then
-      # Every script that sets CLUSTER_NAME default must use chart-test-swarm- prefix
+      # Every script that sets CLUSTER_NAME default must use helm-testgrid-matrix- prefix
       default=$(grep -E 'CLUSTER_NAME=\$\{CLUSTER_NAME:-' "$SCRIPT_DIR/$script" | head -1 || true)
       if [ -n "$default" ]; then
-        [[ "$default" == *"chart-test-swarm-"* ]]
+        [[ "$default" == *"helm-testgrid-matrix-"* ]]
       fi
     fi
   done

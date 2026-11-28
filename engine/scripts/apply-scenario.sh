@@ -32,7 +32,7 @@ Options:
 Environment:
   PROJECT_DIR  Root directory of the consumer chart project (for resolving
                relative paths). Defaults to walking up from the scenario file
-               until chart-test-swarm.yaml is found.
+               until helm-testgrid-matrix.yaml is found.
   KUBE_CONTEXT Optional kube context; when set, all kubectl/helm calls are
                pinned to this context.
 EOF
@@ -82,11 +82,11 @@ helm_ctx() {
 }
 
 # Resolve PROJECT_DIR — walk up from the scenario file until we hit
-# chart-test-swarm.yaml. Lets values/paths be repo-relative.
+# helm-testgrid-matrix.yaml. Lets values/paths be repo-relative.
 resolve_project_dir() {
   local d; d="$(cd "$(dirname "$SCENARIO")" && pwd)"
   while [ "$d" != "/" ]; do
-    [ -f "$d/chart-test-swarm.yaml" ] && { echo "$d"; return; }
+    [ -f "$d/helm-testgrid-matrix.yaml" ] && { echo "$d"; return; }
     d="$(dirname "$d")"
   done
   # Fallback: parent of chart-test/scenarios/

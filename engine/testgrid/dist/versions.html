@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>chart-test-swarm — Versions</title>
+  <title>helm-testgrid-matrix — Versions</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="brand">
   <div>
-    <h1>chart-test-swarm <span style="color:var(--text-muted);font-weight:400">— Versions</span></h1>
+    <h1>helm-testgrid-matrix <span style="color:var(--text-muted);font-weight:400">— Versions</span></h1>
     <p class="hint">Kubernetes, CLI tools, and preinstall version configuration.</p>
   </div>
 <nav class="top-nav" aria-label="Main navigation">
@@ -998,7 +998,7 @@ function cancelVersionEdit(btn) {
 /**
  * Save a version edit.
  * Posts to /api/version-edit when the dashboard is served via
- * ``chart-test-swarm dashboard --serve``.
+ * ``helm-testgrid-matrix dashboard --serve``.
  * Falls back to showing the equivalent CLI command when no server is running.
  */
 function saveVersionEdit(btn) {
@@ -1038,7 +1038,7 @@ function saveVersionEdit(btn) {
   })
   .catch(function() {
     // No server running — show CLI command.
-    var cmd = 'chart-test-swarm version edit ' + section + '.' + key + ' "' + newValue + '"';
+    var cmd = 'helm-testgrid-matrix version edit ' + section + '.' + key + ' "' + newValue + '"';
     showEditResult(section, key, newValue, cmd);
     var display = row.querySelector('.ver-display');
     display.textContent = newValue;
@@ -1051,7 +1051,7 @@ function showEditResult(section, key, newValue, rebuildCmd) {
   var panel = document.getElementById('edit-result-panel');
   var cmdEl = document.getElementById('rebuild-cmd');
   if (!rebuildCmd) {
-    rebuildCmd = 'chart-test-swarm dashboard --build';
+    rebuildCmd = 'helm-testgrid-matrix dashboard --build';
   }
   cmdEl.textContent = rebuildCmd;
   panel.style.display = '';

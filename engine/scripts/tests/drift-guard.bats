@@ -2,7 +2,7 @@
 # drift-guard.bats — Bundle mirror drift guard tests (architecture §F)
 #
 # Proves that drift between the canonical engine (engine/) and the bundled
-# skill engine (engine/skills/chart-test-swarm/engine/) is detected in BOTH
+# skill engine (engine/skills/helm-testgrid-matrix/engine/) is detected in BOTH
 # directions.  The sync-engine.sh script is the canonical way to reconcile
 # drift; these tests verify that a `diff -r` comparison catches changes made
 # to EITHER side independently.
@@ -22,8 +22,8 @@ setup() {
   ENGINE_DIR="$(cd "$SCRIPTS_DIR/.." && pwd)"
   ROOT_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 
-  BUNDLED_DIR="$ROOT_DIR/engine/skills/chart-test-swarm/engine"
-  SYNC_SCRIPT="$ROOT_DIR/engine/skills/chart-test-swarm/scripts/sync-engine.sh"
+  BUNDLED_DIR="$ROOT_DIR/engine/skills/helm-testgrid-matrix/engine"
+  SYNC_SCRIPT="$ROOT_DIR/engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh"
 
   # Anchor file: a known script that exists in BOTH trees.  We'll modify
   # its copy independently to simulate canonical-only and bundled-only drift.

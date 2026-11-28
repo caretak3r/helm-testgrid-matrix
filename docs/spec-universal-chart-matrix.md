@@ -150,17 +150,17 @@ Not measured (gaps against "in-depth compatibility before distribution"):
 ### G6 — Skill packaging & onboarding (HIGH)
 
 - **Primers are engine-repo-only.** Integration primers live at
-  `engine/skills/chart-test-swarm/references/integrations/`; a user cannot
+  `engine/skills/helm-testgrid-matrix/references/integrations/`; a user cannot
   add a primer for their internal addon without forking the engine.
 - **Custom assert types are engine-repo-only.** `run-scenario.sh:870`
   resolves only `$ASSERTS_DIR/<type>.sh`; consumer asserts are reachable
   solely via `smoke-script` path indirection — second-class, unvalidated,
   unlinted.
-- **`chart-test-swarm.yaml` is under-specified**: no `chart_dir`,
+- **`helm-testgrid-matrix.yaml` is under-specified**: no `chart_dir`,
   pull-secret/registry declaration, external scenario sources, or
   dependency/subchart declarations. Non-standard chart layouts can't
   onboard cleanly.
-- **chart-test-swarm skill is human-in-the-loop** (diff + confirm phases);
+- **helm-testgrid-matrix skill is human-in-the-loop** (diff + confirm phases);
   helm-swarm-test is fully portable, but the *generation* skill needs an
   explicit non-interactive mode for headless agents.
 - Residual sample-chart defaults in code: `testgrid/cli.py:40`,
@@ -229,7 +229,7 @@ unsupported:             # explicit, honest gaps → feed recommendations
     reason: chart has no PDB template
 ```
 
-- `chart-test-swarm init` generates a draft map by introspecting
+- `helm-testgrid-matrix init` generates a draft map by introspecting
   `values.yaml` + templates (extend `introspect-chart.sh`); the skill
   asks the user/LLM to confirm ambiguous mappings once. Accuracy rule:
   **never guess silently** — unresolved intents go to `unsupported`.
@@ -290,7 +290,7 @@ unsupported:             # explicit, honest gaps → feed recommendations
 
 ### WS4 — Matrix generation (closes G1 operationally, G5 partially)
 
-New command `chart-test-swarm generate matrix`:
+New command `helm-testgrid-matrix generate matrix`:
 
 ```yaml
 # chart-test/matrix.yaml
@@ -345,10 +345,10 @@ timestamps).
   registry/linter treatment as engine asserts
   (`check-custom-assertions.sh`: exit-code contract, anchored greps, no
   hardcoded selectors).
-- **`chart-test-swarm.yaml` v2 fields**: `chart_dir`, `registries`/
+- **`helm-testgrid-matrix.yaml` v2 fields**: `chart_dir`, `registries`/
   `pull_secrets`, `scenario_sources` (extra dirs/repos), `values_map`
   path, `dependencies`.
-- **`chart-test-swarm init` becomes the one-command onboarding**:
+- **`helm-testgrid-matrix init` becomes the one-command onboarding**:
   locate chart → scaffold → introspect → generate draft values-map →
   generate a starter matrix.yaml from detected chart features → report
   which capabilities/configurations the chart can/cannot support
@@ -382,7 +382,7 @@ timestamps).
 
 1. **Composition**: a single scenario YAML declaring ≥2 capabilities +
    ≥3 configurations validates, runs, and reports per-pack assert results.
-2. **Portability**: `chart-test-swarm init` on a foreign chart (e.g.,
+2. **Portability**: `helm-testgrid-matrix init` on a foreign chart (e.g.,
    bitnami/nginx or a private chart) produces a values-map + starter
    matrix and runs a generated scenario to PASS/FAIL **with zero edits to
    the engine repo**.

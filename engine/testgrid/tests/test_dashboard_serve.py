@@ -1,4 +1,4 @@
-"""Tests for f17-4 — ``chart-test-swarm dashboard --serve`` and ``--watch --serve``.
+"""Tests for f17-4 — ``helm-testgrid-matrix dashboard --serve`` and ``--watch --serve``.
 
 Validates:
   - VAL-E2E-003: the live ``--watch`` dashboard rebuilds automatically as
@@ -24,7 +24,7 @@ from typing import NoReturn
 import pytest
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 
 runner = CliRunner()
 
@@ -120,7 +120,7 @@ class TestDashboardServeUnit:
 
     def test_serve_dir_starts_http_server(self, tmp_path: Path) -> None:
         """_serve_dir starts an HTTP server that serves files from the directory."""
-        from chart_test_swarm.commands.dashboard_cmd import _serve_dir
+        from helm_testgrid_matrix.commands.dashboard_cmd import _serve_dir
 
         # Create a file to serve
         serve_dir = tmp_path / "dist"
@@ -143,7 +143,7 @@ class TestDashboardServeUnit:
 
     def test_serve_dir_auto_port(self, tmp_path: Path) -> None:
         """_serve_dir with port=0 picks an available port."""
-        from chart_test_swarm.commands.dashboard_cmd import _serve_dir
+        from helm_testgrid_matrix.commands.dashboard_cmd import _serve_dir
 
         serve_dir = tmp_path / "dist"
         serve_dir.mkdir()
@@ -167,7 +167,7 @@ class TestDashboardWatchServeIntegration:
     ) -> None:
         """--watch --serve: new result.yaml causes rebuild; served index.html
         shows the new scenario id after each rebuild."""
-        from chart_test_swarm.commands.dashboard_cmd import _serve_dir
+        from helm_testgrid_matrix.commands.dashboard_cmd import _serve_dir
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -215,7 +215,7 @@ class TestDashboardWatchServeIntegration:
                 (dist_dir / "index.html").write_text(f"<html>build-{count}</html>")
 
             monkeypatch.setattr(
-                "chart_test_swarm.commands.dashboard_cmd._run_build",
+                "helm_testgrid_matrix.commands.dashboard_cmd._run_build",
                 _fake_build,
             )
 
@@ -246,7 +246,7 @@ class TestDashboardWatchServeIntegration:
     ) -> None:
         """_watch_loop prints '[watch] rebuilt dashboard at <ts>' when a new
         run appears (VAL-E2E-003)."""
-        from chart_test_swarm.commands.dashboard_cmd import _watch_loop
+        from helm_testgrid_matrix.commands.dashboard_cmd import _watch_loop
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -274,7 +274,7 @@ class TestDashboardWatchServeIntegration:
 
         monkeypatch.setattr("time.sleep", _fake_sleep)
         monkeypatch.setattr(
-            "chart_test_swarm.commands.dashboard_cmd._run_build",
+            "helm_testgrid_matrix.commands.dashboard_cmd._run_build",
             _fake_build,
         )
 
@@ -293,7 +293,7 @@ class TestDashboardWatchServeIntegration:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """KeyboardInterrupt terminates _watch_loop cleanly (VAL-E2E-003)."""
-        from chart_test_swarm.commands.dashboard_cmd import _watch_loop
+        from helm_testgrid_matrix.commands.dashboard_cmd import _watch_loop
 
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
@@ -309,7 +309,7 @@ class TestDashboardWatchServeIntegration:
 
         monkeypatch.setattr("time.sleep", _raise_kb)
         monkeypatch.setattr(
-            "chart_test_swarm.commands.dashboard_cmd._run_build",
+            "helm_testgrid_matrix.commands.dashboard_cmd._run_build",
             lambda *_a: None,
             raising=False,
         )
@@ -325,7 +325,7 @@ class TestDashboardWatchServeIntegration:
     def test_serve_content_updates_without_server_restart(self, tmp_path: Path) -> None:
         """Served index.html reflects file changes without restarting the server
         (VAL-E2E-014)."""
-        from chart_test_swarm.commands.dashboard_cmd import _serve_dir
+        from helm_testgrid_matrix.commands.dashboard_cmd import _serve_dir
 
         dist_dir = tmp_path / "dist"
         dist_dir.mkdir()
@@ -365,7 +365,7 @@ class TestDashboardWatchServeIntegration:
         """Successive HTTP GETs of the served index.html show monotonically
         growing content as new runs are added and the dashboard is rebuilt
         (VAL-E2E-014)."""
-        from chart_test_swarm.commands.dashboard_cmd import _serve_dir
+        from helm_testgrid_matrix.commands.dashboard_cmd import _serve_dir
 
         dist_dir = tmp_path / "dist"
         dist_dir.mkdir()
@@ -414,7 +414,7 @@ class TestDashboardWatchServeIntegration:
     def test_watch_serve_together_via_cli(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """``chart-test-swarm dashboard --watch --serve`` runs both the
+        """``helm-testgrid-matrix dashboard --watch --serve`` runs both the
         watch loop and the HTTP server together."""
         invocation_log = tmp_path / "invocations.txt"
         _write_stub(
@@ -442,7 +442,7 @@ exit 0
         monkeypatch.setattr("time.sleep", lambda s: sleep_calls.append(s))
 
         # Monkeypatch _watch_loop to run bounded
-        import chart_test_swarm.commands.dashboard_cmd as dash_mod
+        import helm_testgrid_matrix.commands.dashboard_cmd as dash_mod
 
         original_watch_loop = dash_mod._watch_loop
 
@@ -523,7 +523,7 @@ class TestDashboardServeCleanShutdown:
     def test_serve_shutdown_on_signal(self, tmp_path: Path) -> None:
         """The HTTP server shuts down when _serve_dir's server.shutdown() is
         called (simulating SIGINT handling)."""
-        from chart_test_swarm.commands.dashboard_cmd import _serve_dir
+        from helm_testgrid_matrix.commands.dashboard_cmd import _serve_dir
 
         dist_dir = tmp_path / "dist"
         dist_dir.mkdir()
@@ -553,7 +553,7 @@ class TestDashboardServeMonotonicContent:
     def test_content_grows_as_runs_appear_via_serve(self, tmp_path: Path) -> None:
         """Each new result.yaml that triggers a dashboard rebuild causes the
         served index.html to contain more scenario ids than before."""
-        from chart_test_swarm.commands.dashboard_cmd import _serve_dir
+        from helm_testgrid_matrix.commands.dashboard_cmd import _serve_dir
 
         dist_dir = tmp_path / "dist"
         dist_dir.mkdir()

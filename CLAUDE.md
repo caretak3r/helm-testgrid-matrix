@@ -1,11 +1,11 @@
-# CLAUDE.md — chart-test-swarm
+# CLAUDE.md — helm-testgrid-matrix
 
 Instructions and context for AI agents working on this repo. Read this before
 touching anything; the design choices below are enforced by CI and by review.
 
 ## What this is
 
-**chart-test-swarm** is a swarm-test framework for product Helm charts. It
+**helm-testgrid-matrix** is a swarm-test framework for product Helm charts. It
 validates a chart against many customer-shaped cluster scenarios — preinstalled
 addons (gatekeeper, cert-manager, istio, kyverno, …), subchart combinations,
 cluster flavors — on every PR, nightly, and customer regression. The pattern was
@@ -16,7 +16,7 @@ The product being shipped is twofold:
 1. **The engine** — bash orchestration + assertion primitives + a Python
    dashboard/CLI (`testgrid`) that consumers vendor or check out.
 2. **The onboarding surface** — CI templates (`engine/templates/ci/`) and a
-   Claude skill (`engine/skills/chart-test-swarm/`) that let a consumer chart
+   Claude skill (`engine/skills/helm-testgrid-matrix/`) that let a consumer chart
    repo adopt the whole harness in minutes. Treat these as product, not
    internals: a broken template ships breakage to every consumer.
 
@@ -33,7 +33,7 @@ engine/
 │                anchored HTTP parsing)
 ├── templates/   scenario.schema.json, agent-brief, consumer CI templates
 ├── testgrid/    Python (typer + uv): dashboard build, collect, catalog, fix loop
-└── skills/chart-test-swarm/
+└── skills/helm-testgrid-matrix/
     └── engine/  VENDORED COPY of engine/ — never edit by hand (see below)
 
 examples/sample-product-chart/   reference consumer: chart + chart-test/ scenarios
@@ -46,7 +46,7 @@ assertions + suite tags. Suites are tag filters: `pr-subset`, `nightly-full`,
 
 Execution: `dispatch-swarm.sh <project> <suite> <n> <run-id> --run` resolves the
 suite, runs each scenario on a fresh kind cluster (concurrency-safe names:
-`chart-test-swarm-<run-id-slug>-<idx>`), writes per-scenario `result.yaml`, then
+`helm-testgrid-matrix-<run-id-slug>-<idx>`), writes per-scenario `result.yaml`, then
 `aggregate.sh` rolls up CSV + dashboard and **exits non-zero on any unexpected
 FAIL/PARTIAL** — that exit code is the CI contract.
 
@@ -69,9 +69,9 @@ FAIL/PARTIAL** — that exit code is the CI contract.
    run's clusters must survive. `orphan-audit.sh` and `init.sh` are the only
    deliberate global sweepers, and they are user-invoked.
 4. **`prefix-check.sh` is a safety net, not an obstacle.** Every cluster name
-   must match `^chart-test-swarm-[a-z0-9-]+$`. If a caller produces an invalid
+   must match `^helm-testgrid-matrix-[a-z0-9-]+$`. If a caller produces an invalid
    name, fix the caller.
-5. **One canonical source.** `engine/skills/chart-test-swarm/engine/` is a
+5. **One canonical source.** `engine/skills/helm-testgrid-matrix/engine/` is a
    byte-for-byte vendored copy synced by `sync-engine.sh`. Edit `engine/`, run
    the sync, commit both. CI's bundle-drift gate enforces parity.
 6. **Hermetic by default.** The bats suites stub `kind`/`docker`/network; tests
@@ -94,8 +94,8 @@ bats -r engine/scripts/tests         # hermetic shell suite (~450 tests)
 bats -r engine/asserts/tests         # assert runner suites
 uv run --directory engine/testgrid pytest   # Python suite (~1000 tests)
 uv run --directory engine/testgrid mypy src && uv run --directory engine/testgrid ruff check
-shellcheck engine/scripts/*.sh engine/scripts/lib/*.sh engine/asserts/*.sh engine/skills/chart-test-swarm/scripts/*.sh init.sh
-engine/skills/chart-test-swarm/scripts/sync-engine.sh --check   # bundle drift
+shellcheck engine/scripts/*.sh engine/scripts/lib/*.sh engine/asserts/*.sh engine/skills/helm-testgrid-matrix/scripts/*.sh init.sh
+engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh --check   # bundle drift
 ```
 
 CI (`engine-ci.yml`): 7 parallel gates — bats, pytest, mypy, ruff, shellcheck

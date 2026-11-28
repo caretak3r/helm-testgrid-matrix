@@ -5,7 +5,7 @@
 #   - Header format verification
 #   - Row count >= 1 after benchmark run
 #   - Each row has correct fields (timestamp, scenario, status, duration_s, peak_memory_mb, artifacts_path)
-#   - No chart-test-swarm-* clusters remain after benchmark
+#   - No helm-testgrid-matrix-* clusters remain after benchmark
 
 setup() {
   SCRIPT_DIR="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)/.."
@@ -27,7 +27,7 @@ teardown() {
     rm -f "$f" 2>/dev/null || true
   done
   # Clean up any benchmark clusters left behind
-  for leftover in $(kind get clusters 2>/dev/null | grep '^chart-test-swarm-bench-' || true); do
+  for leftover in $(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true); do
     kind delete cluster --name "$leftover" 2>/dev/null || true
   done
 }
@@ -205,10 +205,10 @@ with open('$tmp_csv') as f:
 
 # --- Cleanup verification ---
 
-@test "no chart-test-swarm-bench-* clusters remain after benchmark" {
+@test "no helm-testgrid-matrix-bench-* clusters remain after benchmark" {
   # This test should be run after benchmark completion
   local bench_clusters
-  bench_clusters=$(kind get clusters 2>/dev/null | grep '^chart-test-swarm-bench-' || true)
+  bench_clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true)
   if [ -n "$bench_clusters" ]; then
     echo "WARN: leftover benchmark clusters found: $bench_clusters"
   fi

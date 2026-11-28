@@ -10,7 +10,7 @@ spec:
   duration: 24h
   renewBefore: 12h
   issuerRef:
-    name: chart-test-swarm-ca-issuer
+    name: helm-testgrid-matrix-ca-issuer
     kind: Issuer
   commonName: "sample.sample.svc"
   dnsNames:

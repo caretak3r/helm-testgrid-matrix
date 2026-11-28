@@ -79,7 +79,7 @@ YAML
   # Create a minimal config pointing at our test scenarios
   CONFIG_DIR="$WORK_DIR/project"
   mkdir -p "$CONFIG_DIR"
-  cat > "$CONFIG_DIR/chart-test-swarm.yaml" <<YAML
+  cat > "$CONFIG_DIR/helm-testgrid-matrix.yaml" <<YAML
 schema_version: 1
 project: { name: test-dollar }
 scenarios_dir: ../scenarios
@@ -154,7 +154,7 @@ YAML
 
   CONFIG_DIR="$WORK_DIR/project"
   mkdir -p "$CONFIG_DIR"
-  cat > "$CONFIG_DIR/chart-test-swarm.yaml" <<YAML
+  cat > "$CONFIG_DIR/helm-testgrid-matrix.yaml" <<YAML
 schema_version: 1
 project: { name: test-multiline }
 scenarios_dir: ../scenarios
@@ -336,7 +336,7 @@ YAML
   # Create project config with a suite that has a tag that will never match
   CONFIG_DIR="$WORK_DIR/project-empty"
   mkdir -p "$CONFIG_DIR"
-  cat > "$CONFIG_DIR/chart-test-swarm.yaml" <<YAML
+  cat > "$CONFIG_DIR/helm-testgrid-matrix.yaml" <<YAML
 schema_version: 1
 project: { name: test-empty }
 scenarios_dir: ../scenarios

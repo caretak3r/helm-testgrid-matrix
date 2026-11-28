@@ -1,4 +1,4 @@
-# chart-test-swarm — workspace driver.
+# helm-testgrid-matrix — workspace driver.
 # Wraps engine/scripts/ with absolute paths so callers never guess cwd.
 # Always invoke from the repo root.
 
@@ -18,7 +18,7 @@ SUITE         ?= pr-subset
 SCENARIO      ?=
 RUN           ?=
 NUM_AGENTS    ?= 2
-CLUSTER_NAME  ?= chart-test-swarm-default
+CLUSTER_NAME  ?= helm-testgrid-matrix-default
 
 REQUIRED_SCRIPTS := verify.sh cluster-up.sh cluster-down.sh
 
@@ -31,7 +31,7 @@ PUBLISH_OUT       := $(REPORTS)/dist
         dashboard dashboard-open publish-dashboard swarm-status clean
 
 help:
-	@echo "chart-test-swarm — top-level Makefile"
+	@echo "helm-testgrid-matrix — top-level Makefile"
 	@echo ""
 	@echo "  Path resolution"
 	@echo "    ROOT     = $(ROOT)"

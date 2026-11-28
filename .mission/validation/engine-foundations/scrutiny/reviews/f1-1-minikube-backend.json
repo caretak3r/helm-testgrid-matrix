@@ -2,7 +2,7 @@
   "featureId": "f1-1-minikube-backend",
   "reviewedAt": "2026-05-28T00:20:31Z",
   "commitId": "20e16a6",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "transcriptSkeletonReviewed": true,
   "diffReviewed": true,
   "status": "fail",
@@ -81,7 +81,7 @@
     },
     {
       "area": "conventions",
-      "observation": "Shared-state guidance around cleanup semantics is internally inconsistent: the feature/environment docs say unset `KEEP_CLUSTER` should keep the cluster for debugging, while other validation/hand-off rules expect no residual `chart-test-swarm-*` clusters after a run. That ambiguity makes it easy for workers to choose the wrong cleanup behavior on failure/interrupt paths.",
+      "observation": "Shared-state guidance around cleanup semantics is internally inconsistent: the feature/environment docs say unset `KEEP_CLUSTER` should keep the cluster for debugging, while other validation/hand-off rules expect no residual `helm-testgrid-matrix-*` clusters after a run. That ambiguity makes it easy for workers to choose the wrong cleanup behavior on failure/interrupt paths.",
       "evidence": "features.json:1038-1040; validation-contract.md:147,166-167,231-234; AGENTS.md:109-111; library/environment.md:40"
     }
   ],
@@ -91,12 +91,12 @@
     "commandsReviewed": [
       "jq --arg id \"f1-1-minikube-backend\" '.features | map(select(.id == $id)) | first' /Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/features.json",
       "jq -s --arg sid \"5ade1fd8-0557-43b3-b722-7ba1c5d4f1a5\" '[.[] | select(.workerSessionId == $sid)] | first' /Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/worker-transcripts.jsonl",
-      "git -C /Users/rohit/Documents/chart-test-swarm show --stat --summary 20e16a6",
-      "git -C /Users/rohit/Documents/chart-test-swarm show 20e16a6:engine/scripts/cluster-up.sh | nl -ba",
-      "git -C /Users/rohit/Documents/chart-test-swarm show 20e16a6:engine/scripts/cluster-down.sh | nl -ba",
-      "git -C /Users/rohit/Documents/chart-test-swarm show 20e16a6:engine/scripts/run-scenario.sh | nl -ba",
-      "git -C /Users/rohit/Documents/chart-test-swarm show 20e16a6:engine/scripts/dispatch-swarm.sh | nl -ba",
-      "git -C /Users/rohit/Documents/chart-test-swarm show 20e16a6:engine/templates/scenario.schema.json | nl -ba",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show --stat --summary 20e16a6",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show 20e16a6:engine/scripts/cluster-up.sh | nl -ba",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show 20e16a6:engine/scripts/cluster-down.sh | nl -ba",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show 20e16a6:engine/scripts/run-scenario.sh | nl -ba",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show 20e16a6:engine/scripts/dispatch-swarm.sh | nl -ba",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show 20e16a6:engine/templates/scenario.schema.json | nl -ba",
       "nl -ba /Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/AGENTS.md",
       "nl -ba /Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/library/environment.md",
       "nl -ba /Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/skills/engine-bash/SKILL.md"

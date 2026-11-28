@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# LLM stub for testing chart-test-swarm generate subcommands.
+# LLM stub for testing helm-testgrid-matrix generate subcommands.
 #
 # Usage:
 #   CTS_LLM_CMD="bash tests/stubs/llm-stub.sh" \
 #     LLM_STUB_MODE=valid \
-#     chart-test-swarm generate author "some description"
+#     helm-testgrid-matrix generate author "some description"
 #
 # Modes (via LLM_STUB_MODE):
 #   valid                    Emit a schema-valid scenario YAML.
@@ -186,13 +186,13 @@ EOF
   prefix-violation)
     # Emit a scenario whose name/comment references a cluster named
     # "escaped-cluster" — the explore command must validate that any
-    # cluster-name-equivalent in the scenario matches ^chart-test-swarm-[a-z0-9-]+$
+    # cluster-name-equivalent in the scenario matches ^helm-testgrid-matrix-[a-z0-9-]+$
     # BEFORE any cluster spin-up.
     cat <<'EOF'
 ---
 id: prefix-violation-scenario
 name: Scenario with invalid cluster.name reference
-description: This YAML references a cluster without the chart-test-swarm- prefix
+description: This YAML references a cluster without the helm-testgrid-matrix- prefix
 cluster:
   provider: kind
   k8s_version: v1.30.0

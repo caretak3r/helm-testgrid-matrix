@@ -15,7 +15,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 
 # Paths
 REPO_ROOT = Path(__file__).resolve().parents[3]

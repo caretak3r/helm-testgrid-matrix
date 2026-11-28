@@ -1,14 +1,14 @@
 # Mission Agents Guide
 
-Operational guidance for ALL workers and validators on the chart-test-swarm mission. Read this before starting any feature.
+Operational guidance for ALL workers and validators on the helm-testgrid-matrix mission. Read this before starting any feature.
 
 ---
 
 ## Mission Boundaries (NEVER VIOLATE)
 
 **Cluster name prefix:**
-- Every kind/minikube/k3d cluster you create or touch MUST have a name matching `^chart-test-swarm-[a-z0-9-]+$`.
-- The bare prefix `chart-test-swarm` (no suffix) is INVALID; the suffix must be non-empty.
+- Every kind/minikube/k3d cluster you create or touch MUST have a name matching `^helm-testgrid-matrix-[a-z0-9-]+$`.
+- The bare prefix `helm-testgrid-matrix` (no suffix) is INVALID; the suffix must be non-empty.
 - Never `kind delete cluster`, `minikube delete`, or `kubectl --context` any cluster lacking this prefix — it belongs to the user or another mission.
 - If a feature requires a different cluster naming scheme, STOP and return to orchestrator.
 
@@ -19,7 +19,7 @@ Operational guidance for ALL workers and validators on the chart-test-swarm miss
 
 **File system off-limits:**
 - Do not delete, move, or modify files outside `examples/`, `engine/`, `reports/run-*/`, and `.beads/`.
-- Workers MUST NOT touch `~/.kube/config` other than by adding/removing `chart-test-swarm-*` contexts via `kind` / `minikube`.
+- Workers MUST NOT touch `~/.kube/config` other than by adding/removing `helm-testgrid-matrix-*` contexts via `kind` / `minikube`.
 - `reports/run-*/` directories that pre-date this mission are read-only.
 
 **Process hygiene:**
@@ -48,7 +48,7 @@ Operational guidance for ALL workers and validators on the chart-test-swarm miss
 **Skills (required):**
 - All workers MUST invoke `mission-worker-base` at startup (handled automatically).
 - All workers MUST invoke their type-specific skill (`engine-bash`, `testgrid-python`, `primer-author`, `scenario-author`, `cli-builder`, `llm-generator`).
-- Scenario authors MUST consult `engine/skills/chart-test-swarm/references/integrations/<category>/<integration>.md` (the primer) before writing a scenario.
+- Scenario authors MUST consult `engine/skills/helm-testgrid-matrix/references/integrations/<category>/<integration>.md` (the primer) before writing a scenario.
 - LLM generator features (M10) MUST invoke the host droid/agent CLI via the `CTS_LLM_CMD` environment variable, not embedded LLM clients.
 
 **Dependencies / packages:**
@@ -60,8 +60,8 @@ Operational guidance for ALL workers and validators on the chart-test-swarm miss
 - Schema changes MUST be additive when possible (preserve backward compat for the 5 pre-mission scenarios listed in `examples/sample-product-chart/chart-test/scenarios/`).
 - Inline `product.set: { ... }` style on those 5 pre-mission scenarios MUST be preserved; do not migrate to `values:` file references unless your feature explicitly mandates it.
 - Cluster names supplied via `CLUSTER_NAME` env var. The scenario YAML schema does NOT carry a cluster-name field.
-- Scenarios live under `examples/sample-product-chart/chart-test/scenarios/` (the `scenarios_dir: chart-test/scenarios` config in `examples/sample-product-chart/chart-test-swarm.yaml`). The bare `examples/sample-product-chart/scenarios/` path is OBSOLETE — never use it.
-- Integration primers live under `engine/skills/chart-test-swarm/references/integrations/<category>/<integration>.md` (post-F1.3 reorg).
+- Scenarios live under `examples/sample-product-chart/chart-test/scenarios/` (the `scenarios_dir: chart-test/scenarios` config in `examples/sample-product-chart/helm-testgrid-matrix.yaml`). The bare `examples/sample-product-chart/scenarios/` path is OBSOLETE — never use it.
+- Integration primers live under `engine/skills/helm-testgrid-matrix/references/integrations/<category>/<integration>.md` (post-F1.3 reorg).
 - Bash 3.2 is the macOS default. Engine scripts that use bash-4-only features (`mapfile`, associative arrays) MUST either be rewritten with portable idioms OR perform an explicit version check at preflight.
 
 ---
@@ -88,7 +88,7 @@ Operational guidance for ALL workers and validators on the chart-test-swarm miss
 - Use 2-space indentation; document-start `---` is required.
 - Reference fixtures by relative path from the scenario file (`fixtures/certificates/<file>`).
 
-**Markdown primers (`engine/skills/chart-test-swarm/references/integrations/<category>/<name>.md`):**
+**Markdown primers (`engine/skills/helm-testgrid-matrix/references/integrations/<category>/<name>.md`):**
 - Required H2 sections: `Overview`, `Variants`, `How to apply`, `Assertions`, `Known gotchas`, plus `Target Kubernetes version` for cloud-native primers.
 - Each variant section describes a real scenario YAML (link to it relatively).
 - No trailing whitespace; pass `markdownlint` if invoked.
@@ -107,15 +107,15 @@ Operational guidance for ALL workers and validators on the chart-test-swarm miss
 - `commands.test`, `commands.typecheck`, `commands.lint`, `commands.build` defined in `services.yaml`. These run on every milestone close.
 
 **Cluster discipline at handoff:**
-- Run `kind get clusters` AND `minikube profile list -o json` before declaring done. The list MUST be empty of `chart-test-swarm-*` entries unless you intentionally left a cluster for the user (in which case document it in the handoff `whatWasLeftUndone` field).
-- Run `docker ps --filter "name=chart-test-swarm-" --format '{{.Names}}'` — also must be empty.
+- Run `kind get clusters` AND `minikube profile list -o json` before declaring done. The list MUST be empty of `helm-testgrid-matrix-*` entries unless you intentionally left a cluster for the user (in which case document it in the handoff `whatWasLeftUndone` field).
+- Run `docker ps --filter "name=helm-testgrid-matrix-" --format '{{.Names}}'` — also must be empty.
 
 **User-testing validator concurrency:** 2 concurrent validators on the cluster surface (assumes Docker Desktop = 16 GiB). 1 concurrent on the dashboard/HTML surface (lightweight). 1 concurrent on the LLM surface (LLM invocations serialize through the host droid CLI).
 
 **Pre-existing known issues (do NOT fix in this mission):**
 - `yamllint` reports ~57 style errors (braces spacing, line-length) on all pre-existing scenarios under `examples/sample-product-chart/chart-test/scenarios/`. New scenarios MAY match the existing style; do NOT widen scope to cleaning these up. Reported by f1-2 (raw_manifest preinstall).
-- `engine/scripts/tests/cluster-lifecycle.bats` includes a real-cluster minikube test (`cluster-up accepts PROVIDER=minikube with valid prefixed name`) that can leave a `chart-test-swarm-bats-mk` profile if the bats run is interrupted. Workers running this suite MUST run `minikube delete -p chart-test-swarm-bats-mk 2>/dev/null || true` in their teardown. Tracked for proper teardown() block fix in `misc-fixes-1` milestone (f-misc-1).
-- Repository `/Users/rohit/Documents/chart-test-swarm` has no git remote configured. Workers MUST commit locally as instructed by their skill, but `git push` will fail with "no upstream"/"no remote". The mission-close protocol from the repo's CLAUDE.md mandates `git push` — the orchestrator will escalate to the user at mission close so a remote can be added. Workers should NOT attempt to `git push` themselves; the mission-close protocol is the orchestrator's concern.
+- `engine/scripts/tests/cluster-lifecycle.bats` includes a real-cluster minikube test (`cluster-up accepts PROVIDER=minikube with valid prefixed name`) that can leave a `helm-testgrid-matrix-bats-mk` profile if the bats run is interrupted. Workers running this suite MUST run `minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true` in their teardown. Tracked for proper teardown() block fix in `misc-fixes-1` milestone (f-misc-1).
+- Repository `/Users/rohit/Documents/helm-testgrid-matrix` has no git remote configured. Workers MUST commit locally as instructed by their skill, but `git push` will fail with "no upstream"/"no remote". The mission-close protocol from the repo's CLAUDE.md mandates `git push` — the orchestrator will escalate to the user at mission close so a remote can be added. Workers should NOT attempt to `git push` themselves; the mission-close protocol is the orchestrator's concern.
 - `jinja2-stubs` is not published to PyPI. f1-5 must either skip jinja2 stub installation or add `[[tool.mypy.overrides]] module="jinja2.*" ignore_missing_imports=true` to keep strict mode otherwise intact.
 
 ---

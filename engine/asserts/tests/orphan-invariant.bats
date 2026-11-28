@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # test_orphan_invariant.bats — VAL-ENGINE-023, VAL-ENGINE-024, VAL-CROSS-016,
-# VAL-CROSS-017: post-run, no chart-test-swarm-* clusters or containers remain.
+# VAL-CROSS-017: post-run, no helm-testgrid-matrix-* clusters or containers remain.
 
 SCRIPTS_DIR="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)/../../scripts"
 
@@ -15,9 +15,9 @@ fi
   # In a clean environment (no active runs), the audit should find nothing.
   run $BASH_CMD "$SCRIPTS_DIR/orphan-audit.sh"
   [ $status -eq 0 ]
-  [[ "$output" == *"zero chart-test-swarm-* kind clusters"* ]]
-  [[ "$output" == *"zero chart-test-swarm-* minikube profiles"* ]]
-  [[ "$output" == *"zero chart-test-swarm-* docker containers"* ]]
+  [[ "$output" == *"zero helm-testgrid-matrix-* kind clusters"* ]]
+  [[ "$output" == *"zero helm-testgrid-matrix-* minikube profiles"* ]]
+  [[ "$output" == *"zero helm-testgrid-matrix-* docker containers"* ]]
 }
 
 @test "orphan-audit.sh --help exits 0" {

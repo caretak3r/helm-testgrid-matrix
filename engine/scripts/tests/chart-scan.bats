@@ -5,8 +5,8 @@
 setup() {
   TESTS_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   ENGINE_DIR="$(cd "$TESTS_DIR/../.." && pwd)"
-  # Canonical tree: engine/skills/chart-test-swarm. Vendored copy: one level up.
-  SKILL_DIR="$ENGINE_DIR/skills/chart-test-swarm"
+  # Canonical tree: engine/skills/helm-testgrid-matrix. Vendored copy: one level up.
+  SKILL_DIR="$ENGINE_DIR/skills/helm-testgrid-matrix"
   [ -d "$SKILL_DIR" ] || SKILL_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
   SCAN="$SKILL_DIR/scripts/scan-chart.sh"
   MAP="$SKILL_DIR/references/signals.yaml"

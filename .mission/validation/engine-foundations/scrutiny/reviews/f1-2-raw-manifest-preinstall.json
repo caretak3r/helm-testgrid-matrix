@@ -2,7 +2,7 @@
   "featureId": "f1-2-raw-manifest-preinstall",
   "reviewedAt": "2026-05-28T00:20:11Z",
   "commitId": "bc0074c",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "transcriptSkeletonReviewed": true,
   "diffReviewed": true,
   "status": "fail",
@@ -43,12 +43,12 @@
     {
       "area": "skills",
       "observation": "The worker marked `skillFeedback.followedProcedure: true`, but the handoff also says VAL-ENGINE-008 and VAL-ENGINE-010 were not run. The `engine-bash` skill explicitly requires a real-cluster round-trip when cluster scripts are touched, so the recorded skill feedback does not match what happened.",
-      "evidence": "skills/engine-bash/SKILL.md:39-43 requires a real `chart-test-swarm-mvalid` run for touched cluster scripts. The handoff file says `whatWasLeftUndone` includes skipped VAL-ENGINE-008 and VAL-ENGINE-010, while `skillFeedback.followedProcedure` remains true (handoff lines 13 and 132-134)."
+      "evidence": "skills/engine-bash/SKILL.md:39-43 requires a real `helm-testgrid-matrix-mvalid` run for touched cluster scripts. The handoff file says `whatWasLeftUndone` includes skipped VAL-ENGINE-008 and VAL-ENGINE-010, while `skillFeedback.followedProcedure` remains true (handoff lines 13 and 132-134)."
     },
     {
       "area": "knowledge",
-      "observation": "Mission artifacts disagree on the Envoy Gateway primer path/name. F1.2 expected behavior and VAL-ENGINE-009 point to `engine/skills/chart-test-swarm/references/integrations/gateway-api/envoy-gateway.md`, while later mission state and the repo use `gateway-api.md` / `gateway-api/gateway-api.md`.",
-      "evidence": "features.json:1078 and validation-contract.md:77-79 expect `gateway-api/envoy-gateway.md`. validation-contract.md:87 and the current repo path `engine/skills/chart-test-swarm/references/integrations/gateway-api/gateway-api.md` use `gateway-api.md` instead."
+      "observation": "Mission artifacts disagree on the Envoy Gateway primer path/name. F1.2 expected behavior and VAL-ENGINE-009 point to `engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/envoy-gateway.md`, while later mission state and the repo use `gateway-api.md` / `gateway-api/gateway-api.md`.",
+      "evidence": "features.json:1078 and validation-contract.md:77-79 expect `gateway-api/envoy-gateway.md`. validation-contract.md:87 and the current repo path `engine/skills/helm-testgrid-matrix/references/integrations/gateway-api/gateway-api.md` use `gateway-api.md` instead."
     }
   ],
   "evidence": {
@@ -56,7 +56,7 @@
     "handoffFile": "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/handoffs/2026-05-27T23-36-14-850Z__f1-2-raw-manifest-preinstall__ac4fac50-e780-479b-bf7b-550a9abb52fb.json",
     "transcriptEvidence": "worker-transcripts.jsonl session `ac4fac50-e780-479b-bf7b-550a9abb52fb` extracted with jq",
     "docsReviewed": [
-      "/Users/rohit/Documents/chart-test-swarm/README.md",
+      "/Users/rohit/Documents/helm-testgrid-matrix/README.md",
       "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/AGENTS.md",
       "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/services.yaml",
       "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/library/environment.md",
@@ -65,11 +65,11 @@
     ],
     "commandsReviewed": [
       "jq -s --arg sid \"ac4fac50-e780-479b-bf7b-550a9abb52fb\" '[.[] | select(.workerSessionId == $sid)] | first' /Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/worker-transcripts.jsonl",
-      "git -C /Users/rohit/Documents/chart-test-swarm show --stat --summary bc0074c",
-      "git -C /Users/rohit/Documents/chart-test-swarm show bc0074c:engine/scripts/apply-scenario.sh | nl -ba | sed -n '60,150p'",
-      "git -C /Users/rohit/Documents/chart-test-swarm show bc0074c:engine/scripts/tests/raw-manifest-preinstall.bats | nl -ba | sed -n '190,280p'",
-      "git -C /Users/rohit/Documents/chart-test-swarm show bc0074c:engine/templates/scenario.schema.json | nl -ba | sed -n '75,145p'",
-      "git -C /Users/rohit/Documents/chart-test-swarm show bc0074c:examples/sample-product-chart/chart-test/scenarios/envoy-gateway.yaml | nl -ba"
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show --stat --summary bc0074c",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show bc0074c:engine/scripts/apply-scenario.sh | nl -ba | sed -n '60,150p'",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show bc0074c:engine/scripts/tests/raw-manifest-preinstall.bats | nl -ba | sed -n '190,280p'",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show bc0074c:engine/templates/scenario.schema.json | nl -ba | sed -n '75,145p'",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show bc0074c:examples/sample-product-chart/chart-test/scenarios/envoy-gateway.yaml | nl -ba"
     ],
     "keyReferences": [
       "validation-contract.md:71-74",

@@ -9,11 +9,11 @@ The engine ships two ready-to-copy GitHub Actions workflow templates:
 
 ## Wiring it up
 
-1. Pin a release of `chart-test-swarm` (e.g. `v0.1.0`) — the templates
+1. Pin a release of `helm-testgrid-matrix` (e.g. `v0.1.0`) — the templates
    reference it via `ENGINE_REPO` + `ENGINE_REF`.
 2. Copy both templates into your chart repo's `.github/workflows/`.
 3. Edit `ENGINE_REPO` to point at your fork / mirror.
-4. Make sure `chart-test/scenarios/` and `chart-test-swarm.yaml` exist
+4. Make sure `chart-test/scenarios/` and `helm-testgrid-matrix.yaml` exist
    in your chart repo (see `scenario-authoring.md`).
 5. Commit + open a PR — the `pr-subset` workflow exercises itself.
 

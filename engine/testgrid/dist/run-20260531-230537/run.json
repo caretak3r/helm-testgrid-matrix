@@ -51,7 +51,7 @@
           "ingress-controllers-traefik-basic/artifacts/manifests/service.yaml"
         ]
       },
-      "artifact_dir": "/Users/rohit/Documents/chart-test-swarm/reports/run-20260531-230537/agent-0/artifacts"
+      "artifact_dir": "/Users/rohit/Documents/helm-testgrid-matrix/reports/run-20260531-230537/agent-0/artifacts"
     }
   ]
 }

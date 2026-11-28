@@ -2,7 +2,7 @@
   "featureId": "f1-3-integration-category-reorg",
   "reviewedAt": "2026-05-28T00:19:01Z",
   "commitId": "ec94adc",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "transcriptSkeletonReviewed": true,
   "diffReviewed": true,
   "status": "fail",
@@ -40,18 +40,18 @@
     {
       "area": "conventions",
       "observation": "Mission guidance does not make it explicit enough to stage only feature-owned paths when the repo starts with many untracked files. This feature commit bundled a wide set of unrelated additions, which obscures the intended reorg and makes later review harder.",
-      "evidence": "`git show --stat --summary ec94adc` reports 28 files / 3942 insertions, including `engine/testgrid/dist/*`, `engine/testgrid/src/testgrid/render.py`, and other dashboard files outside the F1.3 description. `git ls-tree -r --name-only bc0074c -- engine/skills/chart-test-swarm/references/integrations` shows only `engine/skills/chart-test-swarm/references/integrations/gateway-api.md` was tracked before the commit; the worker transcript also notes the other primers were untracked before the move."
+      "evidence": "`git show --stat --summary ec94adc` reports 28 files / 3942 insertions, including `engine/testgrid/dist/*`, `engine/testgrid/src/testgrid/render.py`, and other dashboard files outside the F1.3 description. `git ls-tree -r --name-only bc0074c -- engine/skills/helm-testgrid-matrix/references/integrations` shows only `engine/skills/helm-testgrid-matrix/references/integrations/gateway-api.md` was tracked before the commit; the worker transcript also notes the other primers were untracked before the move."
     }
   ],
   "evidence": {
     "featureEntry": "features.json:1099-1114",
     "handoffFile": "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/handoffs/2026-05-27T23-43-59-651Z__f1-3-integration-category-reorg__99b6883d-927e-4681-ab11-0d0f79b4d95e.json",
     "commandsReviewed": [
-      "git -C /Users/rohit/Documents/chart-test-swarm status --short --branch",
-      "git -C /Users/rohit/Documents/chart-test-swarm show --stat --summary --find-renames=100% ec94adc",
-      "git -C /Users/rohit/Documents/chart-test-swarm show --name-status --find-renames=100% --format=medium ec94adc",
-      "git -C /Users/rohit/Documents/chart-test-swarm ls-tree -r --name-only bc0074c -- engine/skills/chart-test-swarm/references/integrations",
-      "git -C /Users/rohit/Documents/chart-test-swarm ls-tree -r --name-only ec94adc -- engine/skills/chart-test-swarm/references/integrations"
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix status --short --branch",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show --stat --summary --find-renames=100% ec94adc",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix show --name-status --find-renames=100% --format=medium ec94adc",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix ls-tree -r --name-only bc0074c -- engine/skills/helm-testgrid-matrix/references/integrations",
+      "git -C /Users/rohit/Documents/helm-testgrid-matrix ls-tree -r --name-only ec94adc -- engine/skills/helm-testgrid-matrix/references/integrations"
     ],
     "futureFeatureRefs": [
       "features.json:169-170",

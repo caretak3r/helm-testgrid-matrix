@@ -1,4 +1,4 @@
-"""Tests for F14.1 — ``chart-test-swarm new`` scaffolding command.
+"""Tests for F14.1 — ``helm-testgrid-matrix new`` scaffolding command.
 
 Validates the assertions VAL-KIT-001 through VAL-KIT-016 (selected ones):
   - VAL-KIT-001: new <integration> scaffolds fixture + scenario + smoke script
@@ -22,16 +22,16 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 
 # ── Paths ──────────────────────────────────────────────────────────────────
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_PATH = REPO_ROOT / "engine" / "templates" / "scenario.schema.json"
 INTEGRATIONS_ROOT = (
-    REPO_ROOT / "engine" / "skills" / "chart-test-swarm" / "references" / "integrations"
+    REPO_ROOT / "engine" / "skills" / "helm-testgrid-matrix" / "references" / "integrations"
 )
-ASSETS_DIR = REPO_ROOT / "engine" / "skills" / "chart-test-swarm" / "assets"
+ASSETS_DIR = REPO_ROOT / "engine" / "skills" / "helm-testgrid-matrix" / "assets"
 
 runner = CliRunner()
 

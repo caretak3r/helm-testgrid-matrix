@@ -8,11 +8,11 @@ Validator-facing knowledge for testing mission output through real user surfaces
 
 The mission produces output across five testable surfaces:
 
-1. **CLI** — `chart-test-swarm run|dashboard|list|generate ...`. Validators invoke directly and capture stdout/stderr/exit-code.
+1. **CLI** — `helm-testgrid-matrix run|dashboard|list|generate ...`. Validators invoke directly and capture stdout/stderr/exit-code.
 2. **Engine scripts** — `bash engine/scripts/run-scenario.sh ...` and `dispatch-swarm.sh ...`. Validators invoke directly.
 3. **Dashboard (HTML)** — rendered into `reports/run-*/dist/index.html`. Validators open `file://` URLs in `agent-browser`.
 4. **Reports artifact bundle** — file-tree under `reports/run-*/artifacts/`. Validators use `ls`, `yq`, `jq`, and `find`.
-5. **Cluster state** — `kubectl get` against active `chart-test-swarm-*` clusters mid-scenario. Validators use `kubectl` directly.
+5. **Cluster state** — `kubectl get` against active `helm-testgrid-matrix-*` clusters mid-scenario. Validators use `kubectl` directly.
 
 ## Required Tools (for validators)
 
@@ -28,9 +28,9 @@ The mission produces output across five testable surfaces:
 
 - All 16 init.sh tools must be present (verified by readiness check; init.sh re-runs every session).
 - Docker Desktop running with >= 12 GiB memory.
-- No residual `chart-test-swarm-*` clusters before the validator session begins (init.sh warns if found; validators should also re-verify with `kind get clusters` and `minikube profile list`).
+- No residual `helm-testgrid-matrix-*` clusters before the validator session begins (init.sh warns if found; validators should also re-verify with `kind get clusters` and `minikube profile list`).
 - For VAL-LLM-* assertions: `CTS_LLM_CMD` env var. For automated validators, point at `engine/testgrid/tests/stubs/llm-stub.sh` with an appropriate `LLM_STUB_PLAN`. For real-LLM exercises (orchestrator-driven), the user provides their host droid CLI command at run-time.
-- For VAL-CLOUD-* assertions: NO real cloud cluster access. Use a local `chart-test-swarm-cloudv` kind cluster pinned to the matching k8s version + `kubeval` for schema validation.
+- For VAL-CLOUD-* assertions: NO real cloud cluster access. Use a local `helm-testgrid-matrix-cloudv` kind cluster pinned to the matching k8s version + `kubeval` for schema validation.
 
 ## Validation Concurrency
 
@@ -49,8 +49,8 @@ If Docker memory falls below 12 GiB at validator startup, fall back to **1 concu
 
 - **VAL-CROSS-012 (schema sweep):** Walks every `examples/sample-product-chart/chart-test/scenarios/*.yaml` and runs `jsonschema -i <file> engine/templates/scenario.schema.json`. Must exit 0 for all files. This is the canonical post-mission backward-compat gate.
 - **VAL-CROSS-013/014/015 (artifact bundle audit):** Walks every `reports/run-*/result.yaml` with status=PASS and verifies the artifact bundle is complete (scenario.yaml, applied-overrides.yaml, fixtures/, manifests/, versions.json with 5 keys). Use `find` + `jq` + `yq`.
-- **VAL-CROSS-016/017 (orphan cleanup):** Run a deliberately-failing scenario, then verify NO `chart-test-swarm-*` cluster or container persists after the engine's cleanup trap fires.
-- **VAL-CROSS-019 (full local matrix run):** Use `chart-test-swarm run --suite full --backend kind --parallelism 2` and verify the dashboard renders all milestone categories.
+- **VAL-CROSS-016/017 (orphan cleanup):** Run a deliberately-failing scenario, then verify NO `helm-testgrid-matrix-*` cluster or container persists after the engine's cleanup trap fires.
+- **VAL-CROSS-019 (full local matrix run):** Use `helm-testgrid-matrix run --suite full --backend kind --parallelism 2` and verify the dashboard renders all milestone categories.
 
 ## Pre-Existing Issues (non-mission blockers)
 

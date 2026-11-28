@@ -11,7 +11,7 @@ description: >-
 labels:
   customer: any
   profile: gke
-  chart-test-swarm/target-k8s-version: gke-1.30
+  helm-testgrid-matrix/target-k8s-version: gke-1.30
 cluster:
   provider: gke
   k8s_version: "1.30"
@@ -25,7 +25,7 @@ product:
   namespace: sample
   set:
     gatewayRoute.enabled: "true"
-    gatewayRoute.parentGateway.name: "chart-test-swarm-gcp-gateway"
+    gatewayRoute.parentGateway.name: "helm-testgrid-matrix-gcp-gateway"
     gatewayRoute.parentGateway.namespace: "<REPLACE_WITH_NAMESPACE>"
 asserts:
   - type: helm-status-deployed

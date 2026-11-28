@@ -1,4 +1,4 @@
-"""Tests for F9.2 — ``chart-test-swarm run`` subcommand.
+"""Tests for F9.2 — ``helm-testgrid-matrix run`` subcommand.
 
 Validates:
   - VAL-CLI-006: run --help exits 0, advertises --scenario, --integration, --backend, --parallelism
@@ -22,12 +22,12 @@ from textwrap import dedent
 import pytest
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 
 runner = CliRunner()
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-MISSING_PATH = "/tmp/chart-test-swarm-does-not-exist-99999.yaml"
+MISSING_PATH = "/tmp/helm-testgrid-matrix-does-not-exist-99999.yaml"
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -180,8 +180,8 @@ class TestIntegrationFiltering:
         scn_dir = proj / "chart-test" / "scenarios"
         scn_dir.mkdir(parents=True)
 
-        # chart-test-swarm.yaml
-        (proj / "chart-test-swarm.yaml").write_text(
+        # helm-testgrid-matrix.yaml
+        (proj / "helm-testgrid-matrix.yaml").write_text(
             "project:\n  name: test\nscenarios_dir: chart-test/scenarios\n"
         )
 
@@ -223,7 +223,7 @@ class TestIntegrationFiltering:
         scn_dir = proj / "chart-test" / "scenarios"
         scn_dir.mkdir(parents=True)
 
-        (proj / "chart-test-swarm.yaml").write_text(
+        (proj / "helm-testgrid-matrix.yaml").write_text(
             "project:\n  name: test\nscenarios_dir: chart-test/scenarios\n"
         )
 
@@ -369,18 +369,18 @@ class TestClusterNamePrefix:
         )
         assert result.exit_code != 0
         assert "not-prefixed-cluster" in result.stderr
-        assert "chart-test-swarm-" in result.stderr, (
+        assert "helm-testgrid-matrix-" in result.stderr, (
             f"Expected prefix requirement in stderr: {result.stderr}"
         )
 
     def test_bare_prefix_rejected(self, tmp_path: Path) -> None:
-        """CLUSTER_NAME=chart-test-swarm (no suffix) is rejected."""
+        """CLUSTER_NAME=helm-testgrid-matrix (no suffix) is rejected."""
         result = runner.invoke(
             app,
-            ["run", "--cluster-name", "chart-test-swarm"],
+            ["run", "--cluster-name", "helm-testgrid-matrix"],
         )
         assert result.exit_code != 0
-        assert "chart-test-swarm" in result.stderr
+        assert "helm-testgrid-matrix" in result.stderr
 
     def test_valid_prefix_accepted(self, tmp_path: Path) -> None:
         """CLUSTER_NAME with valid prefix is forwarded."""
@@ -406,14 +406,14 @@ class TestClusterNamePrefix:
                 "--scenario",
                 str(scn),
                 "--cluster-name",
-                "chart-test-swarm-test1",
+                "helm-testgrid-matrix-test1",
                 "--project-dir",
                 str(tmp_path),
             ],
             env=env,
         )
         assert result.exit_code == 0, f"stderr: {result.stderr}"
-        assert "CLUSTER_NAME=chart-test-swarm-test1" in result.stdout
+        assert "CLUSTER_NAME=helm-testgrid-matrix-test1" in result.stdout
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -537,14 +537,14 @@ class TestFlagToEnvMapping:
 
     def test_flag_to_env_dict_exists(self) -> None:
         """FLAG_TO_ENV dict is importable."""
-        from chart_test_swarm.flags import FLAG_TO_ENV
+        from helm_testgrid_matrix.flags import FLAG_TO_ENV
 
         assert isinstance(FLAG_TO_ENV, dict)
         assert len(FLAG_TO_ENV) > 0
 
     def test_each_flag_has_env_var(self) -> None:
         """Every expected flag has a mapping."""
-        from chart_test_swarm.flags import FLAG_TO_ENV
+        from helm_testgrid_matrix.flags import FLAG_TO_ENV
 
         required = {
             "backend",
@@ -590,7 +590,7 @@ class TestFlagToEnvMapping:
                 "--parallelism",
                 "2",
                 "--cluster-name",
-                "chart-test-swarm-test1",
+                "helm-testgrid-matrix-test1",
                 "--run-id",
                 "run-debug",
                 "--project-dir",
@@ -602,7 +602,7 @@ class TestFlagToEnvMapping:
         assert result.exit_code == 0, f"stderr: {result.stderr}"
         assert "PROVIDER=minikube" in result.stderr
         assert "NUM_AGENTS=2" in result.stderr
-        assert "CLUSTER_NAME=chart-test-swarm-test1" in result.stderr
+        assert "CLUSTER_NAME=helm-testgrid-matrix-test1" in result.stderr
         assert "RUN_ID=run-debug" in result.stderr
 
 
@@ -650,7 +650,7 @@ class TestEdgeCases:
                 "--parallelism",
                 "1",
                 "--cluster-name",
-                "chart-test-swarm-test2",
+                "helm-testgrid-matrix-test2",
                 "--run-id",
                 "run-all-flags",
                 "--reports-dir",
@@ -786,7 +786,7 @@ class TestIncludeCloudNative:
 
     def test_flag_to_env_includes_include_cloud_native(self) -> None:
         """FLAG_TO_ENV mapping includes --include-cloud-native → CTS_INCLUDE_CLOUD_NATIVE."""
-        from chart_test_swarm.flags import FLAG_TO_ENV
+        from helm_testgrid_matrix.flags import FLAG_TO_ENV
 
         assert "include_cloud_native" in FLAG_TO_ENV, (
             "Missing 'include_cloud_native' key in FLAG_TO_ENV"
@@ -823,7 +823,7 @@ class TestIncludeCloudNative:
                 "--parallelism",
                 "2",
                 "--cluster-name",
-                "chart-test-swarm-cloud1",
+                "helm-testgrid-matrix-cloud1",
                 "--run-id",
                 "run-cloud-test",
                 "--suite",

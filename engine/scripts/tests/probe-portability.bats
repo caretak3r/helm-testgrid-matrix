@@ -5,7 +5,7 @@ setup() {
   REAL_HELM=$(command -v helm)
   LINKERD_PROBE="${REPO_ROOT}/examples/sample-product-chart/chart-test/assertions/linkerd-live.sh"
   METALLB_PROBE="${REPO_ROOT}/examples/sample-product-chart/chart-test/assertions/metallb-loadbalancer.sh"
-  LINKERD_PRIMER="${REPO_ROOT}/engine/skills/chart-test-swarm/references/integrations/service-mesh/linkerd.md"
+  LINKERD_PRIMER="${REPO_ROOT}/engine/skills/helm-testgrid-matrix/references/integrations/service-mesh/linkerd.md"
   WORK_DIR=$(mktemp -d)
   STUB_DIR="${WORK_DIR}/bin"
   STUB_LOG="${WORK_DIR}/commands.log"
@@ -51,7 +51,7 @@ printf 'docker %s\n' "$*" >> "${STUB_LOG}"
 if [ "$1" = "container" ] && [ "$2" = "inspect" ]; then
   target="$3"
   if [ "${target}" = "${STUB_PROBE_CONTAINER_ID:-probe-not-created}" ]; then
-    printf '[{"Config":{"Labels":{"chart-test-swarm.owner":"%s"}},"State":{"ExitCode":%s}}]\n' \
+    printf '[{"Config":{"Labels":{"helm-testgrid-matrix.owner":"%s"}},"State":{"ExitCode":%s}}]\n' \
       "${PROBE_OWNER:-${KIND_CLUSTER}}" "${STUB_PROBE_EXIT_CODE:-0}"
   elif [ "${AMBIGUOUS_NODE_NETWORK:-0}" = "1" ]; then
     printf '[{"Config":{"Labels":{"io.x-k8s.kind.cluster":"%s"}},"NetworkSettings":{"Networks":{"%s":{},"other-network":{}}}}]\n' \
@@ -62,7 +62,7 @@ if [ "$1" = "container" ] && [ "$2" = "inspect" ]; then
   fi
 elif [ "$1" = "network" ] && [ "$2" = "inspect" ]; then
   [ "${DOCKER_INSPECT_FAIL:-0}" -eq 0 ] || exit 1
-  printf '[{"Labels":{"chart-test-swarm.owner":"%s"},"IPAM":{"Config":[{"Subnet":"%s","Gateway":"%s"}]},"Containers":{"node-id":{"Name":"%s","IPv4Address":"%s"}}}]\n' \
+  printf '[{"Labels":{"helm-testgrid-matrix.owner":"%s"},"IPAM":{"Config":[{"Subnet":"%s","Gateway":"%s"}]},"Containers":{"node-id":{"Name":"%s","IPv4Address":"%s"}}}]\n' \
     "${NETWORK_OWNER:-${KIND_CLUSTER}}" "${KIND_SUBNET}" "${KIND_GATEWAY}" \
     "${KIND_NODE_NAME}" "${KIND_NODE_IP}"
 elif [ "$1" = "create" ]; then
@@ -448,7 +448,7 @@ STUB
 
 @test "MetalLB probe configures nonoverlapping pools on separate owned networks" {
   local pool_a pool_b
-  run_metallb chart-test-swarm-a 172.20.0.0/16 172.20.0.1 172.20.0.2/16 172.20.255.200
+  run_metallb helm-testgrid-matrix-a 172.20.0.0/16 172.20.0.1 172.20.0.2/16 172.20.255.200
   [ "${status}" -eq 0 ] || {
     printf '%s\n' "${output}" >&2
     false
@@ -457,7 +457,7 @@ STUB
   [[ "${pool_a}" == *"172.20.255.200-172.20.255.215"* ]]
 
   : > "${STUB_LOG}"
-  run_metallb chart-test-swarm-b 172.21.0.0/16 172.21.0.1 172.21.0.2/16 172.21.255.200
+  run_metallb helm-testgrid-matrix-b 172.21.0.0/16 172.21.0.1 172.21.0.2/16 172.21.255.200
   [ "${status}" -eq 0 ]
   pool_b=$(grep -F -- '- "' "${APPLIED_POOL}")
   [[ "${pool_b}" == *"172.21.255.200-172.21.255.215"* ]]
@@ -465,7 +465,7 @@ STUB
 }
 
 @test "MetalLB probe configures a safe pool inside an owned /24 network" {
-  run_metallb chart-test-swarm-c 192.168.50.0/24 192.168.50.1 \
+  run_metallb helm-testgrid-matrix-c 192.168.50.0/24 192.168.50.1 \
     192.168.50.200/24 192.168.50.201
 
   [ "${status}" -eq 0 ] || {
@@ -483,13 +483,13 @@ STUB
   [[ "${output}" == *"invocation-exclusive bridge"* ]]
 
   : > "${STUB_LOG}"
-  run_metallb chart-test-swarm-d 172.22.0.0/16 172.22.0.1 \
+  run_metallb helm-testgrid-matrix-d 172.22.0.0/16 172.22.0.1 \
     172.22.0.2/16 172.22.255.200 NETWORK_OWNER=another-cluster
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"is not owned by cluster"* ]]
 
   : > "${STUB_LOG}"
-  run_metallb chart-test-swarm-e 172.23.0.0/16 172.23.0.1 \
+  run_metallb helm-testgrid-matrix-e 172.23.0.0/16 172.23.0.1 \
     172.23.0.2/16 172.23.255.200 AMBIGUOUS_NODE_NETWORK=1
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"ambiguous or unexpected Docker network"* ]]
@@ -498,7 +498,7 @@ STUB
 }
 
 @test "MetalLB probe rejects stale L2Advertisement pool membership" {
-  run_metallb chart-test-swarm-f 172.24.0.0/16 172.24.0.1 \
+  run_metallb helm-testgrid-matrix-f 172.24.0.0/16 172.24.0.1 \
     172.24.0.2/16 172.24.255.200 L2_POOLS='old-pool chart-test-pool-stale'
 
   [ "${status}" -ne 0 ]
@@ -507,11 +507,11 @@ STUB
 }
 
 @test "MetalLB probe requires successful external Docker execution and exact cleanup" {
-  run_metallb chart-test-swarm-g 192.168.70.0/24 192.168.70.1 \
+  run_metallb helm-testgrid-matrix-g 192.168.70.0/24 192.168.70.1 \
     192.168.70.2/24 192.168.70.200
 
   [ "${status}" -eq 0 ]
-  grep -Fq 'docker create --network chart-test-swarm-g' "${STUB_LOG}"
+  grep -Fq 'docker create --network helm-testgrid-matrix-g' "${STUB_LOG}"
   grep -Fq -- '--entrypoint curl quay.io/curl/curl:8.20.0 -sS' "${STUB_LOG}"
   [ "$(grep -Fc 'quay.io/curl/curl:8.20.0 curl' "${STUB_LOG}" || true)" -eq 0 ]
   grep -Fq 'docker start --attach 0123456789abcdef0123456789abcdef' "${STUB_LOG}"
@@ -520,7 +520,7 @@ STUB
   [ "$(grep -Fc -- '--name' "${STUB_LOG}" || true)" -eq 0 ]
 
   : > "${STUB_LOG}"
-  run_metallb chart-test-swarm-g 192.168.70.0/24 192.168.70.1 \
+  run_metallb helm-testgrid-matrix-g 192.168.70.0/24 192.168.70.1 \
     192.168.70.2/24 192.168.70.200 STUB_PROBE_EXIT_CODE=7 HTTP_CODE=200
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"container: 7"* ]]
@@ -532,7 +532,7 @@ STUB
   for subnet in 172.20.16.0/20 192.168.50.0/29; do
     : > "${STUB_LOG}"
     : > "${APPLIED_POOL}"
-    run_metallb chart-test-swarm-h "${subnet}" 172.20.16.1 \
+    run_metallb helm-testgrid-matrix-h "${subnet}" 172.20.16.1 \
       172.20.16.2/20 172.20.16.3
 
     [ "${status}" -ne 0 ]
@@ -542,7 +542,7 @@ STUB
   done
 
   : > "${STUB_LOG}"
-  run_metallb chart-test-swarm-i 192.168.60.0/24 192.168.60.1 \
+  run_metallb helm-testgrid-matrix-i 192.168.60.0/24 192.168.60.1 \
     192.168.60.2/24 192.168.60.50
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"did not assign an IP from 192.168.60.200-192.168.60.215"* ]]

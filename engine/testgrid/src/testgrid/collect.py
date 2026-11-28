@@ -1,4 +1,4 @@
-"""Collect a single chart-test-swarm run into the dashboard data model.
+"""Collect a single helm-testgrid-matrix run into the dashboard data model.
 
 Reads:
   <reports>/<run-id>/run-meta.yaml             (run-level metadata)

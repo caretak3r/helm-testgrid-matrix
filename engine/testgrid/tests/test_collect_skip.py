@@ -536,7 +536,7 @@ class TestBundleMirror:
     def test_sync_script_exists(self) -> None:
         """sync-engine.sh exists in the expected location."""
         sync_script = (
-            REPO_ROOT / "engine" / "skills" / "chart-test-swarm" / "scripts" / "sync-engine.sh"
+            REPO_ROOT / "engine" / "skills" / "helm-testgrid-matrix" / "scripts" / "sync-engine.sh"
         )
         assert sync_script.is_file(), f"sync-engine.sh not found at {sync_script}"
 
@@ -546,7 +546,7 @@ class TestBundleMirror:
             REPO_ROOT
             / "engine"
             / "skills"
-            / "chart-test-swarm"
+            / "helm-testgrid-matrix"
             / "engine"
             / "testgrid"
             / "src"

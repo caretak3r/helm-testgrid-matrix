@@ -1,7 +1,7 @@
 ---
 id: capability-generated-scenario
 name: 'Capability: generated-scenario'
-description: "Addon-less capability/compliance test for generated-scenario. Scaffolded by chart-test-swarm new \u2014 customize product overrides and assertion parameters as needed."
+description: "Addon-less capability/compliance test for generated-scenario. Scaffolded by helm-testgrid-matrix new \u2014 customize product overrides and assertion parameters as needed."
 labels:
   customer: enterprise
   profile: compliance
@@ -34,5 +34,5 @@ tier: capability
 mechanisms:
   - capability:generated-scenario
 generated_by:
-  by: chart-test-swarm-new
+  by: helm-testgrid-matrix-new
   at: '2026-06-11T10:03:16Z'

@@ -1,4 +1,4 @@
-# Engine-level defaults for chart-test-swarm version configuration.
+# Engine-level defaults for helm-testgrid-matrix version configuration.
 #
 # These values are used when no project-level chart-test/versions.yaml is
 # present, or to fill in keys that the project file does not override.

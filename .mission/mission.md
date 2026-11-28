@@ -4,13 +4,13 @@
 
 ## Plan Overview
 
-Extend the existing `chart-test-swarm` engine into a sophisticated Kubernetes-integration testgrid that exercises any Helm chart against the full ecosystem matrix: ingress controllers, gateway-API implementations, certificate flows (cert-manager + manual + mounted), service meshes, policy engines, and cloud-native primers. Local execution runs against pluggable kind/minikube backends; cloud platform scenarios (GKE/AKS/EKS) are authored as fully-formed YAMLs + primers so consumers can ship them to their own clusters without running them in this repo. Every scenario card on the dashboard links to its applied override YAML, fixtures, and resulting manifests so reviewers can see exactly what was deployed. The capstone is an LLM-driven generator (`pick | author | explore`) that uses the host droid/agent CLI to discover novel variants beyond what is hand-written.
+Extend the existing `helm-testgrid-matrix` engine into a sophisticated Kubernetes-integration testgrid that exercises any Helm chart against the full ecosystem matrix: ingress controllers, gateway-API implementations, certificate flows (cert-manager + manual + mounted), service meshes, policy engines, and cloud-native primers. Local execution runs against pluggable kind/minikube backends; cloud platform scenarios (GKE/AKS/EKS) are authored as fully-formed YAMLs + primers so consumers can ship them to their own clusters without running them in this repo. Every scenario card on the dashboard links to its applied override YAML, fixtures, and resulting manifests so reviewers can see exactly what was deployed. The capstone is an LLM-driven generator (`pick | author | explore`) that uses the host droid/agent CLI to discover novel variants beyond what is hand-written.
 
 ## Mission Architecture (Headline)
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│  CLI: chart-test-swarm  (run | dashboard | list | generate ...) │
+│  CLI: helm-testgrid-matrix  (run | dashboard | list | generate ...) │
 └────────────────────────────────┬────────────────────────────────┘
                                  │
                 ┌────────────────┼────────────────┐
@@ -43,7 +43,7 @@ Extend the existing `chart-test-swarm` engine into a sophisticated Kubernetes-in
 ### Milestone 1: engine-foundations
 The chassis everything else rides on. Schema, dispatchers, reports, repo tooling.
 
-- **F1.1** Minikube backend — extend `cluster-up.sh` with `minikube` branch; schema enum becomes `kind | minikube | k3d | eks | gke | aks | vcluster`; enforce `chart-test-swarm-*` cluster name prefix in all spin-up scripts.
+- **F1.1** Minikube backend — extend `cluster-up.sh` with `minikube` branch; schema enum becomes `kind | minikube | k3d | eks | gke | aks | vcluster`; enforce `helm-testgrid-matrix-*` cluster name prefix in all spin-up scripts.
 - **F1.2** Raw-manifest preinstall support — `apply-scenario.sh` learns `kind: raw_manifest` (with `path` field); schema relaxes `additionalProperties: false` on `preinstall_item` to allow this kind alongside helm. Update `envoy-gateway` primer + scenario template to OCI registry (`oci://docker.io/envoyproxy/gateway-helm`).
 - **F1.3** Integration category reorg — move existing 6 primers into category subdirs (certificates/, ingress-controllers/, service-mesh/, policy/) with NO behavior change. Update collect.py + scenario discovery to walk subdirs.
 - **F1.4** Reports artifact contract — every `reports/run-*/` directory bundles `artifacts/scenario.yaml`, `artifacts/applied-overrides.yaml`, `artifacts/fixtures/*`, `artifacts/manifests/*`, and `versions.json` (helm, kubectl, kind, minikube, k8s server versions).
@@ -102,7 +102,7 @@ Full YAMLs per cloud — consumer ships to their own clusters.
 ### Milestone 9: cli-tool
 Single entrypoint binary wraps engine + testgrid.
 
-- **F9.1** CLI scaffolding (`chart-test-swarm` via typer) — argparse layout, root-help, packaging into engine/testgrid as additional console script.
+- **F9.1** CLI scaffolding (`helm-testgrid-matrix` via typer) — argparse layout, root-help, packaging into engine/testgrid as additional console script.
 - **F9.2** `run` subcommand wrapping `engine/scripts/dispatch-swarm.sh` (scenario file, integration filter, backend selector, parallelism).
 - **F9.3** `dashboard` subcommand wrapping `engine/scripts/build-dashboard.sh`.
 - **F9.4** `list integrations` + `list variants` introspection commands walking the category subdirs.
@@ -120,19 +120,19 @@ LLM-driven exploration on top of the CLI.
 - **Tools (verified installed):** docker, kubectl, helm, kind, minikube, uv, ruff, mypy, pytest, bats-core, shellcheck, yamllint, GNU make 3.81, jq, yq, curl.
 - **Python:** `engine/testgrid` uses `uv` lockfile + pyproject. Adds dev deps: `ruff`, `mypy`, `pytest`, `types-PyYAML`, `jinja2-stubs`.
 - **bd:** beads issue tracking active; one bd issue opened up-front per feature ID before mission run begins.
-- **init.sh:** ensures all 12 brew tools resolvable, runs `uv sync --directory engine/testgrid`, creates `chart-test-swarm-*` namespace baseline, verifies docker memory >= 12 GiB free.
+- **init.sh:** ensures all 12 brew tools resolvable, runs `uv sync --directory engine/testgrid`, creates `helm-testgrid-matrix-*` namespace baseline, verifies docker memory >= 12 GiB free.
 
 ## Infrastructure
 
 **Local services (worker-managed, ephemeral):**
-- `kind` clusters — names prefixed `chart-test-swarm-*` only
-- `minikube` profiles — names prefixed `chart-test-swarm-*` only
+- `kind` clusters — names prefixed `helm-testgrid-matrix-*` only
+- `minikube` profiles — names prefixed `helm-testgrid-matrix-*` only
 - No long-running shared services. Each scenario boots + tears down its own cluster.
 
 **Ports:** No port range allocation — each kind/minikube cluster picks its own ports. Engine never opens host listeners.
 
 **Boundaries (NEVER VIOLATE):**
-- Cluster names must start with `chart-test-swarm-`. Workers MUST NOT touch any cluster without this prefix.
+- Cluster names must start with `helm-testgrid-matrix-`. Workers MUST NOT touch any cluster without this prefix.
 - No deletion of user files outside `examples/`, `engine/`, `reports/run-*/` (untracked work in `reports/` predates this mission and stays read-only).
 - No commits to `main` from workers; each feature commits to a worker branch (handled by worker-base).
 - Cloud-native scenarios (Milestone 8) are AUTHORED ONLY — workers must not run `kubectl apply` against any real GKE/AKS/EKS cluster from this machine.
@@ -146,7 +146,7 @@ LLM-driven exploration on top of the CLI.
 | ------------- | ---------------------------------------------------------------------------------------------- |
 | `commands.test`      | `bats engine/scripts/tests engine/asserts/tests && uv run --directory engine/testgrid pytest` |
 | `commands.typecheck` | `uv run --directory engine/testgrid mypy src/testgrid`                                   |
-| `commands.lint`      | `uv run --directory engine/testgrid ruff check src/testgrid && shellcheck engine/scripts/*.sh engine/asserts/*.sh && yamllint engine/skills/chart-test-swarm/references/integrations/**/*.yaml examples/**/scenarios/*.yaml && helm lint examples/*/chart` |
+| `commands.lint`      | `uv run --directory engine/testgrid ruff check src/testgrid && shellcheck engine/scripts/*.sh engine/asserts/*.sh && yamllint engine/skills/helm-testgrid-matrix/references/integrations/**/*.yaml examples/**/scenarios/*.yaml && helm lint examples/*/chart` |
 | `commands.build`     | `uv sync --directory engine/testgrid`                                                    |
 | `commands.install`   | `bash init.sh`                                                                            |
 
@@ -160,11 +160,11 @@ LLM-driven exploration on top of the CLI.
 ## User Testing Strategy
 
 **Surfaces:**
-1. **CLI** — `chart-test-swarm run|dashboard|list|generate ...`. Tested via direct invocation + output capture.
+1. **CLI** — `helm-testgrid-matrix run|dashboard|list|generate ...`. Tested via direct invocation + output capture.
 2. **Engine scripts** — `bash engine/scripts/run-scenario.sh ...` and `dispatch-swarm.sh ...`. Tested via direct invocation.
 3. **Dashboard (HTML)** — rendered into `reports/run-*/dist/index.html`. Tested via `agent-browser` opening file:// URL to verify scenario cards render, artifact links resolve, matrix layout correct.
 4. **Reports artifact bundle** — file-tree assertions on `reports/run-*/artifacts/`. Tested via `ls` + `yq`/`yamllint` reads.
-5. **Cluster state** — `kubectl get` against `chart-test-swarm-*` clusters during scenario execution. Tested via `kubectl` from validator scripts.
+5. **Cluster state** — `kubectl get` against `helm-testgrid-matrix-*` clusters during scenario execution. Tested via `kubectl` from validator scripts.
 
 **Tools required:** `agent-browser` (HTML dashboard), `curl`/`kubectl`/`helm` (cluster-state + chart), `yq`/`jq` (artifact JSON/YAML), `bash`/`pytest` (CLI + script invocation).
 
@@ -181,7 +181,7 @@ Both dependency-readiness and validation-readiness subagent passes completed wit
 
 ## Non-Functional Requirements
 
-- **Cluster name prefix discipline:** All workers MUST start cluster names with `chart-test-swarm-`. Validators check this at teardown.
+- **Cluster name prefix discipline:** All workers MUST start cluster names with `helm-testgrid-matrix-`. Validators check this at teardown.
 - **No mid-mission watch modes:** Every test command exits cleanly; no background processes left after worker handoff.
 - **Artifact reproducibility:** `reports/run-*/artifacts/` must be self-contained — a reviewer should be able to re-apply the scenario from artifacts alone without needing the source tree.
 - **LLM cost control (M10):** explore mode capped at max iterations + max budget per session, configurable via CLI flag.

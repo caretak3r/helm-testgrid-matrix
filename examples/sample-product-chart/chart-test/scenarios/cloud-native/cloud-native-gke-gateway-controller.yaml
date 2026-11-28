@@ -8,7 +8,7 @@ description: "Gateway + HTTPRoute provisioned through the GKE managed Gateway Co
 labels:
   customer: any
   profile: gke
-  chart-test-swarm/target-k8s-version: gke-1.30
+  helm-testgrid-matrix/target-k8s-version: gke-1.30
 cluster:
   provider: gke
   k8s_version: "1.30"

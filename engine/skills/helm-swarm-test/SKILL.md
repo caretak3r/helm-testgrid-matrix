@@ -2,7 +2,7 @@
 name: helm-swarm-test
 description: |
   Run the full agentic test lifecycle against ANY Helm chart. Wraps the
-  `chart-test-swarm test` CLI to orchestrate verify → cluster up →
+  `helm-testgrid-matrix test` CLI to orchestrate verify → cluster up →
   discover support-matrix scenarios → run each → auto-fix FAILs in flight
   → progressive dashboard updates → summary → teardown. Use when the user
   invokes `/helm-swarm-test`, asks to "run the whole test matrix and fix
@@ -15,7 +15,7 @@ allowed-tools: [Read, Write, Edit, Bash, Grep, Glob]
 
 Portable, LLM-agnostic skill that orchestrates the complete chart-test
 lifecycle against **any Helm chart** as a single command. It wraps the
-[`chart-test-swarm test`](#chart-test-swarm-test-cli) CLI, which handles
+[`helm-testgrid-matrix test`](#helm-testgrid-matrix-test-cli) CLI, which handles
 the programmatic loop (cluster lifecycle, scenario dispatch, dashboard
 rebuilds), while this skill provides the agent-with-file-tools
 interactive fix mode.
@@ -28,9 +28,9 @@ The target chart is resolved **generically** — never hardcoded:
 |---|---|
 | 1 (highest) | `--project-dir DIR` flag passed through to the CLI |
 | 2 | `PROJECT_DIR` environment variable |
-| 3 (default) | Current working directory (must contain `chart-test-swarm.yaml`) |
+| 3 (default) | Current working directory (must contain `helm-testgrid-matrix.yaml`) |
 
-The resolved project must contain a valid `chart-test-swarm.yaml`
+The resolved project must contain a valid `helm-testgrid-matrix.yaml`
 configuration and a populated `chart-test/scenarios/` directory (or a
 `scenarios_dir` override in the config). The skill works with **any**
 chart that follows this layout — no project-specific paths or names are
@@ -47,17 +47,17 @@ embedded.
 
 ## When NOT to invoke
 
-- User wants to generate NEW scenarios → use `/chart-test-swarm new`
+- User wants to generate NEW scenarios → use `/helm-testgrid-matrix new`
   (the sibling generative skill)
 - User wants to run a single scenario without fixes →
-  `chart-test-swarm run -s <scenario>`
-- User wants to open the dashboard only → `chart-test-swarm dashboard`
-- The project has no `chart-test-swarm.yaml` or no scenarios → scaffold
-  with `/chart-test-swarm init` first
+  `helm-testgrid-matrix run -s <scenario>`
+- User wants to open the dashboard only → `helm-testgrid-matrix dashboard`
+- The project has no `helm-testgrid-matrix.yaml` or no scenarios → scaffold
+  with `/helm-testgrid-matrix init` first
 
 ## Full lifecycle loop
 
-The skill runs this end-to-end loop, wrapping the `chart-test-swarm test`
+The skill runs this end-to-end loop, wrapping the `helm-testgrid-matrix test`
 CLI:
 
 ```
@@ -66,7 +66,7 @@ VERIFY  →  check prerequisites (kind, kubectl, helm, yq, jq, uv)
 CLUSTER UP  →  spin up a local kind cluster (or k3d/minikube)
   │
 DISCOVER  →  enumerate all scenarios from the support-matrix catalog
-  │            (chart-test/scenarios/ or chart-test-swarm.yaml override)
+  │            (chart-test/scenarios/ or helm-testgrid-matrix.yaml override)
   │
 RUN EACH SCENARIO  →  iterate through the catalog in order
   │   ├─ PASS → record, continue to next scenario
@@ -91,7 +91,7 @@ FAIL scenario
   ├─ Apply chart-only edit (agent file tools, restricted to the chart
   │   directory — see "Fix discipline" below)
   │
-  ├─ Re-run the scenario via chart-test-swarm run -s <scenario>
+  ├─ Re-run the scenario via helm-testgrid-matrix run -s <scenario>
   │
   ├─ PASS after fix → mark recommendation "fixed", continue to next scenario
   │
@@ -112,7 +112,7 @@ itself acts as the LLM that reads fix prompts and applies chart edits.
 1.  Run the matrix with **no external LLM** — the CLI runs, reports, and
     builds the dashboard, but does NOT attempt fixes:
     ```bash
-    chart-test-swarm test --no-fix --keep-cluster
+    helm-testgrid-matrix test --no-fix --keep-cluster
     ```
     (The cluster stays up so we can re-run scenarios after fixing.)
 
@@ -124,13 +124,13 @@ itself acts as the LLM that reads fix prompts and applies chart edits.
         (**chart directory only** — see "Fix discipline").
     c.  Re-run that scenario:
         ```bash
-        chart-test-swarm run -s <scenario.yaml> --keep-cluster
+        helm-testgrid-matrix run -s <scenario.yaml> --keep-cluster
         ```
         (Use `-s` for a single-scenario re-run; pass the path to the
         specific scenario YAML that failed.)
     d.  Rebuild the dashboard so the PASS count updates:
         ```bash
-        chart-test-swarm dashboard
+        helm-testgrid-matrix dashboard
         ```
     e.  If the re-run passes → recommendation is fixed; move to the next.
     f.  If still failing after the bounded attempts → leave it open and
@@ -138,7 +138,7 @@ itself acts as the LLM that reads fix prompts and applies chart edits.
 
 3.  Tear down the cluster:
     ```bash
-    kind delete cluster --name chart-test-swarm-default
+    kind delete cluster --name helm-testgrid-matrix-default
     ```
 
     (Unless the user explicitly asks to keep the cluster for inspection.)
@@ -155,7 +155,7 @@ invocation and let the CLI handle everything:
 
 ```bash
 export CTS_LLM_CMD="claude -p --output-format text"
-chart-test-swarm test
+helm-testgrid-matrix test
 ```
 
 In this mode the CLI:
@@ -166,7 +166,7 @@ In this mode the CLI:
 - No human in the loop — the CLI is the orchestrator
 
 The `CTS_LLM_CMD` must accept a prompt on stdin and emit structured
-output that the CLI can parse (see the `chart-test-swarm fix --help`
+output that the CLI can parse (see the `helm-testgrid-matrix fix --help`
 docs for the expected format). All fix attempts are bounded by
 `--max-fix-attempts` (default: 2) and logged to
 `reports/fixes/<rec-id>/history.json`.
@@ -211,7 +211,7 @@ with categorized failures and fix prompts.
 
 ## References
 
-- `chart-test-swarm test --help` — full flag surface and defaults
-- `chart-test-swarm run --help` — single-scenario re-run flags
+- `helm-testgrid-matrix test --help` — full flag surface and defaults
+- `helm-testgrid-matrix run --help` — single-scenario re-run flags
 - `reports/recommendations.json` — structured recommendation state
 - `reports/fixes/<rec-id>/history.json` — per-recommendation fix audit trail

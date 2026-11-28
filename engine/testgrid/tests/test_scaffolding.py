@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-# repo root: engine/testgrid/tests/ → engine/testgrid/ → engine/ → chart-test-swarm/
+# repo root: engine/testgrid/tests/ → engine/testgrid/ → engine/ → helm-testgrid-matrix/
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ENGINE_DIR = REPO_ROOT / "engine"
 SCRIPTS_DIR = ENGINE_DIR / "scripts"
@@ -104,20 +104,20 @@ class TestClusterNameDefaults:
     """VAL-ENGINE-030: CLUSTER_NAME defaults satisfy the prefix invariant."""
 
     def test_cluster_up_default(self) -> None:
-        """cluster-up.sh default CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+$."""
+        """cluster-up.sh default CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+$."""
         script = SCRIPTS_DIR / "cluster-up.sh"
         content = script.read_text()
         # Find the default assignment line
         for line in content.splitlines():
-            if "CLUSTER_NAME" in line and ":-chart-test-swarm-" in line:
+            if "CLUSTER_NAME" in line and ":-helm-testgrid-matrix-" in line:
                 # Extract the default value
                 import re
 
-                m = re.search(r"\$\{CLUSTER_NAME:-chart-test-swarm-([a-z0-9-]+)\}", line)
+                m = re.search(r"\$\{CLUSTER_NAME:-helm-testgrid-matrix-([a-z0-9-]+)\}", line)
                 assert m, f"Could not parse CLUSTER_NAME default from: {line}"
                 suffix = m.group(1)
                 assert len(suffix) > 0, (
-                    "CLUSTER_NAME default has empty suffix after 'chart-test-swarm-'"
+                    "CLUSTER_NAME default has empty suffix after 'helm-testgrid-matrix-'"
                 )
                 assert re.match(r"^[a-z0-9-]+$", suffix), (
                     f"CLUSTER_NAME suffix '{suffix}' doesn't match [a-z0-9-]+"
@@ -126,14 +126,14 @@ class TestClusterNameDefaults:
         pytest.fail("Could not find CLUSTER_NAME default in cluster-up.sh")
 
     def test_cluster_down_default(self) -> None:
-        """cluster-down.sh default CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+$."""
+        """cluster-down.sh default CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+$."""
         script = SCRIPTS_DIR / "cluster-down.sh"
         content = script.read_text()
         for line in content.splitlines():
-            if "CLUSTER_NAME" in line and ":-chart-test-swarm-" in line:
+            if "CLUSTER_NAME" in line and ":-helm-testgrid-matrix-" in line:
                 import re
 
-                m = re.search(r"\$\{CLUSTER_NAME:-chart-test-swarm-([a-z0-9-]+)\}", line)
+                m = re.search(r"\$\{CLUSTER_NAME:-helm-testgrid-matrix-([a-z0-9-]+)\}", line)
                 assert m, f"Could not parse CLUSTER_NAME default from: {line}"
                 suffix = m.group(1)
                 assert len(suffix) > 0
@@ -141,14 +141,14 @@ class TestClusterNameDefaults:
         pytest.fail("Could not find CLUSTER_NAME default in cluster-down.sh")
 
     def test_run_scenario_default(self) -> None:
-        """run-scenario.sh default CLUSTER_NAME matches ^chart-test-swarm-[a-z0-9-]+$."""
+        """run-scenario.sh default CLUSTER_NAME matches ^helm-testgrid-matrix-[a-z0-9-]+$."""
         script = SCRIPTS_DIR / "run-scenario.sh"
         content = script.read_text()
         for line in content.splitlines():
-            if "CLUSTER_NAME" in line and ":-chart-test-swarm-" in line:
+            if "CLUSTER_NAME" in line and ":-helm-testgrid-matrix-" in line:
                 import re
 
-                m = re.search(r"\$\{CLUSTER_NAME:-chart-test-swarm-([a-z0-9-]+)\}", line)
+                m = re.search(r"\$\{CLUSTER_NAME:-helm-testgrid-matrix-([a-z0-9-]+)\}", line)
                 assert m, f"Could not parse CLUSTER_NAME default from: {line}"
                 suffix = m.group(1)
                 assert len(suffix) > 0
@@ -156,7 +156,7 @@ class TestClusterNameDefaults:
         pytest.fail("Could not find CLUSTER_NAME default in run-scenario.sh")
 
     def test_no_bare_prefix_default(self) -> None:
-        """No script uses the bare 'chart-test-swarm' (no suffix) as default."""
+        """No script uses the bare 'helm-testgrid-matrix' (no suffix) as default."""
         for script_name in [
             "cluster-up.sh",
             "cluster-down.sh",
@@ -167,12 +167,12 @@ class TestClusterNameDefaults:
             if not script.exists():
                 continue
             content = script.read_text()
-            # The pattern '${CLUSTER_NAME:-chart-test-swarm}' (no dash after swarm) is forbidden
+            # The pattern '${CLUSTER_NAME:-helm-testgrid-matrix}' (no dash after swarm) is forbidden
             import re
 
-            bare_match = re.search(r"\$\{CLUSTER_NAME:-chart-test-swarm\}", content)
+            bare_match = re.search(r"\$\{CLUSTER_NAME:-helm-testgrid-matrix\}", content)
             assert not bare_match, (
-                f"{script_name} uses bare 'chart-test-swarm' as default — "
+                f"{script_name} uses bare 'helm-testgrid-matrix' as default — "
                 "suffix is required per VAL-ENGINE-030"
             )
 

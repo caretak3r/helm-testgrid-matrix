@@ -1,6 +1,6 @@
 # Copy into your chart repo at .github/workflows/chart-test-nightly.yml
 # Runs the full nightly suite against main every night, uploads dashboard.
-name: chart-test-swarm (nightly)
+name: helm-testgrid-matrix (nightly)
 
 on:
   schedule:
@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      ENGINE_REPO: yourorg/chart-test-swarm
+      ENGINE_REPO: yourorg/helm-testgrid-matrix
       ENGINE_REF:  v0.1.0
       # One explicit reports root, shared by dispatch/aggregate/dashboard, the
       # gh-pages publish, and the upload step. Absolute for working-directory safety.
@@ -71,5 +71,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: chart-test-swarm-${{ env.RUN_ID }}
+          name: helm-testgrid-matrix-${{ env.RUN_ID }}
           path: reports/${{ env.RUN_ID }}

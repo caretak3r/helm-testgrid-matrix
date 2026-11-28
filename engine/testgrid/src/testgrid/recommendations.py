@@ -1,4 +1,4 @@
-"""Recommendations engine for chart-test-swarm.
+"""Recommendations engine for helm-testgrid-matrix.
 
 Scans all FAIL scenario results across runs, auto-classifies failures into
 typed categories, generates deterministic recommendation objects, deduplicates
@@ -215,7 +215,7 @@ class Recommendation:
         Run IDs that exhibited this failure.  Populated by deduplication.
     fix_prompt:
         Auto-generated LLM prompt with full chart context, ready for
-        ``chart-test-swarm generate author``.
+        ``helm-testgrid-matrix generate author``.
     dismissed_reason:
         User-supplied reason when ``status == "dismissed"``; empty otherwise.
     created_at:
@@ -449,7 +449,7 @@ def _generate_fix_prompt(
 ) -> str:
     """Generate an LLM-ready fix prompt with full chart context.
 
-    The prompt is structured for consumption by ``chart-test-swarm generate
+    The prompt is structured for consumption by ``helm-testgrid-matrix generate
     author`` and includes the scenario name, failure type, affected objects,
     full failure detail, and category-specific actionable instructions.
 

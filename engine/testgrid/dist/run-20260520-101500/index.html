@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>chart-test-swarm — run-20260520-101500</title>
+  <title>helm-testgrid-matrix — run-20260520-101500</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="run-header">
   <div class="brand">
-    <h1>chart-test-swarm <span style="color:var(--text-muted);font-weight:400">— run-20260520-101500</span></h1>
+    <h1>helm-testgrid-matrix <span style="color:var(--text-muted);font-weight:400">— run-20260520-101500</span></h1>
 <nav class="top-nav" aria-label="Main navigation">
   <a href="../home.html"
      class="nav-item"
@@ -218,7 +218,7 @@ aria-current="page">Runs</a>
       <dt class="error-summary">Error</dt><dd class="error-summary pitfall">sidecar injection enabled but pod stuck in PodInitializing.
 kubectl -n sample describe pod sample-... shows istio-init container
 waiting on CNI config — istio-cni-node not installed.</dd>
-      <dt class="error-log">Log</dt><dd class="error-log"><code>/tmp/chart-test-swarm/customer-A-istio-12348/</code></dd>
+      <dt class="error-log">Log</dt><dd class="error-log"><code>/tmp/helm-testgrid-matrix/customer-A-istio-12348/</code></dd>
     </dl>
     <div class="result">
       <h5>Assertions · agent 2</h5>
@@ -234,7 +234,7 @@ waiting on CNI config — istio-cni-node not installed.</dd>
 sample-7d4f8c9b8-x7k2p: PodInitializing (istio-init waiting)
 REPRO: helm install sample ./chart -n sample --set podAnnotations.&#34;sidecar\.istio\.io/inject&#34;=true</pre></details>        </li>
       </ul>
-<p class="log-path">Logs: <code>/tmp/chart-test-swarm/customer-A-istio-12348/</code></p>    </div>
+<p class="log-path">Logs: <code>/tmp/helm-testgrid-matrix/customer-A-istio-12348/</code></p>    </div>
   </details>
   <details id="customer-B-gatekeeper" class="cap" data-status="PASS" data-run-id="run-20260520-101500">
     <summary>
@@ -262,7 +262,7 @@ REPRO: helm install sample ./chart -n sample --set podAnnotations.&#34;sidecar\.
           <code>pods-ready</code>
 <details class="notes"><summary>notes</summary><pre>1/1 pods Ready (no admission-policy violations)</pre></details>        </li>
       </ul>
-<p class="log-path">Logs: <code>/tmp/chart-test-swarm/customer-B-gatekeeper-12349/</code></p>    </div>
+<p class="log-path">Logs: <code>/tmp/helm-testgrid-matrix/customer-B-gatekeeper-12349/</code></p>    </div>
   </details>
   <details id="minimal" class="cap" data-status="PASS" data-run-id="run-20260520-101500">
     <summary>
@@ -289,7 +289,7 @@ REPRO: helm install sample ./chart -n sample --set podAnnotations.&#34;sidecar\.
           <code>pods-ready</code>
 <details class="notes"><summary>notes</summary><pre>1/1 pods Ready in ns/sample</pre></details>        </li>
       </ul>
-<p class="log-path">Logs: <code>/tmp/chart-test-swarm/minimal-12345/</code></p>    </div>
+<p class="log-path">Logs: <code>/tmp/helm-testgrid-matrix/minimal-12345/</code></p>    </div>
   </details>
   <details id="subchart-postgres-internal" class="cap" data-status="PASS" data-run-id="run-20260520-101500">
     <summary>
@@ -316,7 +316,7 @@ REPRO: helm install sample ./chart -n sample --set podAnnotations.&#34;sidecar\.
           <code>pods-ready</code>
 <details class="notes"><summary>notes</summary><pre>2/2 pods Ready (app + postgres-0)</pre></details>        </li>
       </ul>
-<p class="log-path">Logs: <code>/tmp/chart-test-swarm/subchart-postgres-internal-12347/</code></p>    </div>
+<p class="log-path">Logs: <code>/tmp/helm-testgrid-matrix/subchart-postgres-internal-12347/</code></p>    </div>
   </details>
   <details id="with-cert-manager" class="cap" data-status="PASS" data-run-id="run-20260520-101500">
     <summary>
@@ -344,7 +344,7 @@ REPRO: helm install sample ./chart -n sample --set podAnnotations.&#34;sidecar\.
           <code>pods-ready</code>
 <details class="notes"><summary>notes</summary><pre>1/1 pods Ready in ns/sample (after cert-manager CRDs installed)</pre></details>        </li>
       </ul>
-<p class="log-path">Logs: <code>/tmp/chart-test-swarm/with-cert-manager-12346/</code></p>    </div>
+<p class="log-path">Logs: <code>/tmp/helm-testgrid-matrix/with-cert-manager-12346/</code></p>    </div>
   </details>
 </section>
 

@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>chart-test-swarm — Recommendations</title>
+  <title>helm-testgrid-matrix — Recommendations</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="brand">
   <div>
-    <h1>chart-test-swarm <span style="color:var(--text-muted);font-weight:400">— Recommendations</span></h1>
+    <h1>helm-testgrid-matrix <span style="color:var(--text-muted);font-weight:400">— Recommendations</span></h1>
     <p class="hint">Actionable chart-fix suggestions from FAIL scenario results.</p>
   </div>
 <nav class="top-nav" aria-label="Main navigation">
@@ -293,7 +293,7 @@ function handleFix(recId) {
 }
 
 function copyFixCmd(recId) {
-  var cmd = 'chart-test-swarm fix ' + recId;
+  var cmd = 'helm-testgrid-matrix fix ' + recId;
   navigator.clipboard.writeText(cmd).then(function() {
     var btns = document.querySelectorAll('#fix-result-' + recId + ' .btn-copy');
     btns.forEach(function(btn) {
@@ -317,7 +317,7 @@ function handleDismiss(recId) {
       resultDiv.className = 'dismiss-result';
       resultDiv.innerHTML = '<strong>⚠️ Dismiss requested</strong>' +
         '<p class="hint">Run the following command to dismiss:</p>' +
-        '<code class="fix-cmd">chart-test-swarm dismiss ' + recId + ' --reason "' + reason.replace(/"/g, '\\"') + '"</code>';
+        '<code class="fix-cmd">helm-testgrid-matrix dismiss ' + recId + ' --reason "' + reason.replace(/"/g, '\\"') + '"</code>';
       actionsDiv.appendChild(resultDiv);
     }
   }

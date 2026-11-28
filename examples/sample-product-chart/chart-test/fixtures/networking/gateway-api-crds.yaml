@@ -1,7 +1,7 @@
 # Gateway API CRDs: Standard channel CRDs for Gateway API v1.1.0.
 # Install on EKS before deploying the AWS Load Balancer Controller with
 # Gateway API support (LBC v2.8+).
-# chart-test-swarm/target-k8s-version: eks-1.30
+# helm-testgrid-matrix/target-k8s-version: eks-1.30
 #
 # AUTHORED ONLY — this fixture is a placeholder reference.
 # In a real EKS deployment, install CRDs via:

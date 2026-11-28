@@ -16,7 +16,7 @@ setup() {
   CANONICAL_RUN_SCENARIO="$SCRIPT_DIR/run-scenario.sh"
   CANONICAL_INSTALL_CILIUM="$SCRIPT_DIR/lib/install-cilium.sh"
 
-  BUNDLED_ENGINE="$ROOT_DIR/engine/skills/chart-test-swarm/engine"
+  BUNDLED_ENGINE="$ROOT_DIR/engine/skills/helm-testgrid-matrix/engine"
   BUNDLED_CLUSTER_UP="$BUNDLED_ENGINE/scripts/cluster-up.sh"
   BUNDLED_RUN_SCENARIO="$BUNDLED_ENGINE/scripts/run-scenario.sh"
   BUNDLED_INSTALL_CILIUM="$BUNDLED_ENGINE/scripts/lib/install-cilium.sh"
@@ -541,7 +541,7 @@ _read_cni_version
   [ -f "$BUNDLED_RUN_SCENARIO" ] || { echo "ERROR: bundled run-scenario.sh missing" >&2; false; }
   diff "$CANONICAL_RUN_SCENARIO" "$BUNDLED_RUN_SCENARIO" || {
     echo "ERROR: bundled run-scenario.sh has diverged from canonical!" >&2
-    echo "  To fix: run engine/skills/chart-test-swarm/scripts/sync-engine.sh" >&2
+    echo "  To fix: run engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh" >&2
     false
   }
 }
@@ -550,7 +550,7 @@ _read_cni_version
   [ -f "$BUNDLED_CLUSTER_UP" ] || { echo "ERROR: bundled cluster-up.sh missing" >&2; false; }
   diff "$CANONICAL_CLUSTER_UP" "$BUNDLED_CLUSTER_UP" || {
     echo "ERROR: bundled cluster-up.sh has diverged from canonical!" >&2
-    echo "  To fix: run engine/skills/chart-test-swarm/scripts/sync-engine.sh" >&2
+    echo "  To fix: run engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh" >&2
     false
   }
 }
@@ -559,7 +559,7 @@ _read_cni_version
   [ -f "$BUNDLED_INSTALL_CILIUM" ] || { echo "ERROR: bundled install-cilium.sh missing" >&2; false; }
   diff "$CANONICAL_INSTALL_CILIUM" "$BUNDLED_INSTALL_CILIUM" || {
     echo "ERROR: bundled install-cilium.sh has diverged from canonical!" >&2
-    echo "  To fix: run engine/skills/chart-test-swarm/scripts/sync-engine.sh" >&2
+    echo "  To fix: run engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh" >&2
     false
   }
 }
@@ -569,12 +569,12 @@ _read_cni_version
   local bundled_defaults="$BUNDLED_ENGINE/defaults/versions.yaml"
   [ -f "$bundled_defaults" ] || {
     echo "ERROR: bundled defaults/versions.yaml does not exist" >&2
-    echo "  To fix: run engine/skills/chart-test-swarm/scripts/sync-engine.sh" >&2
+    echo "  To fix: run engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh" >&2
     false
   }
   diff "$canonical_defaults" "$bundled_defaults" || {
     echo "ERROR: bundled defaults/versions.yaml has diverged from canonical!" >&2
-    echo "  To fix: run engine/skills/chart-test-swarm/scripts/sync-engine.sh" >&2
+    echo "  To fix: run engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh" >&2
     false
   }
 }
@@ -582,7 +582,7 @@ _read_cni_version
 @test "bundled scenario schema is identical to canonical (byte-level)" {
   # Guards against future drift — the two schema copies must stay in sync.
   # If this test fails, copy canonical schema to bundled:
-  #   cp engine/templates/scenario.schema.json engine/skills/chart-test-swarm/engine/templates/scenario.schema.json
+  #   cp engine/templates/scenario.schema.json engine/skills/helm-testgrid-matrix/engine/templates/scenario.schema.json
   diff "$CANONICAL_SCHEMA" "$BUNDLED_SCHEMA" || {
     echo "ERROR: scenario schema copies have diverged!" >&2
     echo "  Canonical: $CANONICAL_SCHEMA" >&2
@@ -635,7 +635,7 @@ _read_cni_version
   [ "$failures" -eq 0 ] || {
     echo "ERROR: $failures script(s) have drifted between canonical and bundled engine!" >&2
     echo "  Checked $checked scripts." >&2
-    echo "  To fix: run engine/skills/chart-test-swarm/scripts/sync-engine.sh" >&2
+    echo "  To fix: run engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh" >&2
     false
   }
   echo "Checked $checked scripts — all identical."
@@ -716,7 +716,7 @@ YEOF
   run bash -c "
 set -euo pipefail
 export PATH='$fake_bin:$PATH'
-export CLUSTER_NAME='chart-test-swarm-cilium-test'
+export CLUSTER_NAME='helm-testgrid-matrix-cilium-test'
 export PROVIDER='kind'
 export CTS_CNI='cilium'
 export K8S_SERVICE_HOST='172.18.0.2'
@@ -751,7 +751,7 @@ echo 'OK'
   run bash -c "
 set -euo pipefail
 export PATH='$fake_bin:$PATH'
-export CLUSTER_NAME='chart-test-swarm-cilium-test'
+export CLUSTER_NAME='helm-testgrid-matrix-cilium-test'
 export PROVIDER='minikube'
 export CTS_CNI='cilium'
 SCRIPT_DIR='$SCRIPT_DIR'
@@ -790,7 +790,7 @@ DOCKER_EOF
 
   run bash -c "
 export PATH='$fake_bin:$PATH'
-CLUSTER_NAME='chart-test-swarm-cilium-test'
+CLUSTER_NAME='helm-testgrid-matrix-cilium-test'
 _cp_ip=\$(docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' \"\${CLUSTER_NAME}-control-plane\" 2>/dev/null || echo '')
 echo \"IP:\$_cp_ip\"
 "

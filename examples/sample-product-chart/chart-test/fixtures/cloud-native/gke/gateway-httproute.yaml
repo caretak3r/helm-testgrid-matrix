@@ -1,11 +1,11 @@
 # GKE Gateway Controller: Gateway + HTTPRoute using the managed GKE
 # Gateway Controller (gke-l7-global-external-managed).
-# chart-test-swarm/target-k8s-version: gke-1.30
+# helm-testgrid-matrix/target-k8s-version: gke-1.30
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
-  name: chart-test-swarm-gke-gateway
+  name: helm-testgrid-matrix-gke-gateway
   namespace: <REPLACE_WITH_NAMESPACE>
 spec:
   gatewayClassName: gke-l7-global-external-managed
@@ -20,11 +20,11 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: chart-test-swarm-gke-httproute
+  name: helm-testgrid-matrix-gke-httproute
   namespace: <REPLACE_WITH_NAMESPACE>
 spec:
   parentRefs:
-    - name: chart-test-swarm-gke-gateway
+    - name: helm-testgrid-matrix-gke-gateway
   rules:
     - matches:
         - path:

@@ -9,7 +9,7 @@ set -euo pipefail
 NS="${NAMESPACE:-sample}"
 RELEASE="${RELEASE:-sample}"
 SECRET_NAME="${TLS_SECRET_NAME:-sample-tls}"
-CA_CERT_NAME="chart-test-swarm-ca"
+CA_CERT_NAME="helm-testgrid-matrix-ca"
 LEAF_CERT_NAME="sample-tls"
 DOMAIN="${RELEASE}.${NS}.svc"
 
@@ -40,7 +40,7 @@ SVC_IP=$(kctl -n "${NS}" get svc "${RELEASE}" -o jsonpath='{.spec.clusterIP}')
 TLS_PORT=$(kctl -n "${NS}" get svc "${RELEASE}" -o jsonpath='{.spec.ports[?(@.name=="https")].port}')
 
 # Extract ca.crt from the CA Secret (the root CA that signed the intermediate)
-CA_CRT_B64=$(kctl -n "${NS}" get secret chart-test-swarm-ca-tls -o jsonpath='{.data.ca\.crt}')
+CA_CRT_B64=$(kctl -n "${NS}" get secret helm-testgrid-matrix-ca-tls -o jsonpath='{.data.ca\.crt}')
 
 RAW_HTTP_CODE=$(kctl -n "${NS}" run ct-curl --rm -i --restart=Never --quiet \
   --image=quay.io/curl/curl:8.20.0 --timeout=30s -- \

@@ -1,5 +1,5 @@
 ---
-# Root yamllint configuration for chart-test-swarm.
+# Root yamllint configuration for helm-testgrid-matrix.
 # Relaxed enough for scenario YAMLs (which embed helm values) but strict on
 # structural errors that indicate a broken file.
 extends: default

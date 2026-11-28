@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-# Repo root: engine/testgrid/tests/ -> parents[3] = chart-test-swarm/
+# Repo root: engine/testgrid/tests/ -> parents[3] = helm-testgrid-matrix/
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ENGINE_TESTGRID_REPORTS = REPO_ROOT / "engine" / "testgrid" / "reports"
 REPO_REPORTS = REPO_ROOT / "reports"

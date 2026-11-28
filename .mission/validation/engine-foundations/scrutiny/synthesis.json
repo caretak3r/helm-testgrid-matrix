@@ -5,17 +5,17 @@
   "validatorsRun": {
     "test": {
       "passed": true,
-      "command": "bats /Users/rohit/Documents/chart-test-swarm/engine/scripts/tests /Users/rohit/Documents/chart-test-swarm/engine/asserts/tests && uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid pytest -n 2",
+      "command": "bats /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/tests /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/tests && uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid pytest -n 2",
       "exitCode": 0
     },
     "typecheck": {
       "passed": true,
-      "command": "uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid mypy src/testgrid",
+      "command": "uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid mypy src/testgrid",
       "exitCode": 0
     },
     "lint": {
       "passed": true,
-      "command": "uv run --directory /Users/rohit/Documents/chart-test-swarm/engine/testgrid ruff check src/testgrid && shellcheck /Users/rohit/Documents/chart-test-swarm/engine/scripts/*.sh /Users/rohit/Documents/chart-test-swarm/engine/asserts/*.sh && yamllint /Users/rohit/Documents/chart-test-swarm/engine/skills/chart-test-swarm/references/integrations /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios && helm lint /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart",
+      "command": "uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid ruff check src/testgrid && shellcheck /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/*.sh /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/*.sh && yamllint /Users/rohit/Documents/helm-testgrid-matrix/engine/skills/helm-testgrid-matrix/references/integrations /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart-test/scenarios && helm lint /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart",
       "exitCode": 0
     }
   },
@@ -34,12 +34,12 @@
     {
       "featureId": "f1-1-minikube-backend",
       "severity": "blocking",
-      "description": "engine/scripts/cluster-up.sh restores the saved kube context on EXIT, so run-scenario.sh can execute later kubectl/helm steps against the caller's previous cluster instead of the freshly created chart-test-swarm-* cluster."
+      "description": "engine/scripts/cluster-up.sh restores the saved kube context on EXIT, so run-scenario.sh can execute later kubectl/helm steps against the caller's previous cluster instead of the freshly created helm-testgrid-matrix-* cluster."
     },
     {
       "featureId": "f1-1-minikube-backend",
       "severity": "blocking",
-      "description": "engine/scripts/run-scenario.sh only tears down failed or interrupted runs when KEEP_CLUSTER=0, leaving chart-test-swarm-* clusters behind on failure/interrupt paths despite the feature contract's cleanup requirement."
+      "description": "engine/scripts/run-scenario.sh only tears down failed or interrupted runs when KEEP_CLUSTER=0, leaving helm-testgrid-matrix-* clusters behind on failure/interrupt paths despite the feature contract's cleanup requirement."
     },
     {
       "featureId": "f1-2-raw-manifest-preinstall",
@@ -90,7 +90,7 @@
     },
     {
       "target": "AGENTS.md",
-      "suggestion": "Resolve the contradiction between `KEEP_CLUSTER=1` as the default debug behavior and the mission-wide expectation that failed/interrupted runs leave no chart-test-swarm-* clusters behind.",
+      "suggestion": "Resolve the contradiction between `KEEP_CLUSTER=1` as the default debug behavior and the mission-wide expectation that failed/interrupted runs leave no helm-testgrid-matrix-* clusters behind.",
       "evidence": "F1.1 review found runtime cleanup expectations split across feature text, validation contract, AGENTS.md, and library/environment.md.",
       "isSystemic": true
     },

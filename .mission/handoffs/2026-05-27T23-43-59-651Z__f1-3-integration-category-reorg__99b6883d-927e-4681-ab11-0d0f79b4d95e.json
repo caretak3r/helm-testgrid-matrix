@@ -4,7 +4,7 @@
   "featureId": "f1-3-integration-category-reorg",
   "milestone": "engine-foundations",
   "commitId": "ec94adc",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "successState": "success",
   "returnToOrchestrator": true,
   "handoff": {
@@ -51,7 +51,7 @@
         {
           "command": "kind get clusters; minikube profile list",
           "exitCode": 0,
-          "observation": "No chart-test-swarm-* clusters or profiles remain."
+          "observation": "No helm-testgrid-matrix-* clusters or profiles remain."
         }
       ]
     },

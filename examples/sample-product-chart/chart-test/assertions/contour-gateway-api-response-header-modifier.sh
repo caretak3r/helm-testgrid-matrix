@@ -120,10 +120,10 @@ if [ "${HTTP_CODE}" != "200" ]; then
   exit 1
 fi
 
-if echo "${X_POWERED_BY}" | grep -qi "chart-test-swarm"; then
-  echo "PASS: X-Powered-By header includes chart-test-swarm as configured"
+if echo "${X_POWERED_BY}" | grep -qi "helm-testgrid-matrix"; then
+  echo "PASS: X-Powered-By header includes helm-testgrid-matrix as configured"
 else
-  echo "FAIL: X-Powered-By header not found or does not contain 'chart-test-swarm'" >&2
+  echo "FAIL: X-Powered-By header not found or does not contain 'helm-testgrid-matrix'" >&2
   exit 1
 fi
 

@@ -26,7 +26,7 @@ from unittest.mock import patch
 
 import pytest
 
-from chart_test_swarm.commands.fix_cmd import (
+from helm_testgrid_matrix.commands.fix_cmd import (
     FixContext,
     append_history_entry,
     apply_llm_suggestion,
@@ -278,7 +278,7 @@ class TestRerunScenario:
         stub = _make_stub_script(tmp_path, "dispatch-swarm.sh", stdout="PASS")
         with (
             patch(
-                "chart_test_swarm.commands.fix_cmd._resolve_engine_script",
+                "helm_testgrid_matrix.commands.fix_cmd._resolve_engine_script",
                 return_value=stub,
             ),
             patch.dict(
@@ -496,7 +496,7 @@ class TestHistoryEntryFields:
 
 
 class TestExitOnMissingRecId:
-    """VAL-FIX-012: chart-test-swarm fix <nonexistent-rec-id> exits non-zero."""
+    """VAL-FIX-012: helm-testgrid-matrix fix <nonexistent-rec-id> exits non-zero."""
 
     def test_missing_rec_id_exits_nonzero(self, tmp_path: Path) -> None:
         """fix_cmd raises SystemExit when rec-id directory doesn't exist."""
@@ -523,7 +523,7 @@ class TestExitOnMissingLlmCmd:
 
         with (
             patch.dict(os.environ, {}, clear=False),
-            patch("chart_test_swarm.commands.fix_cmd.which", return_value=None),
+            patch("helm_testgrid_matrix.commands.fix_cmd.which", return_value=None),
         ):
             # Remove CTS_LLM_CMD if it exists
             os.environ.pop("CTS_LLM_CMD", None)
@@ -801,9 +801,11 @@ class TestFixCmdEndToEnd:
 
         with (
             patch.dict(os.environ, {"CTS_LLM_CMD": str(llm_stub)}, clear=False),
-            patch("chart_test_swarm.commands.fix_cmd._resolve_project_dir", return_value=tmp_path),
-            patch("chart_test_swarm.commands.fix_cmd.rerun_scenario", return_value="PASS"),
-            patch("chart_test_swarm.commands.fix_cmd.rebuild_dashboard") as mock_rebuild,
+            patch(
+                "helm_testgrid_matrix.commands.fix_cmd._resolve_project_dir", return_value=tmp_path
+            ),
+            patch("helm_testgrid_matrix.commands.fix_cmd.rerun_scenario", return_value="PASS"),
+            patch("helm_testgrid_matrix.commands.fix_cmd.rebuild_dashboard") as mock_rebuild,
         ):
             fix_cmd(
                 rec_id="rec-abc123",
@@ -843,9 +845,11 @@ class TestFixCmdEndToEnd:
 
         with (
             patch.dict(os.environ, {"CTS_LLM_CMD": str(llm_stub)}, clear=False),
-            patch("chart_test_swarm.commands.fix_cmd._resolve_project_dir", return_value=tmp_path),
-            patch("chart_test_swarm.commands.fix_cmd.rerun_scenario", return_value="FAIL"),
-            patch("chart_test_swarm.commands.fix_cmd.rebuild_dashboard"),
+            patch(
+                "helm_testgrid_matrix.commands.fix_cmd._resolve_project_dir", return_value=tmp_path
+            ),
+            patch("helm_testgrid_matrix.commands.fix_cmd.rerun_scenario", return_value="FAIL"),
+            patch("helm_testgrid_matrix.commands.fix_cmd.rebuild_dashboard"),
         ):
             fix_cmd(
                 rec_id="rec-abc123",
@@ -993,9 +997,11 @@ class TestMissingScenarioFileExits:
 
         with (
             patch.dict(os.environ, {"CTS_LLM_CMD": str(llm_stub)}, clear=False),
-            patch("chart_test_swarm.commands.fix_cmd._resolve_project_dir", return_value=tmp_path),
             patch(
-                "chart_test_swarm.commands.fix_cmd._resolve_scenarios_dir",
+                "helm_testgrid_matrix.commands.fix_cmd._resolve_project_dir", return_value=tmp_path
+            ),
+            patch(
+                "helm_testgrid_matrix.commands.fix_cmd._resolve_scenarios_dir",
                 return_value=tmp_path / "nonexistent-scenarios",
             ),
         ):

@@ -8,7 +8,7 @@
 
 setup() {
   PROJECT_DIR="$(cd "$BATS_TEST_DIRNAME/../../../examples/sample-product-chart" && pwd)"
-  CONFIG="$PROJECT_DIR/chart-test-swarm.yaml"
+  CONFIG="$PROJECT_DIR/helm-testgrid-matrix.yaml"
   SCEN_DIR="$PROJECT_DIR/chart-test/scenarios"
   ENGINE_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   DISPATCH="$ENGINE_DIR/dispatch-swarm.sh"
@@ -16,7 +16,7 @@ setup() {
 
 # ---------- VAL-E2E-001: curated-live suite exists and resolves to exactly 18 members ----------
 
-@test "curated-live suite is defined in chart-test-swarm.yaml" {
+@test "curated-live suite is defined in helm-testgrid-matrix.yaml" {
   yq -e '.suites."curated-live"' "$CONFIG"
 }
 

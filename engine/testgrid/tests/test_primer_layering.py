@@ -21,13 +21,13 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ENGINE_INTEGRATIONS = (
-    REPO_ROOT / "engine" / "skills" / "chart-test-swarm" / "references" / "integrations"
+    REPO_ROOT / "engine" / "skills" / "helm-testgrid-matrix" / "references" / "integrations"
 )
 
 runner = CliRunner()

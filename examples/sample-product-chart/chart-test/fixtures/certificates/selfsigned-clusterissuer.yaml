@@ -1,6 +1,6 @@
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
-  name: chart-test-swarm-selfsigned
+  name: helm-testgrid-matrix-selfsigned
 spec:
   selfSigned: {}

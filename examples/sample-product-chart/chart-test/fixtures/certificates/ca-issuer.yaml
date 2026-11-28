@@ -3,8 +3,8 @@
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: chart-test-swarm-ca-issuer
+  name: helm-testgrid-matrix-ca-issuer
   namespace: sample
 spec:
   ca:
-    secretName: chart-test-swarm-ca-tls
+    secretName: helm-testgrid-matrix-ca-tls

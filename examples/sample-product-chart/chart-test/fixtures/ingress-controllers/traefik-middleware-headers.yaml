@@ -7,6 +7,6 @@ metadata:
 spec:
   headers:
     customRequestHeaders:
-      X-Test: "chart-test-swarm"
+      X-Test: "helm-testgrid-matrix"
     customResponseHeaders:
-      X-Test: "chart-test-swarm"
+      X-Test: "helm-testgrid-matrix"

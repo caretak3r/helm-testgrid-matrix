@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# orphan-audit.sh — Orphan-cleanup audit for chart-test-swarm infrastructure.
+# orphan-audit.sh — Orphan-cleanup audit for helm-testgrid-matrix infrastructure.
 #
-# Confirms zero chart-test-swarm-* kind/minikube clusters (VAL-CROSS-016)
-# and zero chart-test-swarm-* docker containers (VAL-CROSS-017) after
+# Confirms zero helm-testgrid-matrix-* kind/minikube clusters (VAL-CROSS-016)
+# and zero helm-testgrid-matrix-* docker containers (VAL-CROSS-017) after
 # scenario runs. Also serves as the enforcement mechanism for the
 # cluster/container orphan invariant (VAL-ENGINE-023, VAL-ENGINE-024).
 #
@@ -17,8 +17,8 @@ usage() {
   cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
 
-Orphan-cleanup audit: confirm zero chart-test-swarm-* kind/minikube
-clusters and zero chart-test-swarm-* docker containers.
+Orphan-cleanup audit: confirm zero helm-testgrid-matrix-* kind/minikube
+clusters and zero helm-testgrid-matrix-* docker containers.
 
 Options:
   --fix    Attempt to tear down any orphans found (default: report only)
@@ -49,11 +49,11 @@ if command -v kind >/dev/null 2>&1; then
   while IFS= read -r name; do
     [ -z "$name" ] && continue
     ORPHAN_KIND_CLUSTERS+=("$name")
-  done < <(kind get clusters 2>/dev/null | grep '^chart-test-swarm-' || true)
+  done < <(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
 fi
 
 if [ ${#ORPHAN_KIND_CLUSTERS[@]} -gt 0 ]; then
-  echo "  ORPHAN: ${#ORPHAN_KIND_CLUSTERS[@]} chart-test-swarm-* kind cluster(s) found:" >&2
+  echo "  ORPHAN: ${#ORPHAN_KIND_CLUSTERS[@]} helm-testgrid-matrix-* kind cluster(s) found:" >&2
   for c in "${ORPHAN_KIND_CLUSTERS[@]}"; do
     echo "    - $c" >&2
   done
@@ -66,7 +66,7 @@ if [ ${#ORPHAN_KIND_CLUSTERS[@]} -gt 0 ]; then
     done
   fi
 else
-  echo "  OK: zero chart-test-swarm-* kind clusters"
+  echo "  OK: zero helm-testgrid-matrix-* kind clusters"
 fi
 
 # ---- Minikube profiles (VAL-CROSS-016, VAL-ENGINE-023) ----
@@ -76,11 +76,11 @@ if command -v minikube >/dev/null 2>&1; then
   while IFS= read -r name; do
     [ -z "$name" ] && continue
     ORPHAN_MINIKUBE_PROFILES+=("$name")
-  done < <(minikube profile list -o json 2>/dev/null | jq -r '.valid[]?.Name // empty' 2>/dev/null | grep '^chart-test-swarm-' || true)
+  done < <(minikube profile list -o json 2>/dev/null | jq -r '.valid[]?.Name // empty' 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
 fi
 
 if [ ${#ORPHAN_MINIKUBE_PROFILES[@]} -gt 0 ]; then
-  echo "  ORPHAN: ${#ORPHAN_MINIKUBE_PROFILES[@]} chart-test-swarm-* minikube profile(s) found:" >&2
+  echo "  ORPHAN: ${#ORPHAN_MINIKUBE_PROFILES[@]} helm-testgrid-matrix-* minikube profile(s) found:" >&2
   for p in "${ORPHAN_MINIKUBE_PROFILES[@]}"; do
     echo "    - $p" >&2
   done
@@ -93,7 +93,7 @@ if [ ${#ORPHAN_MINIKUBE_PROFILES[@]} -gt 0 ]; then
     done
   fi
 else
-  echo "  OK: zero chart-test-swarm-* minikube profiles"
+  echo "  OK: zero helm-testgrid-matrix-* minikube profiles"
 fi
 
 # ---- Docker containers (VAL-CROSS-017, VAL-ENGINE-024) ----
@@ -103,11 +103,11 @@ if command -v docker >/dev/null 2>&1; then
   while IFS= read -r name; do
     [ -z "$name" ] && continue
     ORPHAN_CONTAINERS+=("$name")
-  done < <(docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^chart-test-swarm-' || true)
+  done < <(docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
 fi
 
 if [ ${#ORPHAN_CONTAINERS[@]} -gt 0 ]; then
-  echo "  ORPHAN: ${#ORPHAN_CONTAINERS[@]} chart-test-swarm-* docker container(s) found:" >&2
+  echo "  ORPHAN: ${#ORPHAN_CONTAINERS[@]} helm-testgrid-matrix-* docker container(s) found:" >&2
   for c in "${ORPHAN_CONTAINERS[@]}"; do
     echo "    - $c" >&2
   done
@@ -120,13 +120,13 @@ if [ ${#ORPHAN_CONTAINERS[@]} -gt 0 ]; then
     done
   fi
 else
-  echo "  OK: zero chart-test-swarm-* docker containers"
+  echo "  OK: zero helm-testgrid-matrix-* docker containers"
 fi
 
 # ---- Summary ----
 echo ""
 if [ $ORPHANS_FOUND -eq 0 ]; then
-  echo "==> Orphan audit PASSED: no chart-test-swarm-* orphans found"
+  echo "==> Orphan audit PASSED: no helm-testgrid-matrix-* orphans found"
   exit 0
 else
   if [ $FIX_MODE -eq 1 ]; then
@@ -134,6 +134,6 @@ else
     # Re-check after fix attempts
     exec "$0"  # Re-run without --fix to verify
   fi
-  echo "==> Orphan audit FAILED: chart-test-swarm-* orphans found (use --fix to clean up)" >&2
+  echo "==> Orphan audit FAILED: helm-testgrid-matrix-* orphans found (use --fix to clean up)" >&2
   exit 1
 fi

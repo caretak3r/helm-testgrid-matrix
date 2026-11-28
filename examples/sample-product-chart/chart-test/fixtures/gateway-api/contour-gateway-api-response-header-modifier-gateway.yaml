@@ -40,7 +40,7 @@ spec:
           responseHeaderModifier:
             set:
               - name: X-Powered-By
-                value: chart-test-swarm
+                value: helm-testgrid-matrix
       backendRefs:
         - name: sample
           port: 80

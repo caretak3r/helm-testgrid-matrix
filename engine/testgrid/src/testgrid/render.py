@@ -751,7 +751,7 @@ def _write_fix_prompt_files(
     a ``reports/fixes/<rec-id>/.fix-prompt.json`` file is created containing
     the recommendation ID, fix prompt text, scenario path, chart path, and
     creation timestamp.  These files are consumed by the
-    ``chart-test-swarm fix <rec-id>`` CLI command.
+    ``helm-testgrid-matrix fix <rec-id>`` CLI command.
 
     Files for fixed or dismissed recommendations are NOT written (the fix
     has already been applied or the recommendation was explicitly dismissed).
@@ -838,7 +838,7 @@ def render_recommendations(
     _copy_assets(out_dir)
 
     # Write .fix-prompt.json files for open/in_progress recommendations
-    # so the CLI ``chart-test-swarm fix <rec-id>`` can consume them.
+    # so the CLI ``helm-testgrid-matrix fix <rec-id>`` can consume them.
     _write_fix_prompt_files(reports_dir or out_dir, recs)
 
     return out_path
@@ -1235,20 +1235,20 @@ def detect_prerequisites(
 
 
 def check_cluster_status() -> bool:
-    """Check if a chart-test-swarm kind cluster is running.
+    """Check if a helm-testgrid-matrix kind cluster is running.
 
-    Runs ``kind get clusters`` and checks if any chart-test-swarm-*
+    Runs ``kind get clusters`` and checks if any helm-testgrid-matrix-*
     cluster is present.
 
     Returns
     -------
-    True if a chart-test-swarm cluster is running, False otherwise.
+    True if a helm-testgrid-matrix cluster is running, False otherwise.
 
     Examples
     --------
     >>> is_running = check_cluster_status()
     >>> is_running
-    True  # if chart-test-swarm-test cluster exists
+    True  # if helm-testgrid-matrix-test cluster exists
     """
     import subprocess
 
@@ -1264,8 +1264,10 @@ def check_cluster_status() -> bool:
         clusters = result.stdout.strip()
         if not clusters:
             return False
-        # Check for chart-test-swarm-* cluster names
-        return any(line.strip().startswith("chart-test-swarm-") for line in clusters.split("\n"))
+        # Check for helm-testgrid-matrix-* cluster names
+        return any(
+            line.strip().startswith("helm-testgrid-matrix-") for line in clusters.split("\n")
+        )
     except (FileNotFoundError, subprocess.SubprocessError, OSError):
         return False
 

@@ -21,7 +21,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from chart_test_swarm.main import app
+from helm_testgrid_matrix.main import app
 
 # ── paths ──────────────────────────────────────────────────────────────────
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -378,7 +378,7 @@ class TestExploreFeedsPriorResult:
         # not containing any "Prior iteration result" section
         assert stdin_file.exists(), "LLM_STUB_STDIN_FILE was not written"
         stdin_content = stdin_file.read_text()
-        assert "chart-test-swarm scenario generator" in stdin_content.lower(), (
+        assert "helm-testgrid-matrix scenario generator" in stdin_content.lower(), (
             f"Expected scenario generator prompt in stdin:\n{stdin_content[:500]}"
         )
         assert "Prior iteration result" not in stdin_content, (
@@ -424,7 +424,7 @@ class TestExploreFeedsPriorResult:
             f"Expected 'Prior iteration result' in iteration 2 prompt:\n{stdin_content[:1000]}"
         )
         # Should also contain the scenario generator template
-        assert "chart-test-swarm scenario generator" in stdin_content.lower(), (
+        assert "helm-testgrid-matrix scenario generator" in stdin_content.lower(), (
             f"Expected scenario generator prompt:\n{stdin_content[:500]}"
         )
 

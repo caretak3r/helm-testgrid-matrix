@@ -4,7 +4,7 @@
   "featureId": "f1-4-reports-artifact-contract",
   "milestone": "engine-foundations",
   "commitId": "c4f2847",
-  "repoPath": "/Users/rohit/Documents/chart-test-swarm",
+  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
   "successState": "success",
   "returnToOrchestrator": true,
   "handoff": {
@@ -34,9 +34,9 @@
           "observation": "All 6 scenarios validate OK against engine/templates/scenario.schema.json"
         },
         {
-          "command": "kind get clusters | grep chart-test-swarm-",
+          "command": "kind get clusters | grep helm-testgrid-matrix-",
           "exitCode": 1,
-          "observation": "No chart-test-swarm-* clusters remain"
+          "observation": "No helm-testgrid-matrix-* clusters remain"
         }
       ]
     },

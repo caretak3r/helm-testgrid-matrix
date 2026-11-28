@@ -6,8 +6,8 @@
 #   - dispatch-swarm.sh enumerates scenarios across category subdirs
 #   - dispatched count equals a recursive file walk filtered by tier
 #   - No subdir scenario is silently dropped
-#   - chart-test-swarm run --all enumerates across category subdirs
-#   - chart-test-swarm list variants discovers subdir scenarios
+#   - helm-testgrid-matrix run --all enumerates across category subdirs
+#   - helm-testgrid-matrix list variants discovers subdir scenarios
 #
 # Tests use synthetic scenario trees (no real cluster operations).
 
@@ -33,7 +33,7 @@ version: 0.1.0
 YAMLEOF
 
   # Project config
-  cat > "$PROJECT_DIR/chart-test-swarm.yaml" <<YAMLEOF
+  cat > "$PROJECT_DIR/helm-testgrid-matrix.yaml" <<YAMLEOF
 schema_version: 1
 project: { name: test-recursive }
 scenarios_dir: chart-test/scenarios
@@ -86,8 +86,8 @@ SCENEOF
   [ "$status" -eq 0 ]
   [ "$output" = "test-subdir" ]
 
-  # Verify chart-test-swarm.yaml is discoverable by walking up
-  [ -f "$PROJECT_DIR/chart-test-swarm.yaml" ]
+  # Verify helm-testgrid-matrix.yaml is discoverable by walking up
+  [ -f "$PROJECT_DIR/helm-testgrid-matrix.yaml" ]
 }
 
 @test "run-scenario.sh --help works when given a subdir scenario path" {
@@ -287,12 +287,12 @@ $SCEN_DIR/certificates/cert-cts.yaml"
 # VAL-CAT-002: list variants discovers subdir scenarios
 # ---------------------------------------------------------------------------
 
-@test "chart-test-swarm list variants discovers scenarios in category subdirs" {
+@test "helm-testgrid-matrix list variants discovers scenarios in category subdirs" {
   write_scenario "$SCEN_DIR/flat-list.yaml" flat-list
   write_scenario "$SCEN_DIR/networking/net-list.yaml" net-list
   write_scenario "$SCEN_DIR/certificates/cert-list.yaml" cert-list
 
-  run uv run --directory "$ENGINE_DIR/testgrid" chart-test-swarm list variants --scenarios-dir "$SCEN_DIR"
+  run uv run --directory "$ENGINE_DIR/testgrid" helm-testgrid-matrix list variants --scenarios-dir "$SCEN_DIR"
   [ "$status" -eq 0 ]
 
   # Output should contain paths for all 3 scenarios
@@ -307,12 +307,12 @@ $SCEN_DIR/certificates/cert-cts.yaml"
   }
 }
 
-@test "chart-test-swarm list variants --integration filters across subdirs" {
+@test "helm-testgrid-matrix list variants --integration filters across subdirs" {
   write_scenario "$SCEN_DIR/certificates/cert-manager-basic.yaml" cert-manager-basic
   write_scenario "$SCEN_DIR/certificates/cert-manager-wildcard.yaml" cert-manager-wildcard
   write_scenario "$SCEN_DIR/networking/traefik-basic.yaml" traefik-basic
 
-  run uv run --directory "$ENGINE_DIR/testgrid" chart-test-swarm list variants \
+  run uv run --directory "$ENGINE_DIR/testgrid" helm-testgrid-matrix list variants \
     --integration cert-manager --scenarios-dir "$SCEN_DIR"
   [ "$status" -eq 0 ]
 
@@ -431,10 +431,10 @@ $SCEN_DIR/certificates/cert-cts.yaml"
 }
 
 # ---------------------------------------------------------------------------
-# VAL-CAT-002: chart-test-swarm run --all CLI
+# VAL-CAT-002: helm-testgrid-matrix run --all CLI
 # ---------------------------------------------------------------------------
 
-@test "chart-test-swarm run --all enumerates scenarios across subdirs via CLI" {
+@test "helm-testgrid-matrix run --all enumerates scenarios across subdirs via CLI" {
   write_scenario "$SCEN_DIR/flat-cli.yaml" flat-cli pr-subset
   write_scenario "$SCEN_DIR/networking/cli-net.yaml" cli-net nightly
 
@@ -445,7 +445,7 @@ $SCEN_DIR/certificates/cert-cts.yaml"
 
   # Verify the Python function works by calling it directly
   run uv run --directory "$ENGINE_DIR/testgrid" python -c "
-from chart_test_swarm.commands.run_cmd import _find_all_scenarios
+from helm_testgrid_matrix.commands.run_cmd import _find_all_scenarios
 from pathlib import Path
 scns = _find_all_scenarios(Path('$PROJECT_DIR'))
 for s in scns:

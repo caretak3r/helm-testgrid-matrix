@@ -4,7 +4,7 @@ Coverage: F4.1 traefik refresh + variants, F4.2 nginx-ingress primer + variants,
 F4.3 contour primer + variants.
 
 All cluster operations referenced below run on a cluster whose name matches
-`^chart-test-swarm-[a-z0-9-]+$`. Scenario YAMLs live under
+`^helm-testgrid-matrix-[a-z0-9-]+$`. Scenario YAMLs live under
 `examples/sample-product-chart/chart-test/scenarios/` and are validated against
 `engine/templates/scenario.schema.json`. HTTP probes use `curl` with the appropriate
 `Host:` header against the controller pod IP (kind has no LoadBalancer; this avoids
@@ -13,9 +13,9 @@ NodePort indirection, matching the pattern in the existing traefik primer).
 ### Structural / artifact assertions (per integration)
 
 ### VAL-INGRESS-001: traefik primer exists, is in the ingress-controllers/ subdir, and documents required preinstall_items
-The primer file at `engine/skills/chart-test-swarm/references/integrations/ingress-controllers/traefik.md` exists, is non-empty, and contains a `## Cluster preinstall` section that declares the `traefik/traefik` Helm chart + its repo URL + the `wait: pods-ready` directive. The primer also documents what the controller does, when to pick it, and how IngressRoute CRD-based routing differs from classic Ingress.
+The primer file at `engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/traefik.md` exists, is non-empty, and contains a `## Cluster preinstall` section that declares the `traefik/traefik` Helm chart + its repo URL + the `wait: pods-ready` directive. The primer also documents what the controller does, when to pick it, and how IngressRoute CRD-based routing differs from classic Ingress.
 Tool: bash
-Evidence: file(`engine/skills/chart-test-swarm/references/integrations/ingress-controllers/traefik.md`), terminal-output of `grep -E '^- chart: traefik/traefik' engine/skills/chart-test-swarm/references/integrations/ingress-controllers/traefik.md` returns ≥ 1 match, terminal-output of `grep -c '^## ' engine/skills/chart-test-swarm/references/integrations/ingress-controllers/traefik.md` ≥ 3
+Evidence: file(`engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/traefik.md`), terminal-output of `grep -E '^- chart: traefik/traefik' engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/traefik.md` returns ≥ 1 match, terminal-output of `grep -c '^## ' engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/traefik.md` ≥ 3
 
 ### VAL-INGRESS-002: traefik scenario YAMLs exist (≥ 3 variants)
 At least three scenario files exist matching `examples/sample-product-chart/chart-test/scenarios/ingress-controllers-traefik-*.yaml`, covering basic, tls-passthrough, middleware-chain, and (optionally) ingressroute-crd variants. Each file's `id` field matches its filename stem and `mechanisms` includes `addon:traefik`.
@@ -23,9 +23,9 @@ Tool: bash
 Evidence: terminal-output of `ls examples/sample-product-chart/chart-test/scenarios/ingress-controllers-traefik-*.yaml | wc -l` ≥ 3, terminal-output of `for f in examples/sample-product-chart/chart-test/scenarios/ingress-controllers-traefik-*.yaml; do yq -r '.mechanisms[]' "$f"; done | grep -c 'addon:traefik'` ≥ 3
 
 ### VAL-INGRESS-003: nginx-ingress primer exists and documents required preinstall_items
-The primer at `engine/skills/chart-test-swarm/references/integrations/ingress-controllers/nginx-ingress.md` exists, is non-empty, and contains a `## Cluster preinstall` section declaring the `ingress-nginx/ingress-nginx` Helm chart (or `kubernetes/ingress-nginx`) with its repo URL and a `pods-ready` wait. It documents what NGINX Ingress does, when to use it (annotation-driven snippets, canary, default-backend), and how the consumer chart wires `ingressClassName: nginx`.
+The primer at `engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/nginx-ingress.md` exists, is non-empty, and contains a `## Cluster preinstall` section declaring the `ingress-nginx/ingress-nginx` Helm chart (or `kubernetes/ingress-nginx`) with its repo URL and a `pods-ready` wait. It documents what NGINX Ingress does, when to use it (annotation-driven snippets, canary, default-backend), and how the consumer chart wires `ingressClassName: nginx`.
 Tool: bash
-Evidence: file(`engine/skills/chart-test-swarm/references/integrations/ingress-controllers/nginx-ingress.md`), terminal-output of `grep -E '^- chart: (ingress-nginx|kubernetes/ingress-nginx)' engine/skills/chart-test-swarm/references/integrations/ingress-controllers/nginx-ingress.md` returns ≥ 1 match
+Evidence: file(`engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/nginx-ingress.md`), terminal-output of `grep -E '^- chart: (ingress-nginx|kubernetes/ingress-nginx)' engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/nginx-ingress.md` returns ≥ 1 match
 
 ### VAL-INGRESS-004: nginx-ingress scenario YAMLs exist (≥ 3 variants)
 At least three scenario files exist matching `examples/sample-product-chart/chart-test/scenarios/ingress-controllers-nginx-ingress-*.yaml`, covering basic, snippet-annotations, default-backend, and canary variants.
@@ -33,9 +33,9 @@ Tool: bash
 Evidence: terminal-output of `ls examples/sample-product-chart/chart-test/scenarios/ingress-controllers-nginx-ingress-*.yaml | wc -l` ≥ 3
 
 ### VAL-INGRESS-005: contour primer exists and documents required preinstall_items
-The primer at `engine/skills/chart-test-swarm/references/integrations/ingress-controllers/contour.md` exists, is non-empty, and documents the `bitnami/contour` (or `projectcontour/contour`) Helm chart preinstall, what Contour does, when to use HTTPProxy CRD vs classic Ingress, and how TLS delegation works.
+The primer at `engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/contour.md` exists, is non-empty, and documents the `bitnami/contour` (or `projectcontour/contour`) Helm chart preinstall, what Contour does, when to use HTTPProxy CRD vs classic Ingress, and how TLS delegation works.
 Tool: bash
-Evidence: file(`engine/skills/chart-test-swarm/references/integrations/ingress-controllers/contour.md`), terminal-output of `grep -E '^- chart: .*/contour' engine/skills/chart-test-swarm/references/integrations/ingress-controllers/contour.md` returns ≥ 1 match
+Evidence: file(`engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/contour.md`), terminal-output of `grep -E '^- chart: .*/contour' engine/skills/helm-testgrid-matrix/references/integrations/ingress-controllers/contour.md` returns ≥ 1 match
 
 ### VAL-INGRESS-006: contour scenario YAMLs exist (≥ 3 variants)
 At least three scenario files exist matching `examples/sample-product-chart/chart-test/scenarios/ingress-controllers-contour-*.yaml`, covering basic-httpproxy, tls-delegation, rate-limit, and (optionally) jwt-auth variants.
@@ -45,7 +45,7 @@ Evidence: terminal-output of `ls examples/sample-product-chart/chart-test/scenar
 ### Variant execution assertions (traefik)
 
 ### VAL-INGRESS-007: traefik-basic scenario routes HTTP traffic through the controller
-Running `bash engine/scripts/run-scenario.sh examples/sample-product-chart/chart-test/scenarios/ingress-controllers-traefik-basic.yaml` against a `chart-test-swarm-<test-id>` kind cluster results in `status: PASS`. An in-cluster `curl -H "Host: sample.test.local" http://<traefik-pod-ip>/` returns `HTTP/1.1 200 OK` with a body served by the product chart's pod (containing the chart's default response payload). Without the `Host:` header, the same curl returns the Traefik 404.
+Running `bash engine/scripts/run-scenario.sh examples/sample-product-chart/chart-test/scenarios/ingress-controllers-traefik-basic.yaml` against a `helm-testgrid-matrix-<test-id>` kind cluster results in `status: PASS`. An in-cluster `curl -H "Host: sample.test.local" http://<traefik-pod-ip>/` returns `HTTP/1.1 200 OK` with a body served by the product chart's pod (containing the chart's default response payload). Without the `Host:` header, the same curl returns the Traefik 404.
 Tool: run-scenario.sh
 Evidence: file(`reports/run-*/scenario-ingress-controllers-traefik-basic-*/result.yaml`) with `status: PASS`, curl-response(headers: `HTTP/1.1 200 OK`; body matches the chart's response signature), terminal-output of `kubectl -n sample get ingress` (or `kubectl -n sample get ingressroute`) shows the routing resource
 
@@ -55,7 +55,7 @@ Tool: curl
 Evidence: file(`reports/run-*/scenario-ingress-controllers-traefik-tls-passthrough-*/result.yaml`) with `status: PASS`, terminal-output of `openssl s_client -connect <traefik-pod-ip>:443 -servername sample.test.local </dev/null 2>/dev/null | openssl x509 -noout -subject` matches the backend pod's cert subject
 
 ### VAL-INGRESS-009: traefik-middleware-chain scenario applies declared middleware
-Running `ingress-controllers-traefik-middleware-chain.yaml` via `run-scenario.sh` results in `status: PASS`. The IngressRoute references at least one Middleware CR (e.g. `headers` or `stripPrefix`). A curl through the controller shows the *effect* of the middleware: e.g. with a `headers` middleware adding `X-Test: chart-test-swarm`, the response includes that header; with a `stripPrefix` middleware, the backend log shows the stripped path. Without the middleware reference, the same curl does not exhibit the effect.
+Running `ingress-controllers-traefik-middleware-chain.yaml` via `run-scenario.sh` results in `status: PASS`. The IngressRoute references at least one Middleware CR (e.g. `headers` or `stripPrefix`). A curl through the controller shows the *effect* of the middleware: e.g. with a `headers` middleware adding `X-Test: helm-testgrid-matrix`, the response includes that header; with a `stripPrefix` middleware, the backend log shows the stripped path. Without the middleware reference, the same curl does not exhibit the effect.
 Tool: curl
 Evidence: file(`reports/run-*/scenario-ingress-controllers-traefik-middleware-chain-*/result.yaml`) with `status: PASS`, curl-response(headers includes the added header OR backend log shows stripped path), kubectl-output(`kubectl get middleware -n sample`) lists the declared middlewares
 
@@ -79,7 +79,7 @@ Evidence: file(`reports/run-*/scenario-ingress-controllers-nginx-ingress-snippet
 ### VAL-INGRESS-013: nginx-ingress-default-backend scenario serves a custom 404 for unmatched hosts
 Running `ingress-controllers-nginx-ingress-default-backend.yaml` via `run-scenario.sh` results in `status: PASS`. The nginx controller is configured (via preinstall values OR an additional Deployment + Service named in `defaultBackend.service.name`) to use a custom default backend. An in-cluster `curl http://<nginx-controller-pod-ip>/` (with NO Host header matching any Ingress) returns the custom-backend's distinctive response body (NOT nginx's stock `default backend - 404`).
 Tool: curl
-Evidence: file(`reports/run-*/scenario-ingress-controllers-nginx-ingress-default-backend-*/result.yaml`) with `status: PASS`, curl-response(body contains the custom default backend's signature string, e.g. `chart-test-swarm-default-backend`), kubectl-output(`kubectl -n ingress-nginx get deploy <default-backend-name>`) returns a Deployment
+Evidence: file(`reports/run-*/scenario-ingress-controllers-nginx-ingress-default-backend-*/result.yaml`) with `status: PASS`, curl-response(body contains the custom default backend's signature string, e.g. `helm-testgrid-matrix-default-backend`), kubectl-output(`kubectl -n ingress-nginx get deploy <default-backend-name>`) returns a Deployment
 
 ### VAL-INGRESS-014: nginx-ingress-canary scenario splits traffic in measurable proportions
 Running `ingress-controllers-nginx-ingress-canary.yaml` via `run-scenario.sh` results in `status: PASS`. Two Ingress resources exist for the same host; one carries `nginx.ingress.kubernetes.io/canary: "true"` plus `nginx.ingress.kubernetes.io/canary-weight: "20"` (or similar). A scripted set of 100 in-cluster curl probes against the controller routes between 10–30 of those requests to the canary backend and the remainder to the stable backend (validating the weight-driven split is *measurable*, not silently absent).

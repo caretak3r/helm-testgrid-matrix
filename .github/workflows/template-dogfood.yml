@@ -1,6 +1,6 @@
 # Dogfoods the shipped consumer CI template (engine/templates/ci/github-pr.yml)
 # against examples/sample-product-chart so the template semantics can never
-# silently rot again (chart-test-swarm-wg9 / 5dw).
+# silently rot again (helm-testgrid-matrix-wg9 / 5dw).
 #
 # This mirrors the template's steps rather than copying it blindly: this repo
 # is both consumer and engine, so there is a single checkout instead of the

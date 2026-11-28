@@ -85,7 +85,7 @@ if ! KIND_NETWORK=$(docker network inspect "${KIND_NETWORK_NAME}" 2>/dev/null); 
   exit 1
 fi
 NETWORK_OWNER=$(printf '%s' "${KIND_NETWORK}" | jq -r \
-  '.[0].Labels["chart-test-swarm.owner"] // empty')
+  '.[0].Labels["helm-testgrid-matrix.owner"] // empty')
 if [ "${NETWORK_OWNER}" != "${KIND_CLUSTER_NAME}" ]; then
   echo "FAIL: Docker network ${KIND_NETWORK_NAME} is not owned by cluster ${KIND_CLUSTER_NAME}" >&2
   exit 1
@@ -259,7 +259,7 @@ fi
 echo "==> Probing LB endpoint from owned Docker bridge ${KIND_NETWORK_NAME} (expect 200)"
 PROBE_CONTAINER_ID=$(docker create \
   --network "${KIND_NETWORK_NAME}" \
-  --label "chart-test-swarm.owner=${KIND_CLUSTER_NAME}" \
+  --label "helm-testgrid-matrix.owner=${KIND_CLUSTER_NAME}" \
   --entrypoint curl \
   "${CURL_IMAGE}" \
   -sS -o /dev/null -w '%{http_code}' --max-time 15 \
@@ -269,7 +269,7 @@ if [[ ! "${PROBE_CONTAINER_ID}" =~ ^[0-9a-f]{12,64}$ ]]; then
   exit 1
 fi
 PROBE_OWNER=$(docker container inspect "${PROBE_CONTAINER_ID}" | jq -r \
-  '.[0].Config.Labels["chart-test-swarm.owner"] // empty')
+  '.[0].Config.Labels["helm-testgrid-matrix.owner"] // empty')
 if [ "${PROBE_OWNER}" != "${KIND_CLUSTER_NAME}" ]; then
   echo "FAIL: Docker probe container ownership does not match cluster ${KIND_CLUSTER_NAME}" >&2
   exit 1

@@ -34,9 +34,9 @@ All verified executable on this machine; init.sh re-checks every session:
 
 ## Critical Environment Variables
 
-- **`CTS_LLM_CMD`** — REQUIRED for M10 (llm-generator). Path/command to the host droid/agent CLI used by `chart-test-swarm generate {pick,author,explore}`. Workers MUST NOT hardcode an LLM endpoint. For tests, point this at `engine/testgrid/tests/stubs/llm-stub.sh`.
+- **`CTS_LLM_CMD`** — REQUIRED for M10 (llm-generator). Path/command to the host droid/agent CLI used by `helm-testgrid-matrix generate {pick,author,explore}`. Workers MUST NOT hardcode an LLM endpoint. For tests, point this at `engine/testgrid/tests/stubs/llm-stub.sh`.
 - **`PROVIDER`** — used by `cluster-up.sh` / `cluster-down.sh`. Values: `kind` (default), `minikube`, `k3d`. Other values (`eks`, `gke`, `aks`, `vcluster`) are present in the schema enum but MUST NOT be invoked from this machine.
-- **`CLUSTER_NAME`** — used by every cluster-touching engine script. MUST match `^chart-test-swarm-[a-z0-9-]+$`. The bare prefix `chart-test-swarm` (no suffix) is INVALID.
+- **`CLUSTER_NAME`** — used by every cluster-touching engine script. MUST match `^helm-testgrid-matrix-[a-z0-9-]+$`. The bare prefix `helm-testgrid-matrix` (no suffix) is INVALID.
 - **`KEEP_CLUSTER`** — default behavior keeps cluster around after `run-scenario.sh` for debugging. `KEEP_CLUSTER=0` tears it down. F1.1 covers both branches.
 - **`LLM_STUB_PLAN`** — only used in pytest tests. Comma-separated `iter<N>=<plan>` entries that drive the test stub at `engine/testgrid/tests/stubs/llm-stub.sh`.
 
@@ -58,11 +58,11 @@ The current codebase has `mapfile` in `dispatch-swarm.sh` (~line 42) and `aggreg
 
 Scenarios live at `examples/sample-product-chart/chart-test/scenarios/*.yaml`.
 
-The configuration in `examples/sample-product-chart/chart-test-swarm.yaml` sets `scenarios_dir: chart-test/scenarios`. The bare `examples/sample-product-chart/scenarios/` path is OBSOLETE — never use it.
+The configuration in `examples/sample-product-chart/helm-testgrid-matrix.yaml` sets `scenarios_dir: chart-test/scenarios`. The bare `examples/sample-product-chart/scenarios/` path is OBSOLETE — never use it.
 
 ## Integration Primer Path Convention
 
-Post-F1.3, integration primers live at `engine/skills/chart-test-swarm/references/integrations/<category>/<integration>.md` where `<category>` is one of: `certificates`, `ingress-controllers`, `gateway-api`, `service-mesh`, `policy`, `cloud-native`.
+Post-F1.3, integration primers live at `engine/skills/helm-testgrid-matrix/references/integrations/<category>/<integration>.md` where `<category>` is one of: `certificates`, `ingress-controllers`, `gateway-api`, `service-mesh`, `policy`, `cloud-native`.
 
 Pre-F1.3 (before mission run): the 6 existing primers live at the top level of `references/integrations/`. F1.3 is a pure-rename feature; workers running M3+ depend on F1.3 having merged.
 

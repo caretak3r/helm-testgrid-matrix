@@ -60,7 +60,7 @@ mechanisms:                                   # rollup labels for the dashboard
 Every path field — `cluster.config`, `cluster.preinstall[].values` (if a
 string), `product.chart`, `product.values`, `asserts[].path` — is
 resolved relative to the **project root** (the directory containing
-`chart-test-swarm.yaml`). The engine walks up from the scenario file
+`helm-testgrid-matrix.yaml`). The engine walks up from the scenario file
 to find it.
 
 ## Built-in assertion types

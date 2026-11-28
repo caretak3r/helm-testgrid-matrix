@@ -1,19 +1,13 @@
 ---
 name: chart-test-swarm
 description: |
-  Generate and run integration-test scenarios for a Helm chart against
-  customer-shaped clusters. Use when the user is inside a Helm chart
-  repository and asks to "test this chart with <X>", "add a scenario for
-  <X>", "see if this chart works with <X>", or types "/chart-test-swarm
-  <verb>". Introspects the chart templates to decide if the integration is
-  structurally POSSIBLE before generating anything. Ships with a
-  cert-manager primer; gateway-api, traefik, opa-gatekeeper, and istio
-  (mesh + ingress) are added by dropping a primer in
-  references/integrations/<category>/. By default, after you confirm the generated
-  artifacts, it spins up a local kind cluster, installs prereqs, deploys
-  the chart, runs asserts, and refreshes the dashboard — mirroring
-  helm-swarm-test's end-to-end discipline. Pass diff-only / --dry-run to
-  stop after writing artifacts. Bundles its own runner — no external repo.
+  Scan a Helm chart, select matching integration primers, and test the chart
+  on isolated local clusters. Use for "test this chart", "test this chart
+  with <X>", or "/chart-test-swarm <verb>". With no named integration,
+  `test` scans and runs the matching local integrations without per-item
+  prompts. `scan` only shows the plan; `new <integration>` generates and
+  runs one scenario. Bundles its own runner; read the workflow for
+  mode-specific prerequisites. Docker, kind, and kubectl are for live runs.
 allowed-tools: [Read, Write, Edit, Bash, Grep, Glob]
 ---
 
@@ -32,7 +26,7 @@ executing. This file is just the dispatcher.
 
 - "test this chart with X", "new scenario for X", "see if this chart works
   with X", "what if customer has X"
-- `/chart-test-swarm <new|run|swarm|dashboard|init|status> [args]`
+- `/chart-test-swarm <test|scan|new|run|swarm|dashboard|init|status> [chart-directory] [args]`
 - User is in a directory tree with (or that should have) a `Chart.yaml`
 
 ## When NOT to invoke
@@ -46,6 +40,8 @@ executing. This file is just the dispatcher.
 
 | Verb | Action |
 |------|--------|
+| `scan` | List the integrations this chart should be tested against (`scripts/scan-chart.sh`). Writes nothing, touches no cluster. |
+| `test [chart-directory]` | Scan, generate, and run each matching local integration without per-item prompts. Read `references/batch-workflow.md`. |
 | `new <integration>` | Generate artifacts → (default) run end-to-end. `diff-only`/`--dry-run` stops after writing. |
 | `run <scenario-id>` | Execute an existing scenario through the engine |
 | `swarm <suite>` | Dispatch a whole suite (`pr-subset`/`nightly-full`/`customer-replica`) |
@@ -55,17 +51,16 @@ executing. This file is just the dispatcher.
 
 ## Supported integrations
 
-The live list is **whatever has a primer** in `references/integrations/<category>/`.
-Run `find references/integrations/ -name '*.md' -type f` — that directory
-tree is the source of truth.  Today: `certificates/cert-manager`.  Others
-(`ingress-controllers/traefik`, `service-mesh/istio-service-mesh`,
-`service-mesh/istio-ingress-gateway`, `gateway-api/gateway-api`,
-`policy/opa-gatekeeper`) ship as primers land.  If a user asks for one
-without a primer, report the available list and stop.
+The primer tree at `references/integrations/` is the source of truth.
+`references/signals.yaml` selects candidates from this tree; selection is
+not a compatibility verdict. If a requested primer is absent, report that
+gap instead of inventing an integration recipe.
 
 ## Phase overview
 
-Full detail in `references/workflow.md`. Halt at first FAIL / IMPOSSIBLE.
+For one integration, follow `references/workflow.md` and halt that item on
+FAIL / IMPOSSIBLE. For `test`, follow `references/batch-workflow.md`; a
+failed item does not abort the remaining integrations.
 
 | # | Phase | Output |
 |---|-------|--------|
@@ -79,24 +74,24 @@ Full detail in `references/workflow.md`. Halt at first FAIL / IMPOSSIBLE.
 | 8 | Generate helm tests (gated) | `chart/templates/tests/<id>-test.yaml` |
 | 8.5 | Generate smoke-script | `chart-test/assertions/<id>-helm-test.sh` |
 | 9 | Generate scenario | `chart-test/scenarios/<id>.yaml` |
-| 10 | **Show diff, ask mode** | write&run / write-only / abort |
+| 10 | **Review planned diff** | confirm interactively; `--yes` / `CTS_NON_INTERACTIVE=1` uses the requested mode |
 | 10.5 | Preflight (docker/kind/kubectl/helm/yq/jq) | go / no-go |
 | 11 | Spin up kind + run (`engine/scripts/run-scenario.sh`) | result.yaml |
 | 12 | Dashboard (`engine/scripts/build-dashboard.sh`) | dist/index.html |
 | 13 | Lessons-learned | `reports/.../lessons-learned.yaml` |
 
-## Discipline (full rules: `references/feasibility-discipline.md`)
+## Discipline
 
-- **Never generate after IMPOSSIBLE.** Report the blocker; touch no cluster.
-- **Never write artifacts without showing the diff first** (Phase 10).
+- **Never generate after IMPOSSIBLE.** Report the blocker; touch no cluster for that item.
+- **Review planned changes before writing.** Phase 10 defines interactive and headless behavior.
 - **Never edit the chart's own `values.yaml`.** Test config lives in
   `chart-test/fixtures/`.
-- **Helm tests must be gated** behind `{{- if .Values.chartTestSwarm.enabled }}`.
+- **Helm tests are opt-in.** Follow Phase 8's safe gate and the batch workflow's per-item testID.
 - **Preflight is non-negotiable** — prove Docker/kind/kubectl/helm/yq/jq
   before any cluster work. A missing tool is information, not a runtime
   problem to solve.
 - **No PASS without positive proof; no FAIL without a repro command.**
-- **Keep the cluster on FAIL** (`KEEP_CLUSTER=1`) so the user can triage.
+- **Cluster retention is explicit.** Single runs can keep failures; batch runs clean up their own clusters.
 - **Cite the profile** when justifying a verdict.
 - **Self-improve** — write a lessons-learned stanza each run; recurring
   pitfalls escalate into the integration primer.
@@ -105,9 +100,10 @@ Full detail in `references/workflow.md`. Halt at first FAIL / IMPOSSIBLE.
 
 - `references/workflow.md` — full phase-by-phase procedure (read first)
 - `references/scenario-schema.md` — scenario contract + provenance
-- `references/feasibility-discipline.md` — rules of engagement
+- `references/batch-workflow.md` — headless scan → generate → run loop (`test`)
 - `references/integrations/<category>/*.md` — per-integration primers (source of truth
   for supported integrations)
-- `scripts/` — locate-chart, scaffold-chart-test, introspect-chart, sync-engine
+- `references/signals.yaml` — chart signal → primer map used by `scan`
+- `scripts/` — locate-chart, scaffold-chart-test, introspect-chart, scan-chart, sync-engine
 - `assets/` — scenario + helm-test + suite-config templates
 - `engine/` — bundled runner (run-scenario, build-dashboard, asserts, testgrid)

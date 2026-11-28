@@ -1,0 +1,65 @@
+# Chart signal -> integration primers to test the chart against.
+#
+# scripts/introspect-chart.sh emits the signals; scripts/scan-chart.sh joins
+# them with this map. Primer paths are relative to integrations/, without .md.
+# A primer can sit under more than one signal.
+#
+# engine/scripts/tests/chart-scan.bats fails when a primer has no signal here
+# or when an entry names a primer that does not exist.
+signals:
+  ingress:                # chart has an Ingress template
+    - ingress-controllers/nginx-ingress
+    - ingress-controllers/kong
+    - ingress-controllers/traefik
+    - ingress-controllers/contour
+    - service-mesh/istio-ingress-gateway
+    - cni/cilium
+    - networking/ingress-lb/aws-load-balancer-controller
+    - networking/ingress-lb/azure-lb
+    - networking/ingress-lb/gcp-lb
+  gateway-api:            # Gateway or *Route template
+    - gateway-api/gateway-api
+    - gateway-api/envoy-gateway
+    - gateway-api/istio-gateway-api
+    - gateway-api/contour-gateway-api
+    - networking/ingress-lb/aws-load-balancer-controller
+    - networking/ingress-lb/gcp-lb
+  network-policy:         # NetworkPolicy template
+    - cni/cilium
+  persistent-storage:     # PVC template or volumeClaimTemplates
+    - storage/csi/aws-ebs-csi
+    - storage/csi/azure-disk-file-csi
+    - storage/csi/gcp-pd-csi
+  load-balancer:          # Service type is LoadBalancer or set from values
+    - ingress-controllers/metallb
+    - networking/ingress-lb/aws-load-balancer-controller
+    - networking/ingress-lb/azure-lb
+    - networking/ingress-lb/gcp-lb
+  workload:               # any pod-owning kind
+    - service-mesh/istio-service-mesh
+    - service-mesh/istio-ambient
+    - service-mesh/istio-egress
+    - service-mesh/istio-ingress-gateway
+    - service-mesh/linkerd
+    - policy/opa-gatekeeper
+    - policy/kyverno
+    - cloud-native/eks
+    - cloud-native/aks
+    - cloud-native/gke
+  tls:                    # chart references TLS or certificates
+    - certificates/cert-manager
+    - certificates/manual-tls-secret
+    - certificates/mounted-tls-certs
+
+# These primers need a real cloud. They cannot run on kind, so the plan marks
+# them tier=authored-only and a scan must never report them as proven.
+authored_only:
+  - cloud-native/eks
+  - cloud-native/aks
+  - cloud-native/gke
+  - networking/ingress-lb/aws-load-balancer-controller
+  - networking/ingress-lb/azure-lb
+  - networking/ingress-lb/gcp-lb
+  - storage/csi/aws-ebs-csi
+  - storage/csi/azure-disk-file-csi
+  - storage/csi/gcp-pd-csi

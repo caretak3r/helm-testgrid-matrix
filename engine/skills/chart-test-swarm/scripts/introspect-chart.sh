@@ -42,6 +42,27 @@ if [ -d "$CHART_DIR/templates/tests" ] && [ -n "$(ls -A "$CHART_DIR/templates/te
   already_has_tests=true
 fi
 
+# Every literal top-level kind in template source. Source, not `helm template`:
+# most charts ship Ingress/HTTPRoute disabled, so the default render hides them.
+# shortcut: own templates only, subcharts under charts/ are not scanned; add them when a chart's testable surface lives in a subchart.
+kinds_json=$({ grep -rhE '^kind:[[:space:]]*["'\'']?[A-Za-z]' "$CHART_DIR/templates" || true; } \
+  | awk '{print $2}' | tr -d "\"'\r" | sort -u | jq -R . | jq -s .)
+
+# A StatefulSet's volumeClaimTemplates creates PVCs with no PVC kind in source
+claim_templates=false
+if grep -rqE '^[[:space:]]*volumeClaimTemplates:' "$CHART_DIR/templates"; then
+  claim_templates=true
+fi
+
+# A Service whose type is LoadBalancer or set from values
+lb_service=false
+while IFS= read -r f; do
+  if grep -qE '^[[:space:]]*type:[[:space:]]*(LoadBalancer|\{\{)' "$f"; then
+    lb_service=true
+    break
+  fi
+done < <(grep -rlE '^kind:[[:space:]]*["'\'']?Service["'\'']?[[:space:]]*$' "$CHART_DIR/templates" || true)
+
 # Per-template analysis
 pod_kinds=()
 templates_buf="["
@@ -105,11 +126,31 @@ if [ ${#pod_kinds[@]} -gt 0 ]; then
   pod_kinds_json=$(printf '%s\n' "${pod_kinds[@]}" | sort -u | jq -R . | jq -s .)
 fi
 
+# Signals: what this chart has that an integration could break. Each one keys
+# a primer list in references/signals.yaml (joined by scan-chart.sh).
+signals_json=$(jq -n \
+  --argjson k "$kinds_json" \
+  --argjson pk "$pod_kinds_json" \
+  --argjson tls "$tls_refs" \
+  --argjson ct "$claim_templates" \
+  --argjson lb "$lb_service" \
+  '[
+    ("ingress"            | select($k | index("Ingress"))),
+    ("gateway-api"        | select($k | any(test("^(Gateway|(HTTP|GRPC|TLS|TCP|UDP)Route)$")))),
+    ("network-policy"     | select($k | index("NetworkPolicy"))),
+    ("persistent-storage" | select($ct or ($k | index("PersistentVolumeClaim")))),
+    ("load-balancer"      | select($lb)),
+    ("workload"           | select($pk | length > 0)),
+    ("tls"                | select($tls))
+  ]')
+
 jq -n \
   --arg cd "$CHART_DIR" \
   --arg n "$name" \
   --arg v "$version" \
   --argjson pk "$pod_kinds_json" \
+  --argjson k "$kinds_json" \
+  --argjson sig "$signals_json" \
   --argjson tpls "$templates_buf" \
   --argjson aht "$already_has_tests" \
   --argjson tls "$tls_refs" \
@@ -119,6 +160,8 @@ jq -n \
     name: $n,
     version: $v,
     pod_owning_kinds: $pk,
+    kinds: $k,
+    signals: $sig,
     templates: $tpls,
     already_has_helm_tests: $aht,
     tls_references_found: $tls,

@@ -4,18 +4,18 @@
 # enforcement on live Kubernetes clusters.
 #
 # This assert goes beyond mere presence of a PeerAuthentication or mesh policy
-# object: it actually probes traffic to prove mTLS is negotiated AND plaintext
-# is rejected when STRICT mTLS is configured.
+# object: it probes both traffic paths to prove differential STRICT enforcement.
 #
 # PASS requires BOTH:
-#   1. A non-mesh (plaintext) probe pod is REJECTED — plaintext HTTP to the
-#      product Service fails under STRICT mTLS (timeout / 000 / 503).
-#   2. An in-mesh probe pod (with sidecar injection) reaches the product
-#      Service with HTTP 200 via auto-upgraded mTLS.
+#   1. A ready non-mesh probe gets an explicit transport-level rejection from
+#      the product Service's ClusterIP.
+#   2. An injected in-mesh probe reaches that same ClusterIP with HTTP 200.
+# Positive proxy counters are reported as optional negotiation telemetry; their
+# absence does not invalidate the behavioral differential.
 #
-# FAIL paths:
-#   - STRICT mTLS policy present but plaintext still succeeds (HTTP 200) —
-#     policy object exists but enforcement is absent.
+# FAIL paths include:
+#   - Any HTTP application response from the plaintext probe.
+#   - Probe creation, readiness, inspection, or exec errors.
 #
 # SKIP (non-failing): when the required platform capability is absent
 #   (no mesh installed — no PeerAuthentication CRD for Istio, no Server
@@ -28,7 +28,7 @@
 #   namespace          — required, product namespace
 #   port              — optional, default 80
 #   mesh_type         — optional, "istio" (default) or "linkerd"
-#   control_namespace — optional, default "${NAMESPACE}-plain"
+#   control_namespace — optional; when omitted, a unique namespace is created
 #   curl_image        — optional, curl image for probe (from versions config)
 #   timeout           — optional, per-probe timeout (default "120s")
 set -euo pipefail
@@ -42,7 +42,7 @@ SCENARIO="$1"; IDX="$2"
 NS=$(yq ".asserts[$IDX].namespace" "$SCENARIO")
 PORT=$(yq ".asserts[$IDX].port // 80" "$SCENARIO")
 MESH_TYPE=$(yq ".asserts[$IDX].mesh_type // \"istio\"" "$SCENARIO")
-CTRL_NS=$(yq ".asserts[$IDX].control_namespace // \"${NS}-plain\"" "$SCENARIO")
+CONFIGURED_CTRL_NS=$(yq ".asserts[$IDX].control_namespace // \"\"" "$SCENARIO")
 CURL_IMAGE=$(yq ".asserts[$IDX].curl_image // \"quay.io/curl/curl:8.20.0\"" "$SCENARIO")
 PTIMEOUT=$(yq ".asserts[$IDX].timeout // \"120s\"" "$SCENARIO")
 RELEASE="${RELEASE:-$(yq '.product.release' "$SCENARIO")}"
@@ -91,14 +91,14 @@ case "${MESH_TYPE}" in
   istio)
     # Check for a STRICT PeerAuthentication in the product namespace
     pa_strict=$(kctl -n "${NS}" get peerauthentication -o json 2>/dev/null | \
-      jq '[.items[] | select(.spec.mtls.mode == "STRICT")] | length' 2>/dev/null || echo "0")
+      jq '[.items[] | select(.spec.mtls.mode == "STRICT")] | length' 2>/dev/null) || pa_strict=0
     if [ "${pa_strict:-0}" -gt 0 ]; then
       STRICT_POLICY_FOUND=1
       echo "  Found ${pa_strict} STRICT PeerAuthentication(s) in namespace ${NS}"
     else
       # Fallback: check for mesh-wide STRICT PeerAuthentication (root namespace or istio-system)
       pa_meshwide=$(kctl -n istio-system get peerauthentication -o json 2>/dev/null | \
-        jq '[.items[] | select(.spec.mtls.mode == "STRICT")] | length' 2>/dev/null || echo "0")
+        jq '[.items[] | select(.spec.mtls.mode == "STRICT")] | length' 2>/dev/null) || pa_meshwide=0
       if [ "${pa_meshwide:-0}" -gt 0 ]; then
         STRICT_POLICY_FOUND=1
         echo "  Found ${pa_meshwide} mesh-wide STRICT PeerAuthentication(s) in istio-system"
@@ -109,7 +109,7 @@ case "${MESH_TYPE}" in
     if [ "$STRICT_POLICY_FOUND" -eq 0 ]; then
       # Also check if there's a default mesh-wide policy in the root namespace
       pa_root=$(kctl get peerauthentication --all-namespaces -o json 2>/dev/null | \
-        jq '[.items[] | select(.spec.mtls.mode == "STRICT")] | length' 2>/dev/null || echo "0")
+        jq '[.items[] | select(.spec.mtls.mode == "STRICT")] | length' 2>/dev/null) || pa_root=0
       if [ "${pa_root:-0}" -gt 0 ]; then
         STRICT_POLICY_FOUND=1
         echo "  Found ${pa_root} STRICT PeerAuthentication(s) cluster-wide"
@@ -123,7 +123,7 @@ case "${MESH_TYPE}" in
       # Linkerd auto-injects proxies and enforces mTLS by default.
       # Check for any Server resource that would indicate explicit policy,
       # but mTLS is implicitly STRICT in Linkerd.
-      srv_count=$(kctl -n "${NS}" get servers -o name 2>/dev/null | wc -l || echo "0")
+      srv_count=$(kctl -n "${NS}" get servers -o name 2>/dev/null | wc -l) || srv_count=0
       if [ "${srv_count:-0}" -gt 0 ]; then
         STRICT_POLICY_FOUND=1
         echo "  Found ${srv_count} Server resource(s) in namespace ${NS}"
@@ -168,105 +168,188 @@ fi
 PRODUCT_SVC="${SVC_NAME}.${NS}.svc.cluster.local"
 echo "Product Service: ${PRODUCT_SVC} (ClusterIP: ${SVC_IP}:${PORT})"
 
-# ── Helper: create and probe via a pod ───────────────────────────────────
+INVOCATION_ID="$(date +%s)-$$-${RANDOM}"
+NONMESH_POD="ct-mme-nonmesh-${INVOCATION_ID}"
+MESH_POD="ct-mme-mesh-${INVOCATION_ID}"
+if [ -n "$CONFIGURED_CTRL_NS" ]; then
+  CTRL_NS="$CONFIGURED_CTRL_NS"
+else
+  CTRL_NS="ct-mme-control-${INVOCATION_ID}"
+fi
+
+CTRL_NS_OWNED=0
+NONMESH_POD_OWNED=0
+MESH_POD_OWNED=0
+
+# Delete only resources whose create command completed successfully.
+cleanup_probes() {
+  cleanup_status=$?
+  trap - EXIT
+
+  if [ "$MESH_POD_OWNED" -eq 1 ]; then
+    if ! kctl -n "${NS}" delete pod "${MESH_POD}" --ignore-not-found --timeout=30s >/dev/null 2>&1; then
+      echo "WARN: failed to clean up owned pod ${NS}/${MESH_POD}" >&2
+    fi
+  fi
+  if [ "$NONMESH_POD_OWNED" -eq 1 ]; then
+    if ! kctl -n "${CTRL_NS}" delete pod "${NONMESH_POD}" --ignore-not-found --timeout=30s >/dev/null 2>&1; then
+      echo "WARN: failed to clean up owned pod ${CTRL_NS}/${NONMESH_POD}" >&2
+    fi
+  fi
+  if [ "$CTRL_NS_OWNED" -eq 1 ]; then
+    if ! kctl delete namespace "${CTRL_NS}" --ignore-not-found --timeout=30s >/dev/null 2>&1; then
+      echo "WARN: failed to clean up owned namespace ${CTRL_NS}" >&2
+    fi
+  fi
+
+  exit "$cleanup_status"
+}
+trap 'cleanup_probes' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# The remote shell always exits successfully after curl and prints both values.
+# A non-zero kubectl exec status therefore identifies exec/setup failure.
 probe_via_pod() {
   local pod_ns="$1"
   local pod_name="$2"
 
-  local raw_code
-  raw_code=$(kctl -n "${pod_ns}" exec "${pod_name}" -- \
-    curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
-      "http://${PRODUCT_SVC}:${PORT}/" 2>/dev/null || echo "000")
-
-  local code
-  code=$(parse_http_code "$raw_code" 2>/dev/null || echo "$raw_code")
-  printf '%s' "$code"
+  kctl -n "${pod_ns}" exec "${pod_name}" -c "${pod_name}" -- \
+    sh -c "
+      http_code=\$(curl -sS -o /dev/null -w \"%{http_code}\" --max-time 15 \"\$1\")
+      curl_exit=\$?
+      printf 'curl_exit=%s http_code=%s\n' \"\$curl_exit\" \"\$http_code\"
+    " sh "http://${SVC_IP}:${PORT}/"
 }
 
-# ── Cleanup helper (defined early so FAIL paths can call it) ────────────
-cleanup_probes() {
-  kctl -n "${CTRL_NS}" delete pod ct-mme-nonmesh --ignore-not-found --timeout=30s 2>/dev/null || true
-  kctl -n "${NS}" delete pod ct-mme-mesh --ignore-not-found --timeout=30s 2>/dev/null || true
-  kctl delete namespace "${CTRL_NS}" --ignore-not-found --timeout=30s 2>/dev/null || true
-}
-
-# ── Phase 1: Set up control namespace + non-mesh probe pod ──────────────
 echo ""
-echo "==> Phase 1: Setting up non-mesh control namespace ${CTRL_NS}"
+echo "==> Phase 1: Creating non-mesh control namespace ${CTRL_NS}"
+if ! kctl create namespace "${CTRL_NS}"; then
+  echo "FAIL: control namespace ${CTRL_NS} must be newly created for this assertion" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+CTRL_NS_OWNED=1
 
-kctl create namespace "${CTRL_NS}" --dry-run=client -o yaml 2>/dev/null | \
-  kctl apply -f - 2>/dev/null || true
-
-echo "==> Creating non-mesh probe pod in ${CTRL_NS}"
-kctl -n "${CTRL_NS}" delete pod ct-mme-nonmesh --ignore-not-found --timeout=30s 2>/dev/null || true
-
-kctl -n "${CTRL_NS}" run ct-mme-nonmesh --restart=Never \
+echo "==> Creating non-mesh probe pod ${CTRL_NS}/${NONMESH_POD}"
+if ! kctl -n "${CTRL_NS}" run "${NONMESH_POD}" --restart=Never \
   --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" -- \
-  sleep 300 2>/dev/null || true
+  sleep 300; then
+  echo "FAIL: could not create non-mesh probe pod ${CTRL_NS}/${NONMESH_POD}" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+NONMESH_POD_OWNED=1
 
 echo "  Waiting for non-mesh probe pod to be ready (${PTIMEOUT} max)"
-kctl -n "${CTRL_NS}" wait pod ct-mme-nonmesh --for=condition=Ready --timeout="${PTIMEOUT}" 2>/dev/null || {
-  echo "WARN: non-mesh probe pod not ready within timeout; attempting exec anyway"
-}
+if ! kctl -n "${CTRL_NS}" wait pod "${NONMESH_POD}" \
+  --for=condition=Ready --timeout="${PTIMEOUT}"; then
+  echo "FAIL: non-mesh probe pod ${CTRL_NS}/${NONMESH_POD} did not become Ready" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+
+if ! NONMESH_CONTAINERS=$(kctl -n "${CTRL_NS}" get pod "${NONMESH_POD}" \
+  -o jsonpath='{.spec.containers[*].name} {.spec.initContainers[*].name}'); then
+  echo "FAIL: could not inspect the non-mesh probe pod" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+if echo "$NONMESH_CONTAINERS" | grep -Eq '(^|[[:space:]])(istio-proxy|linkerd-proxy)([[:space:]]|$)'; then
+  echo "FAIL: control probe pod was mesh-injected and cannot prove plaintext rejection" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
 
 # ── Phase 2: Non-mesh (plaintext) probe — MUST be rejected under STRICT ──
 echo ""
-echo "==> Phase 2: Non-mesh plaintext probe (expect REJECTION)"
-NONMESH_CODE=""
-NONMESH_CODE=$(probe_via_pod "${CTRL_NS}" "ct-mme-nonmesh")
-
-echo "Non-mesh plaintext HTTP code: ${NONMESH_CODE}"
-
-if [ "${NONMESH_CODE}" = "000" ] || [ "${NONMESH_CODE}" = "028" ]; then
-  echo "PASS: non-mesh plaintext probe REJECTED (code=${NONMESH_CODE})"
-elif [ "${NONMESH_CODE}" = "200" ]; then
-  echo "FAIL: STRICT mTLS policy present but plaintext still succeeds — mTLS enforcement NOT working" >&2
-  cleanup_probes
+echo "==> Phase 2: Non-mesh plaintext probe (expect transport rejection)"
+NONMESH_RESULT=""
+if ! NONMESH_RESULT=$(probe_via_pod "${CTRL_NS}" "${NONMESH_POD}"); then
+  echo "FAIL: could not execute the non-mesh plaintext probe" >&2
   echo "ASSERTION_RESULT: FAIL"
   exit 1
+fi
+if [[ "$NONMESH_RESULT" =~ ^curl_exit=([0-9]+)[[:space:]]http_code=([0-9]{3})$ ]]; then
+  NONMESH_CURL_EXIT="${BASH_REMATCH[1]}"
+  NONMESH_CODE="${BASH_REMATCH[2]}"
 else
-  # Any non-200 code (503, 404, etc.) from the mesh proxy means rejection
-  echo "PASS: non-mesh plaintext probe REJECTED by mesh proxy (code=${NONMESH_CODE})"
+  echo "FAIL: malformed non-mesh probe result: ${NONMESH_RESULT}" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
 fi
 
-# ── Phase 3: Create in-mesh probe pod (with sidecar) ────────────────────
-echo ""
-echo "==> Phase 3: Setting up in-mesh probe pod"
+echo "Non-mesh plaintext probe: curl exit ${NONMESH_CURL_EXIT}, HTTP code ${NONMESH_CODE}"
 
-kctl -n "${NS}" delete pod ct-mme-mesh --ignore-not-found --timeout=30s 2>/dev/null || true
-
-case "${MESH_TYPE}" in
-  istio)
-    # Wait for Istio sidecar injector webhook to be ready before creating the probe pod.
-    echo "  Waiting for istio-sidecar-injector webhook (up to 60s)"
-    for _wi in $(seq 1 20); do
-      if kctl get mutatingwebhookconfiguration istio-sidecar-injector >/dev/null 2>&1; then
-        echo "  istio-sidecar-injector webhook registered"
-        break
-      fi
-      [ "$_wi" -eq 20 ] && echo "  WARN: istio-sidecar-injector webhook not found after 60s"
-      sleep 3
-    done
-    sleep 5
-    # Istio: request sidecar injection via annotation
-    kctl -n "${NS}" run ct-mme-mesh --restart=Never \
-      --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" \
-      --overrides='{"metadata":{"annotations":{"sidecar.istio.io/inject":"true"}}}' -- \
-      sleep 300 2>/dev/null || true
+# curl 35/52/55/56 are TLS-connect, empty-reply, send, and receive/reset
+# failures. Requiring HTTP 000 prevents an application response from passing.
+case "${NONMESH_CURL_EXIT}:${NONMESH_CODE}" in
+  35:000|52:000|55:000|56:000)
+    echo "PASS: non-mesh plaintext probe REJECTED at the transport layer (curl_exit=${NONMESH_CURL_EXIT}, http_code=${NONMESH_CODE})"
     ;;
-  linkerd)
-    # Linkerd: injection is namespace-scoped; pod inherits the annotation
-    kctl -n "${NS}" run ct-mme-mesh --restart=Never \
-      --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" \
-      --annotations="linkerd.io/inject=enabled" -- \
-      sleep 300 2>/dev/null || true
+  0:*)
+    echo "FAIL: plaintext probe reached the HTTP application (HTTP ${NONMESH_CODE}); mTLS transport rejection is not proven" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
+    ;;
+  *)
+    echo "FAIL: plaintext probe failed without a documented mTLS transport rejection (curl_exit=${NONMESH_CURL_EXIT}, http_code=${NONMESH_CODE})" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
     ;;
 esac
 
+# ── Phase 3: Create in-mesh probe pod (with sidecar) ────────────────────
+echo ""
+echo "==> Phase 3: Setting up in-mesh probe pod ${NS}/${MESH_POD}"
+
+case "${MESH_TYPE}" in
+  istio)
+    echo "  Waiting for istio-sidecar-injector webhook (up to 60s)"
+    WEBHOOK_READY=0
+    for _wi in $(seq 1 20); do
+      if kctl get mutatingwebhookconfiguration istio-sidecar-injector >/dev/null 2>&1; then
+        WEBHOOK_READY=1
+        echo "  istio-sidecar-injector webhook registered"
+        break
+      fi
+      sleep 3
+    done
+    if [ "$WEBHOOK_READY" -eq 0 ]; then
+      echo "FAIL: istio-sidecar-injector webhook not found after 60s" >&2
+      echo "ASSERTION_RESULT: FAIL"
+      exit 1
+    fi
+    sleep 5
+    if ! kctl -n "${NS}" run "${MESH_POD}" --restart=Never \
+      --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" \
+      --overrides='{"metadata":{"annotations":{"sidecar.istio.io/inject":"true"}}}' -- \
+      sleep 300; then
+      echo "FAIL: could not create in-mesh probe pod ${NS}/${MESH_POD}" >&2
+      echo "ASSERTION_RESULT: FAIL"
+      exit 1
+    fi
+    ;;
+  linkerd)
+    if ! kctl -n "${NS}" run "${MESH_POD}" --restart=Never \
+      --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" \
+      --annotations="linkerd.io/inject=enabled" -- \
+      sleep 300; then
+      echo "FAIL: could not create in-mesh probe pod ${NS}/${MESH_POD}" >&2
+      echo "ASSERTION_RESULT: FAIL"
+      exit 1
+    fi
+    ;;
+esac
+MESH_POD_OWNED=1
+
 echo "  Waiting for in-mesh probe pod to be ready (${PTIMEOUT} max)"
-kctl -n "${NS}" wait pod ct-mme-mesh --for=condition=Ready --timeout="${PTIMEOUT}" 2>/dev/null || {
-  echo "WARN: in-mesh probe pod not ready within timeout; attempting exec anyway"
-}
+if ! kctl -n "${NS}" wait pod "${MESH_POD}" \
+  --for=condition=Ready --timeout="${PTIMEOUT}"; then
+  echo "FAIL: in-mesh probe pod ${NS}/${MESH_POD} did not become Ready" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
 
 # ── Phase 3b: Verify sidecar injection ──────────────────────────────────
 echo ""
@@ -276,8 +359,18 @@ SIDECAR_FOUND=0
 # Check BOTH spec.containers and spec.initContainers for the sidecar.
 # Istio 1.25+ on K8s 1.28+ uses native sidecar injection (initContainer
 # with restartPolicy=Always), so istio-proxy appears in spec.initContainers.
-REG_CONTAINERS=$(kctl -n "${NS}" get pod ct-mme-mesh -o jsonpath='{.spec.containers[*].name}' 2>/dev/null || echo "")
-INIT_CONTAINERS=$(kctl -n "${NS}" get pod ct-mme-mesh -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null || echo "")
+if ! REG_CONTAINERS=$(kctl -n "${NS}" get pod "${MESH_POD}" \
+  -o jsonpath='{.spec.containers[*].name}'); then
+  echo "FAIL: could not inspect regular containers for in-mesh probe pod" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+if ! INIT_CONTAINERS=$(kctl -n "${NS}" get pod "${MESH_POD}" \
+  -o jsonpath='{.spec.initContainers[*].name}'); then
+  echo "FAIL: could not inspect init containers for in-mesh probe pod" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
 ALL_CONTAINERS="${REG_CONTAINERS} ${INIT_CONTAINERS}"
 CONTAINER_COUNT=$(echo "$ALL_CONTAINERS" | wc -w | tr -d ' ')
 if [ "${CONTAINER_COUNT:-0}" -ge 2 ] && echo "$ALL_CONTAINERS" | grep -q "istio-proxy\|linkerd-proxy"; then
@@ -293,74 +386,74 @@ fi
 # ── Phase 4: In-mesh probe — MUST succeed over auto-upgraded mTLS ────────
 echo ""
 echo "==> Phase 4: In-mesh probe (expect HTTP 200 via auto-upgraded mTLS)"
-MESH_CODE=""
-MESH_CODE=$(probe_via_pod "${NS}" "ct-mme-mesh")
-
-echo "In-mesh probe HTTP code: ${MESH_CODE}"
-
-if [ "${MESH_CODE}" = "200" ]; then
-  echo "PASS: in-mesh probe reached product Service with HTTP 200 via auto-upgraded mTLS"
+MESH_RESULT=""
+if ! MESH_RESULT=$(probe_via_pod "${NS}" "${MESH_POD}"); then
+  echo "FAIL: could not execute the in-mesh probe" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+if [[ "$MESH_RESULT" =~ ^curl_exit=([0-9]+)[[:space:]]http_code=([0-9]{3})$ ]]; then
+  MESH_CURL_EXIT="${BASH_REMATCH[1]}"
+  MESH_CODE="${BASH_REMATCH[2]}"
 else
-  echo "FAIL: expected HTTP 200 from in-mesh probe, got ${MESH_CODE} — mTLS or service connectivity broken" >&2
-  cleanup_probes
+  echo "FAIL: malformed in-mesh probe result: ${MESH_RESULT}" >&2
   echo "ASSERTION_RESULT: FAIL"
   exit 1
 fi
 
-# ── Phase 4b: Collect mTLS negotiation evidence from proxy/ztunnel ───────
-echo ""
-echo "==> Phase 4b: Collecting mTLS negotiation evidence"
+echo "In-mesh probe: curl exit ${MESH_CURL_EXIT}, HTTP code ${MESH_CODE}"
 
-MTLS_EVIDENCE=""
+if [ "${MESH_CURL_EXIT}" = "0" ] && [ "${MESH_CODE}" = "200" ]; then
+  echo "PASS: in-mesh probe reached product Service with HTTP 200 via auto-upgraded mTLS"
+else
+  echo "FAIL: expected curl exit 0 and HTTP 200 from in-mesh probe, got curl exit ${MESH_CURL_EXIT} and HTTP ${MESH_CODE}" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+
+# ── Phase 4b: Collect optional mTLS negotiation telemetry ───────────────
+echo ""
+echo "==> Phase 4b: Collecting optional mTLS negotiation telemetry"
+
+MTLS_EVIDENCE="unavailable"
 case "${MESH_TYPE}" in
   istio)
-    # Check Envoy stats for SSL/TLS handshakes completed on the in-mesh probe pod.
-    # The pilot-agent request/cached endpoint provides connection stats.
-    ssl_handshakes=$(kctl -n "${NS}" exec ct-mme-mesh -c istio-proxy -- \
-      pilot-agent request GET stats 2>/dev/null | \
-      grep -E 'ssl\.handshake' 2>/dev/null | head -5 || echo "")
+    _stats_raw=$(kctl -n "${NS}" exec "${MESH_POD}" -c istio-proxy -- \
+      pilot-agent request GET stats 2>/dev/null) || _stats_raw=""
+    ssl_handshakes=$(printf '%s\n' "$_stats_raw" | \
+      awk '/ssl[.]handshake/ && $NF ~ /^[0-9]+([.][0-9]+)?$/ && ($NF + 0) > 0 { if (found < 5) print; found++ }')
     if [ -n "$ssl_handshakes" ]; then
       MTLS_EVIDENCE=$(printf '%s' "$ssl_handshakes" | tr '\n' ';')
       echo "  Envoy SSL handshake stats:"
       printf '%s' "$ssl_handshakes" | while IFS= read -r line; do echo "    $line"; done
-      echo "  mTLS negotiation confirmed via Envoy ssl.handshake counters"
+      echo "  mTLS negotiation confirmed via positive Envoy ssl.handshake counters"
     else
-      # Fallback: try inspecting the sidecar's listeners to confirm mTLS.
-      # Use separate capture to avoid pipefail double-output issue.
-      _listeners_raw=$(kctl -n "${NS}" exec ct-mme-mesh -c istio-proxy -- \
+      _listeners_raw=$(kctl -n "${NS}" exec "${MESH_POD}" -c istio-proxy -- \
         pilot-agent request GET listeners 2>/dev/null) || _listeners_raw=""
-      listeners_mtls=0
-      if [ -n "$_listeners_raw" ]; then
-        listeners_mtls=$(printf '%s' "$_listeners_raw" | grep -c 'ssl' 2>/dev/null || echo "0")
-        # Sanitize: extract first integer only
-        listeners_mtls=$(printf '%s' "$listeners_mtls" | grep -oE '^[0-9]+' || echo "0")
+      listeners_mtls=$(printf '%s' "$_listeners_raw" | grep -c 'ssl') || listeners_mtls=0
+      if [ "$listeners_mtls" -gt 0 ]; then
+        echo "  Envoy SSL listeners: ${listeners_mtls} (configuration only; not negotiation telemetry)"
       fi
-      if [ "${listeners_mtls:-0}" -gt 0 ]; then
-        MTLS_EVIDENCE="ssl_listeners:${listeners_mtls}"
-        echo "  mTLS listeners: ${listeners_mtls} (mTLS configuration confirmed via Envoy)"
-      else
-        MTLS_EVIDENCE="sidecar_count:${CONTAINER_COUNT:-0}"
-      fi
+      echo "  mTLS negotiation telemetry unavailable: no positive Envoy ssl.handshake counters"
     fi
     ;;
   linkerd)
-    # Check Linkerd proxy stats on the mesh pod (linkerd-proxy container).
-    l5d_mtls=$(kctl -n "${NS}" exec ct-mme-mesh -c linkerd-proxy -- \
-      curl -s http://localhost:4191/metrics 2>/dev/null | \
-      grep -E 'tls_(cert|connection)' 2>/dev/null | head -5 || echo "")
+    _l5d_raw=$(kctl -n "${NS}" exec "${MESH_POD}" -c linkerd-proxy -- \
+      curl -s http://localhost:4191/metrics 2>/dev/null) || _l5d_raw=""
+    l5d_mtls=$(printf '%s\n' "$_l5d_raw" | \
+      awk '/tls_connection/ && $NF ~ /^[0-9]+([.][0-9]+)?$/ && ($NF + 0) > 0 { if (found < 5) print; found++ }')
     if [ -n "$l5d_mtls" ]; then
       MTLS_EVIDENCE=$(printf '%s' "$l5d_mtls" | tr '\n' ';')
-      echo "  Linkerd proxy TLS metrics:"
+      echo "  Linkerd proxy TLS connection metrics:"
       printf '%s' "$l5d_mtls" | while IFS= read -r line; do echo "    $line"; done
-      echo "  mTLS negotiation confirmed via Linkerd proxy TLS metrics"
+      echo "  mTLS negotiation confirmed via positive Linkerd TLS connection counters"
     else
-      MTLS_EVIDENCE="proxy_containers:${CONTAINER_COUNT:-0}"
+      echo "  mTLS negotiation telemetry unavailable: no positive Linkerd TLS connection counters"
     fi
     ;;
 esac
 
-# ── Clean up and report ──────────────────────────────────────────────────
-cleanup_probes
+# ── Report; the EXIT trap cleans up the exact owned resources ───────────
 
 # Final verification: sidecar must have been injected for a valid mTLS PASS
 if [ "$SIDECAR_FOUND" -eq 0 ]; then
@@ -370,7 +463,17 @@ if [ "$SIDECAR_FOUND" -eq 0 ]; then
 fi
 
 echo ""
-echo "PASS: mesh mTLS enforcement verified (STRICT policy=active, plaintext=rejected, mesh=success, sidecar=present, mTLS_evidence=\"${MTLS_EVIDENCE:0:200}\")"
+echo "PASS: mesh mTLS differential enforcement verified (STRICT policy=active, plaintext=rejected, injected_mesh=success, sidecar=present, telemetry=\"${MTLS_EVIDENCE:0:200}\")"
 echo "ASSERTION_RESULT: PASS"
-echo "{\"nonmesh_code\":\"${NONMESH_CODE}\",\"mesh_code\":\"${MESH_CODE}\",\"service\":\"${SVC_NAME}\",\"namespace\":\"${NS}\",\"mesh_type\":\"${MESH_TYPE}\",\"strict_policy\":\"yes\",\"sidecar_injected\":\"yes\",\"mtls_evidence\":\"${MTLS_EVIDENCE:0:200}\"}" | sed 's/^/ASSERTION_DETAIL: /'
-exit 0
+jq -nc \
+  --arg nonmesh_code "$NONMESH_CODE" \
+  --arg nonmesh_curl_exit "$NONMESH_CURL_EXIT" \
+  --arg mesh_code "$MESH_CODE" \
+  --arg mesh_curl_exit "$MESH_CURL_EXIT" \
+  --arg service "$SVC_NAME" \
+  --arg namespace "$NS" \
+  --arg mesh_type "$MESH_TYPE" \
+  --arg mtls_evidence "${MTLS_EVIDENCE:0:200}" \
+  '{nonmesh_code: $nonmesh_code, nonmesh_curl_exit: $nonmesh_curl_exit, mesh_code: $mesh_code, mesh_curl_exit: $mesh_curl_exit, service: $service, namespace: $namespace, mesh_type: $mesh_type, strict_policy: "yes", sidecar_injected: "yes", mtls_evidence: $mtls_evidence}' \
+  | sed 's/^/ASSERTION_DETAIL: /'
+cleanup_probes

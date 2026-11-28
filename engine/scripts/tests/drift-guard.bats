@@ -44,37 +44,11 @@ teardown() {
   fi
 }
 
-# Helper: diff the two trees and capture the exit code.
-# Returns 0 if trees are identical, 1 if they differ.
-_diff_trees() {
-  set +e
-  diff -rq "$ENGINE_DIR" "$BUNDLED_DIR" \
-    -x 'skills' \
-    -x '__pycache__' \
-    -x '.venv' \
-    -x '.ruff_cache' \
-    -x 'dist' \
-    -x 'uv.lock' \
-    >/dev/null 2>&1
-  local rc=$?
-  set -e
-  return $rc
-}
-
 # ── Clean sync produces zero drift ──
 @test "drift-guard: clean sync produces zero drift between trees" {
   bash "$SYNC_SCRIPT"
-  run _diff_trees
-  # diff -r exits 0 when identical, 1 when files differ
-  if [ "$status" = "0" ]; then
-    true   # no drift — PASS
-  else
-    echo "Drift detected after clean sync — this should not happen" >&2
-    diff -r "$ENGINE_DIR" "$BUNDLED_DIR" \
-      -x 'skills' -x '__pycache__' -x '.venv' \
-      -x '.ruff_cache' -x 'dist' -x 'uv.lock' | head -40 >&2
-    false
-  fi
+  run bash "$SYNC_SCRIPT" --check
+  [ "$status" -eq 0 ]
 }
 
 # ── Drift detected: canonical changes, bundled does not ──
@@ -93,6 +67,8 @@ _diff_trees() {
   # Verify the two files now differ
   run diff -q "$canonical_file" "$bundled_file"
   [ "$status" -eq 1 ]  # diff -q exits 1 when files differ
+  run bash "$SYNC_SCRIPT" --check
+  [ "$status" -eq 1 ]
 
   # Remove the marker from canonical (restore)
   sed -i.bak "/^# DRIFT-GUARD-CANONICAL-ONLY-MARKER-/d" "$canonical_file"
@@ -119,6 +95,8 @@ _diff_trees() {
   # Verify the two files now differ
   run diff -q "$canonical_file" "$bundled_file"
   [ "$status" -eq 1 ]  # diff -q exits 1 when files differ
+  run bash "$SYNC_SCRIPT" --check
+  [ "$status" -eq 1 ]
 
   # Remove the marker from bundled (restore)
   sed -i.bak "/^# DRIFT-GUARD-BUNDLED-ONLY-MARKER-/d" "$bundled_file"

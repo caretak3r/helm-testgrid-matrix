@@ -32,7 +32,8 @@
 #   controller_port      — optional, HTTP port of the controller pod (default 80; Traefik/Kong use 8000)
 #   expected_status      — optional, expected HTTP status (default 200)
 #   curl_image           — optional, curl image for probing
-#   timeout              — optional, per-probe timeout (default "60s")
+#   timeout              — optional, convergence budget (default "60s")
+#   retries              — optional, retries after the initial probe (default 0)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -51,6 +52,15 @@ CTRL_PORT=$(yq ".asserts[$IDX].controller_port // 80" "$SCENARIO")
 EXPECTED_STATUS=$(yq ".asserts[$IDX].expected_status // 200" "$SCENARIO")
 CURL_IMAGE=$(yq ".asserts[$IDX].curl_image // \"quay.io/curl/curl:8.20.0\"" "$SCENARIO")
 PTIMEOUT=$(yq ".asserts[$IDX].timeout // \"60s\"" "$SCENARIO")
+RETRIES=$(yq ".asserts[$IDX].retries // 0" "$SCENARIO")
+case "$RETRIES" in ''|*[!0-9]*) RETRIES=0 ;; esac
+TIMEOUT_SECONDS=$(jq -nr --arg duration "$PTIMEOUT" '
+  if $duration | test("^[0-9]+$") then $duration | tonumber
+  elif $duration | test("^([0-9]+[hms])+$") then
+    [$duration | scan("([0-9]+)([hms])")
+      | (.[0] | tonumber) * ({"h":3600,"m":60,"s":1}[.[1]])] | add
+  else error("timeout must use seconds, minutes, or hours") end
+') || exit 1
 
 kubectl_args=()
 if [ -n "${KUBE_CONTEXT:-}" ]; then
@@ -117,29 +127,58 @@ echo "Controller pod: ${CTRL_POD} (IP: ${CTRL_IP})"
 echo ""
 echo "==> Probing through ${CTRL_NS}/${CTRL_POD} with Host: ${INGRESS_HOST}"
 
-PROBE_POD="ct-irt-$$"
-curl_raw=""
+PROBE_ATTEMPT=0
+PROBE_STARTED=$SECONDS
+PROBE_FAILED=false
+HTTP_CODE="000"
 
-# NOTE: Use `|| curl_raw="000"` NOT `|| echo "000"` inside $().
-# When curl fails (non-zero exit), the pod exits non-zero, kubectl exits
-# non-zero, and the `|| echo "000"` inside $() would APPEND "000" to the
-# already-captured curl output (e.g., "000" from %{http_code}), producing
-# "000000" which parse_http_code rejects.  The assignment form `|| var="val"`
-# overwrites the captured output with the fallback.
-curl_raw=$(kctl -n "${NS}" run "${PROBE_POD}" --rm -i --restart=Never --quiet \
-  --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" -- \
-  curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
-    -H "Host: ${INGRESS_HOST}" \
-    "http://${CTRL_IP}:${CTRL_PORT}/" 2>/dev/null) || curl_raw="000"
+probe_ingress_settled() {
+  local remaining=$((TIMEOUT_SECONDS - (SECONDS - PROBE_STARTED)))
+  [ "$remaining" -gt 0 ] || return 1
+  PROBE_ATTEMPT=$((PROBE_ATTEMPT + 1))
+  local pod_timeout=$(((remaining + 1) / 2))
+  local curl_timeout=$((remaining - pod_timeout))
+  [ "$curl_timeout" -gt 0 ] || curl_timeout=1
+  [ "$curl_timeout" -le 15 ] || curl_timeout=15
+  local probe_pod="ct-irt-$$-${RANDOM}-${PROBE_ATTEMPT}"
+  local curl_raw=""
 
-# Extract last 3-digit HTTP status code.
-# kubectl run --rm -i may output the code twice ("200200") on some versions.
-# Using grep+tail to pick the last occurrence is robust against this.
-HTTP_CODE=""
-HTTP_CODE=$(printf '%s' "$curl_raw" | grep -oE '[0-9]{3}' | tail -1 || true)
-[ -z "$HTTP_CODE" ] && HTTP_CODE="000"
+  if ! curl_raw=$(kctl --request-timeout="${remaining}s" -n "${NS}" \
+    run "$probe_pod" --rm -i --restart=Never --quiet \
+    --image="${CURL_IMAGE}" --pod-running-timeout="${pod_timeout}s" -- \
+    curl -s -o /dev/null -w '%{http_code}' --max-time "$curl_timeout" \
+      -H "Host: ${INGRESS_HOST}" "http://${CTRL_IP}:${CTRL_PORT}/" 2>/dev/null); then
+    case "$curl_raw" in
+      000|000000) ;;
+      *) PROBE_FAILED=true; return 0 ;;
+    esac
+  fi
 
-echo "Ingress HTTP response: ${HTTP_CODE}"
+  HTTP_CODE=$(printf '%s' "$curl_raw" | grep -oE '[0-9]{3}' | tail -1 || true)
+  [ -n "$HTTP_CODE" ] || HTTP_CODE="000"
+  echo "Ingress HTTP response (attempt ${PROBE_ATTEMPT}): ${HTTP_CODE}"
+  [ "$HTTP_CODE" != "$EXPECTED_STATUS" ] || return 0
+  case "$HTTP_CODE" in
+    000|404|503) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+if ! probe_ingress_settled; then
+  remaining=$((TIMEOUT_SECONDS - (SECONDS - PROBE_STARTED)))
+  if [ "$RETRIES" -gt 0 ] && [ "$remaining" -gt 0 ]; then
+    if ! wait_with_backoff "$((10#$RETRIES - 1))" "$remaining" -- probe_ingress_settled; then
+      echo "Ingress did not converge within ${PTIMEOUT} (${PROBE_ATTEMPT} probe attempts)" >&2
+    fi
+  else
+    echo "Ingress did not converge within ${PTIMEOUT} (${PROBE_ATTEMPT} probe attempts)" >&2
+  fi
+fi
+if [ "$PROBE_FAILED" = true ]; then
+  echo "FAIL: ingress probe did not complete successfully" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
 
 # ── Evaluate ─────────────────────────────────────────────────────────────
 if [ "${HTTP_CODE}" = "${EXPECTED_STATUS}" ]; then

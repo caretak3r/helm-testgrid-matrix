@@ -205,14 +205,68 @@ metadata:
     "helm.sh/hook-delete-policy": hook-succeeded
 rules:
   - apiGroups: [""]
-    resources: ["pods", "pods/exec", "namespaces"]
-    verbs: ["get", "list", "patch"]
+    resources: ["nodes"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "delete", "get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["endpoints", "services"]
+    verbs: ["list", "watch"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - linkerd-policy-validator-k8s-tls
+      - linkerd-proxy-injector-k8s-tls
+      - linkerd-proxy-injector-tls
+      - linkerd-sp-validator-k8s-tls
+      - linkerd-sp-validator-tls
+    verbs: ["get"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
-    verbs: ["get", "list", "patch"]
+    verbs: ["get", "list", "patch", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["daemonsets"]
+    verbs: ["get"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles", "clusterrolebindings"]
+    verbs: ["get", "list"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["list"]
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["mutatingwebhookconfigurations", "validatingwebhookconfigurations"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get"]
+  - apiGroups: ["apiregistration.k8s.io"]
+    resources: ["apiservices"]
+    verbs: ["get"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["selfsubjectaccessreviews"]
+    verbs: ["create"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list"]
   - apiGroups: ["linkerd.io"]
     resources: ["serviceprofiles"]
-    verbs: ["create", "get", "list", "delete"]
+    verbs: ["list"]
+  - apiGroups: ["policy.linkerd.io"]
+    resources: ["servers"]
+    verbs: ["list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -256,20 +310,28 @@ spec:
           echo "==> Annotating namespace {{ .Release.Namespace }} for linkerd injection"
           kubectl annotate namespace {{ .Release.Namespace }} linkerd.io/inject=enabled --overwrite
 
-          echo "==> Restarting deployments to pick up proxy injection"
-          for DEPLOY in $(kubectl -n {{ .Release.Namespace }} get deploy -o name); do
+          echo "==> Restarting release deployments to pick up proxy injection"
+          DEPLOYMENTS=$(kubectl -n {{ .Release.Namespace }} get deploy \
+            -l app.kubernetes.io/instance={{ .Release.Name }} -o name)
+          if [ -z "$DEPLOYMENTS" ]; then
+            echo "FAIL: no deployments found for release {{ .Release.Name }}" >&2
+            exit 1
+          fi
+          for DEPLOY in $DEPLOYMENTS; do
             kubectl -n {{ .Release.Namespace }} rollout restart "$DEPLOY"
             kubectl -n {{ .Release.Namespace }} rollout status "$DEPLOY" --timeout=3m
           done
 
-          echo "==> Verifying linkerd-proxy sidecar injected into every product pod"
-          for DEPLOY in $(kubectl -n {{ .Release.Namespace }} get deploy -o name); do
+          echo "==> Verifying linkerd-proxy sidecar in release pods"
+          for DEPLOY in $DEPLOYMENTS; do
             SELECTOR=$(kubectl -n {{ .Release.Namespace }} get "$DEPLOY" -o jsonpath='{.spec.selector.matchLabels}' | \
               jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
             PODS=$(kubectl -n {{ .Release.Namespace }} get pods -l "${SELECTOR}" \
               --field-selector=status.phase=Running \
               -o jsonpath='{.items[*].metadata.name}')
+            POD_COUNT=0
             for POD in $PODS; do
+              POD_COUNT=$((POD_COUNT + 1))
               CONTAINERS=$(kubectl -n {{ .Release.Namespace }} get pod "$POD" -o jsonpath='{.spec.containers[*].name}')
               if echo "$CONTAINERS" | grep -q "linkerd-proxy"; then
                 echo "  ✓ Pod $POD: linkerd-proxy sidecar present"
@@ -278,40 +340,61 @@ spec:
                 exit 1
               fi
             done
+            if [ "$POD_COUNT" -eq 0 ]; then
+              echo "FAIL: no Running pods found for $DEPLOY" >&2
+              exit 1
+            fi
           done
 
           echo "==> Running linkerd check --proxy"
-          LINKERD_CLI_URL="https://github.com/linkerd/linkerd2/releases/download/stable-2.15.2/linkerd2-cli-stable-2.15.2-linux-amd64"
-          LINKERD_CHECK_POD="ct-linkerd-check-$$"
+          NODE_ARCH=$(kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}')
+          case "$NODE_ARCH" in
+            amd64|arm64) ;;
+            *)
+              echo "FAIL: unsupported Kubernetes node architecture for Linkerd CLI: ${NODE_ARCH:-unknown}" >&2
+              exit 1
+              ;;
+          esac
+          LINKERD_CLI_URL="https://github.com/linkerd/linkerd2/releases/download/stable-2.15.2/linkerd2-cli-stable-2.15.2-linux-${NODE_ARCH}"
+          LINKERD_CHECK_POD="ct-linkerd-check-$(cat /proc/sys/kernel/random/uuid)"
+          LINKERD_CHECK_POD_CREATED=false
+          cleanup_check_pod() {
+            if [ "$LINKERD_CHECK_POD_CREATED" = "true" ]; then
+              kubectl -n {{ .Release.Namespace }} delete pod "$LINKERD_CHECK_POD" \
+                --ignore-not-found --timeout=30s >/dev/null 2>&1 || true
+            fi
+          }
+          trap 'cleanup_check_pod' EXIT
+          CHECK_POD_OVERRIDES=$(printf '{"metadata":{"annotations":{"linkerd.io/inject":"disabled"}},"spec":{"serviceAccountName":"{{ .Release.Name }}-ct-linkerd-mesh","nodeSelector":{"kubernetes.io/arch":"%s"}}}' "$NODE_ARCH")
 
           kubectl -n {{ .Release.Namespace }} run "$LINKERD_CHECK_POD" --restart=Never \
-            --image=alpine/curl:latest --overrides='{"metadata":{"annotations":{"linkerd.io/inject":"disabled"}}}' -- \
+            --image=alpine/curl:latest \
+            --overrides="$CHECK_POD_OVERRIDES" -- \
             sh -c "
+              set -eu
               echo 'Downloading linkerd CLI...'
-              curl -sL '$LINKERD_CLI_URL' -o /tmp/linkerd
+              curl -fsSL '$LINKERD_CLI_URL' -o /tmp/linkerd
               chmod +x /tmp/linkerd
               echo 'Running linkerd check --proxy...'
-              /tmp/linkerd check --proxy 2>&1
-            " || {
-            echo "WARN: linkerd check pod did not start; checking logs"
+              /tmp/linkerd check --proxy -n {{ .Release.Namespace }} 2>&1
+            "
+          LINKERD_CHECK_POD_CREATED=true
+
+          echo "  Waiting for linkerd check pod to succeed (2m max)"
+          if ! kubectl -n {{ .Release.Namespace }} wait \
+            --for=jsonpath='{.status.phase}'=Succeeded \
+            pod/"$LINKERD_CHECK_POD" --timeout=2m; then
             kubectl -n {{ .Release.Namespace }} logs "$LINKERD_CHECK_POD" 2>/dev/null || true
-          }
-
-          echo "  Waiting for linkerd check pod to complete (2m max)"
-          kubectl -n {{ .Release.Namespace }} wait --for=condition=Ready pod/"$LINKERD_CHECK_POD" --timeout=30s 2>/dev/null || true
-          sleep 60
-          CHECK_LOG=$(kubectl -n {{ .Release.Namespace }} logs "$LINKERD_CHECK_POD" 2>/dev/null || echo "NO_LOGS")
-          echo "  linkerd check output:"
-          echo "$CHECK_LOG"
-
-          if echo "$CHECK_LOG" | grep -q "Status check results are"; then
-            echo "PASS: linkerd check --proxy completed"
-          else
-            echo "WARN: linkerd check did not produce expected output (may need network access)"
-            echo "  The sidecar injection verification above is the primary gate"
+            exit 1
           fi
 
-          kubectl -n {{ .Release.Namespace }} delete pod "$LINKERD_CHECK_POD" --ignore-not-found --timeout=30s || true
+          CHECK_LOG=$(kubectl -n {{ .Release.Namespace }} logs "$LINKERD_CHECK_POD")
+          echo "$CHECK_LOG"
+          if ! echo "$CHECK_LOG" | grep -F "Status check results are √" >/dev/null; then
+            echo "FAIL: linkerd check did not report successful status results" >&2
+            exit 1
+          fi
+          echo "PASS: linkerd check --proxy completed successfully"
 
           echo "PASS: linkerd service mesh integration verified"
 {{- end }}
@@ -335,10 +418,11 @@ spec:
   non-Ready pods.
 
 - **`linkerd check --proxy` fails with "× data plane proxy metrics"** →
-  The proxy is running but the metrics endpoint is unreachable. This is benign
-  for injection verification and usually means the probe pod doesn't have
-  network access to the proxy admin interface (`localhost:4191`). Verify
-  injection via container inspection instead.
+  The proxy is running but its health proof is incomplete. Confirm the probe
+  ServiceAccount can read the namespace and that the check pod can reach the
+  proxy admin interface. Sidecar presence alone does not satisfy this check;
+  the scenario must fail until `linkerd check --proxy` exits 0 and reports
+  `Status check results are √`.
 
 - **`no running pods found` after rollout restart** → The namespace annotation
   was applied but the mutating webhook may have been temporarily unavailable

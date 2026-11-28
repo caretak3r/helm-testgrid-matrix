@@ -320,3 +320,124 @@ YAML
     return 1
   }
 }
+
+@test "run-scenario emits parseable mixed-indent notes and exports its artifact paths" {
+  local stub_bin="$WORK_DIR/bin"
+  local project="$WORK_DIR/runner-project"
+  local reports="$WORK_DIR/runner-reports"
+  local scenario="$project/chart-test/scenarios/mixed-notes.yaml"
+  local assert_script="$project/chart-test/asserts/mixed-notes.sh"
+  local bash_cmd="bash"
+  [ -x /opt/homebrew/bin/bash ] && bash_cmd="/opt/homebrew/bin/bash"
+
+  mkdir -p "$stub_bin" "$project/chart" "$project/chart-test/scenarios" \
+    "$project/chart-test/asserts" "$reports"
+
+  cat > "$stub_bin/kubectl" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "config current-context")
+    echo "test-original-context"
+    ;;
+  *"version --client --short"*)
+    echo "Client Version: v1.36.0"
+    ;;
+  *"get crd "*)
+    exit 1
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+EOF
+  chmod +x "$stub_bin/kubectl"
+
+  cat > "$stub_bin/helm" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "version --short")
+    echo "v4.0.0"
+    ;;
+  "show values "*)
+    echo "{}"
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+EOF
+  chmod +x "$stub_bin/helm"
+
+  cat > "$stub_bin/kind" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "get clusters")
+    echo "chart-test-swarm-result-yaml"
+    ;;
+  "version -q")
+    echo "v0.30.0"
+    ;;
+esac
+EOF
+  chmod +x "$stub_bin/kind"
+
+  cat > "$stub_bin/minikube" <<'EOF'
+#!/usr/bin/env bash
+[ "$*" = "version --short" ] && echo "v1.37.0"
+exit 0
+EOF
+  chmod +x "$stub_bin/minikube"
+
+  cat > "$project/chart/Chart.yaml" <<'EOF'
+apiVersion: v2
+name: runner-test
+version: 0.1.0
+EOF
+  echo "{}" > "$project/chart/values.yaml"
+  echo "schema_version: 1" > "$project/chart-test-swarm.yaml"
+
+  cat > "$scenario" <<'EOF'
+id: mixed-notes
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: runner-test
+  namespace: runner-test
+asserts:
+  - type: mixed-notes
+EOF
+
+  cat > "$assert_script" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+printf 'REPORT_DIR=%s\nARTIFACTS_DIR=%s\n' "$REPORT_DIR" "$ARTIFACTS_DIR" \
+  > "$ARTIFACTS_DIR/assert-env.txt"
+printf '  indented first line\nFAIL: unindented final line\n'
+exit 1
+EOF
+  chmod +x "$assert_script"
+
+  run env PATH="$stub_bin:$PATH" \
+    PROJECT_DIR="$project" \
+    REPORTS_DIR="$reports" \
+    CLUSTER_NAME="chart-test-swarm-result-yaml" \
+    KEEP_CLUSTER=1 \
+    "$bash_cmd" "$SCRIPTS_DIR/run-scenario.sh" "$scenario"
+  [ "$status" -eq 1 ]
+
+  local result_file
+  result_file=$(find "$reports" -name result.yaml -type f)
+  [ -f "$result_file" ]
+
+  run yq '.' "$result_file"
+  [ "$status" -eq 0 ]
+
+  local notes
+  notes=$(yq -r '.asserts[0].notes' "$result_file")
+  [ "$notes" = $'  indented first line\nFAIL: unindented final line' ]
+
+  local report_dir="${result_file%/result.yaml}"
+  grep -Fx "REPORT_DIR=$report_dir" "$report_dir/artifacts/assert-env.txt"
+  grep -Fx "ARTIFACTS_DIR=$report_dir/artifacts" "$report_dir/artifacts/assert-env.txt"
+}

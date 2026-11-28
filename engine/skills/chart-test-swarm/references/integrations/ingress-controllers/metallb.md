@@ -12,12 +12,11 @@ MetalLB fills this gap by assigning IPs from a configurable pool to
 `LoadBalancer` Services and advertising them via Layer 2 (ARP/NDP) or BGP.
 The chart-test-swarm scenarios for MetalLB verify that the consumer chart can:
 
-1. Deploy MetalLB controller + speaker on a kind cluster
-2. Configure an `IPAddressPool` and `L2Advertisement` whose CIDR is inside
-   the kind Docker bridge subnet
-3. Deploy the product chart with `service.type: LoadBalancer` and have MetalLB
-   assign an external IP from the pool
-4. Prove the LoadBalancer endpoint serves traffic (200)
+1. Deploy the MetalLB controller and speaker on a kind cluster.
+2. Use an invocation-exclusive Docker bridge that the kind cluster owns.
+3. Configure an `IPAddressPool` and `L2Advertisement` inside that bridge CIDR.
+4. Assign an external IP from the pool to the product `LoadBalancer` Service.
+5. Get HTTP 200 from a separate Docker container on the owned bridge.
 
 ## When
 
@@ -48,25 +47,52 @@ MetalLB watches for `Service.type: LoadBalancer` resources. When one appears,
 the controller allocates an IP from the matching `IPAddressPool` and the
 speaker on the appropriate node begins advertising it via ARP.
 
+### Required kind network lifecycle
+
+The MetalLB scenario requires a Docker bridge that only one invocation owns.
+The outer runner must use this lifecycle:
+
+1. Select one unique `cluster_name`. Use the same value for `network_name`.
+2. Stop if that cluster or Docker network already exists.
+3. Create the network with label `chart-test-swarm.owner=$cluster_name`.
+4. Record the network ID that `docker network create` returns.
+5. Export `CLUSTER_NAME=$cluster_name`.
+6. Export `KIND_EXPERIMENTAL_DOCKER_NETWORK=$network_name`.
+7. Create the kind cluster and run the scenario.
+8. Delete the exact owned cluster.
+9. Make sure that the cluster is absent.
+10. Remove only the recorded network ID. Stop if removal fails.
+
+Do not use the shared `kind` network for this scenario. Do not force-remove
+containers or networks that the invocation does not own.
+
 ### Probe pattern
 
-All MetalLB scenarios verify that MetalLB has assigned an external IP to the
-product Service and that the endpoint serves traffic:
+The assertion verifies the selected node, cluster label, network attachment,
+and network owner label before it allocates an address. It then uses an
+invocation-owned Docker container to probe the assigned IP:
 
 ```bash
-# Check MetalLB has assigned an IP:
-kubectl -n sample get svc sample -o jsonpath='{.status.loadBalancer.ingress[0].ip}'
+NODE=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')
+NETWORK=${KIND_EXPERIMENTAL_DOCKER_NETWORK:?}
+docker container inspect "$NODE"
+docker network inspect "$NETWORK"
 
-# Probe the assigned IP from inside the cluster:
-LB_IP=$(kubectl -n sample get svc sample -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-curl -sf --max-time 10 "http://${LB_IP}/"
-
-# Verify IPAddressPool exists:
-kubectl get ipaddresspool -n metallb
-
-# Verify L2Advertisement exists:
-kubectl get l2advertisement -n metallb
+LB_IP=$(kubectl -n sample get svc sample \
+  -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+PROBE_ID=$(docker create --network "$NETWORK" \
+  --label "chart-test-swarm.owner=$CLUSTER_NAME" \
+  --entrypoint curl \
+  quay.io/curl/curl:8.20.0 \
+  -sS -o /dev/null -w '%{http_code}' --max-time 15 \
+  "http://${LB_IP}:80/")
+docker start --attach "$PROBE_ID"
+docker container inspect --format '{{.State.ExitCode}}' "$PROBE_ID"
+docker rm "$PROBE_ID"
 ```
+
+The real assertion records the exact container ID and removes it from an
+`EXIT` trap. It never deletes a pre-existing named container.
 
 ### Chart values wiring
 
@@ -103,9 +129,8 @@ MetalLB cannot assign an external IP and the scenario will fail.
 ```
 
 After MetalLB is installed, apply an IPAddressPool and L2Advertisement as a
-`raw_manifest` preinstall item. The CIDR must be within the kind Docker
-bridge subnet (typically `172.18.0.0/16` or `172.17.0.0/16`):
-
+`raw_manifest` preinstall item. The checked-in range is only a bootstrap
+placeholder. The assertion replaces it from the owned Docker bridge CIDR.
 ```yaml
 - kind: raw_manifest
   path: chart-test/fixtures/networking/metallb-ip-pool.yaml
@@ -135,12 +160,13 @@ spec:
     - chart-test-pool
 ```
 
-> **Note on CIDR selection:** The IP pool range must be routable from within
-> the kind cluster. On Docker Desktop, the kind network bridge typically uses
-> `172.18.0.0/16`. Use `docker network inspect kind` to find the actual
-> subnet and choose a high-range slice (e.g., `172.18.255.200-250`) that is
-> unlikely to conflict with running containers. The fixture file should be
-> parameterized or documented so scenario authors can adjust the range.
+> **CIDR selection:** The assertion finds the selected kind node container and
+> requires one attached network. That network must match
+> `KIND_EXPERIMENTAL_DOCKER_NETWORK`, must not be `kind`, and must have the
+> label `chart-test-swarm.owner=$CLUSTER_NAME`. The assertion supports `/16`
+> and `/24` IPv4 CIDRs. It chooses a 16-address high-range slice that excludes
+> the reported gateway and container addresses. Separate owned bridges have
+> separate subnets, so concurrent scenarios cannot advertise the same VIP.
 
 ### Preinstall values rationale
 
@@ -154,7 +180,7 @@ spec:
 
 | Variant | Scenario file | Mechanism | What it tests |
 |---|---|---|---|
-| Basic LoadBalancer | `networking-metallb-loadbalancer.yaml` | Service.type=LoadBalancer + IPAddressPool + L2Advertisement | MetalLB assigns external IP; in-cluster curl to LB IP returns 200 |
+| Basic LoadBalancer | `networking-metallb-loadbalancer.yaml` | Exclusive Docker bridge + Service.type=LoadBalancer + IPAddressPool + L2Advertisement | MetalLB advertises the assigned IP to a Docker peer; the peer gets HTTP 200 |
 | Multiple IP pools | `networking-metallb-multi-pool.yaml` | Multiple IPAddressPools + L2Advertisement | Services in different pools receive IPs from the correct pool |
 
 All scenario YAMLs live under `examples/sample-product-chart/chart-test/scenarios/networking/`.
@@ -172,21 +198,30 @@ Every MetalLB variant shares:
 
 Each MetalLB scenario uses assertion scripts that:
 
-1. Wait for MetalLB controller + speaker pods Ready
-2. Verify `IPAddressPool` and `L2Advertisement` CRs exist
-3. Wait for product pod Ready
-4. Wait for the product Service to have an assigned external IP
-   (`status.loadBalancer.ingress[0].ip` is non-empty, timeout 60s)
-5. Run in-cluster curl to the assigned LB IP and verify HTTP 200
+1. Require an invocation-exclusive Docker network with the exact owner label.
+2. Verify that the selected kind node belongs to that cluster and network.
+3. Configure a collision-free 16-address pool inside the owned network CIDR.
+4. Pin the product Service to the corrected pool.
+5. Wait for the MetalLB controller and speaker pods.
+6. Require `chart-test-l2.spec.ipAddressPools` to contain `chart-test-pool`.
+7. Require the assigned external IP to be inside the corrected pool.
+8. Create a labeled curl container on the owned Docker bridge.
+9. Require HTTP 200, then delete that exact container ID from an `EXIT` trap.
+
+This proves Layer 2 reachability from a peer on the kind Docker bridge. It
+does not prove reachability from a physical LAN or public network.
 
 ## Known gotchas
 
-- **IP pool CIDR must be inside the kind Docker bridge subnet** — If the
-  `IPAddressPool.spec.addresses` range is outside the Docker network, MetalLB
-  will assign the IP but it will not be routable from inside the cluster.
-  Use `docker network inspect kind` to find the actual subnet. The default
-  `172.18.255.200-172.18.255.250` range works on most Docker Desktop
-  installations.
+- **The scenario requires an exclusive bridge** — Set
+  `KIND_EXPERIMENTAL_DOCKER_NETWORK` before kind creates the cluster. The
+  network name must equal `CLUSTER_NAME`. Its owner label must also equal
+  `CLUSTER_NAME`. The assertion rejects the shared `kind` network, missing
+  labels, multiple node networks, and ambiguous IPv4 subnets.
+
+- **The IP pool must use the owned bridge CIDR** — An out-of-range pool can
+  assign an unreachable address. The assertion derives the pool from the
+  selected node network. It rejects prefixes other than `/16` and `/24`.
 
 - **`Service.status.loadBalancer.ingress` is eventually-consistent** — After
   creating a `LoadBalancer` Service, MetalLB takes 1-5 seconds to allocate
@@ -207,10 +242,13 @@ Each MetalLB scenario uses assertion scripts that:
   this is a single pod. If the speaker pod is not Ready on the node with
   the LoadBalancer IP, ARP advertisements will not work.
 
-- **Kind cluster network varies** — The Docker bridge subnet used by kind
-  can vary depending on Docker Desktop configuration and other networks
-  already allocated. Always verify with `docker network inspect kind` before
-  relying on a hardcoded CIDR in the IP pool.
+- **Docker bridge subnets vary** — Do not derive a `/16` from the first two
+  octets. Do not retain the fixture placeholder. Inspect the actual network
+  that contains the selected kind node.
+
+- **An in-cluster probe is insufficient** — kube-proxy can route a
+  LoadBalancer IP inside the cluster without a working Layer 2 advertisement.
+  Use the invocation-owned Docker probe on the exclusive bridge.
 
 - **MetalLB webhook requires CRDs first** — The helm chart installs CRDs
   via hooks. The webhook configuration references these CRDs. If applying

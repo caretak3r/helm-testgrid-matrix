@@ -555,7 +555,7 @@ emit_assert() {
     echo "    status: $s"
     [ -n "$depth" ] && echo "    depth_level: $depth"
     [ -n "$detail" ] && echo "    detail: $detail"
-    printf '    notes: |\n'
+    printf '    notes: |2\n'
     printf '      %s\n' "${n//$'\n'/$'\n      '}"
   } >> "$RESULT"
 }
@@ -937,6 +937,7 @@ for i in $(seq 0 $((acount - 1))); do
   export NAMESPACE="$PRODUCT_NS"
   export PROJECT_DIR
   export ASSERT_INDEX="$i"
+  export REPORT_DIR ARTIFACTS_DIR
   export SCENARIO
 
   set +e

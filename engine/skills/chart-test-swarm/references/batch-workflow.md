@@ -83,6 +83,11 @@ For each entry:
    Supporting addon fixtures are allowed. If any selected signal lacks a
    recipe or check, record BLOCKED for the entry and name that signal;
    do not report the other signals as covering it.
+   For generated `ingress-routes-traffic` checks, set the existing `retries`
+   field to 5 unless the user explicitly selected a value (including 0).
+   Keep the declared `timeout` as the convergence budget. A Ready backend
+   does not mean its asynchronous ingress controller has reconciled yet;
+   bounded probes must still reach the exact expected status.
 4. **Validate:** run `helm lint` and `helm template` against the chart with
    the generated values; validate the scenario against
    `$SKILL_DIR/engine/templates/scenario.schema.json` using check-jsonschema
@@ -104,9 +109,21 @@ Set `cluster_name=chart-test-swarm-<token>-<index>`. Before starting an item,
 check `kind get clusters` successfully and refuse to reuse an existing
 cluster with that exact name. A failed check is a blocker, not absence.
 
+For MetalLB, use a dedicated Docker bridge instead of the shared `kind`
+network: otherwise independent clusters can advertise the same VIP and
+answer each other's probes. Before cluster creation, successfully list
+Docker networks and refuse an existing network with this item's name.
+Create a bridge named `$cluster_name` with Docker label
+`chart-test-swarm.owner=$cluster_name`; record its returned network ID only
+after creation succeeds. Set `network_name` to that name for this item;
+use `network_name=kind` for other entries. Docker assigns the dedicated
+bridge its own subnet; the MetalLB assertion verifies ownership, exact
+pool membership, and HTTP from outside Kubernetes on that bridge.
+
 ```bash
 PROJECT_DIR="$project_dir" REPORTS_DIR="$batch_dir" \
   CLUSTER_NAME="$cluster_name" KEEP_CLUSTER=0 KEEP_ON_FAILURE=0 \
+  KIND_EXPERIMENTAL_DOCKER_NETWORK="$network_name" \
   bash "$SKILL_DIR/engine/scripts/run-scenario.sh" "$scenario"
 ```
 
@@ -121,10 +138,13 @@ record the observed status for every required signal, and retain the
 exact result/notes references that support each proof.
 
 The runner removes its cluster on success and failure. Verify removal
-before continuing; if cleanup failed, report the exact cluster name and
-stop. On interruption, stop dispatching, clean up only the cluster created
-for the current item, mark it `INTERRUPTED`, and leave unattempted rows
-`PENDING`. Never delete clusters by prefix or reuse a customer's cluster.
+before continuing. For MetalLB, then remove only the network ID recorded
+from this invocation's successful create and verify it is gone. Stop and
+report exact remaining resources if either cleanup fails; do not force
+removal of other containers or networks. On interruption, stop dispatching,
+clean up only this item's recorded resources, mark it INTERRUPTED, and
+leave unattempted rows PENDING. Never delete resources by prefix or reuse
+a customer's cluster or bridge. Generate-only runs create no networks.
 
 ## 4. Report and stop
 

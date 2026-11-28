@@ -14,10 +14,13 @@ setup() {
   TEST_TMPDIR="$(mktemp -d /tmp/mme-bats-XXXXXX)"
   STUB_BIN="$TEST_TMPDIR/bin"
   mkdir -p "$STUB_BIN"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB_BIN/sleep"
+  chmod +x "$STUB_BIN/sleep"
   # Preserve access to real yq and other tools by keeping original PATH dirs
   export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
   export RELEASE="test-release"
   export NAMESPACE="test-ns"
+  unset MME_FAIL_AT MME_NONMESH_RESULT MME_MESH_RESULT MME_NONMESH_CONTAINERS
 }
 
 teardown() {
@@ -35,6 +38,151 @@ stub_cmd() {
   local exit_code="${3:-0}"
   printf '#!/usr/bin/env bash\n%s\nexit %s\n' "$output" "$exit_code" > "$STUB_BIN/$name"
   chmod +x "$STUB_BIN/$name"
+}
+
+stub_successful_istio_with_telemetry() {
+  export MME_STATS_OUTPUT="$1"
+  export MME_LISTENERS_OUTPUT="${2:-}"
+  export MME_STATS_REPEAT="${3:-0}"
+  cat > "$STUB_BIN/kubectl" <<'SCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"pilot-agent request GET stats"*)
+    if [ "${MME_STATS_REPEAT:-0}" -gt 0 ]; then
+      i=1
+      while [ "$i" -le "$MME_STATS_REPEAT" ]; do
+        printf 'ssl.handshake_%s: %s\n' "$i" "$i"
+        i=$((i + 1))
+      done
+    else
+      printf '%s\n' "${MME_STATS_OUTPUT:-}"
+    fi
+    ;;
+  *"pilot-agent request GET listeners"*)
+    printf '%s\n' "${MME_LISTENERS_OUTPUT:-}"
+    ;;
+  *"exec ct-mme-nonmesh"*)
+    echo "curl_exit=56 http_code=000"
+    ;;
+  *"exec ct-mme-mesh"*)
+    echo "curl_exit=0 http_code=200"
+    ;;
+  *"get peerauthentication"*)
+    echo '{"items":[{"spec":{"mtls":{"mode":"STRICT"}}}]}'
+    ;;
+  *"get pod ct-mme-mesh"*"spec.containers"*)
+    echo "ct-mme-mesh"
+    ;;
+  *"get pod ct-mme-mesh"*"spec.initContainers"*)
+    echo "istio-proxy"
+    ;;
+  *"get crd"*)
+    exit 0
+    ;;
+  *"get svc test-release"*)
+    echo "10.0.0.1"
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+SCRIPT
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+stub_successful_linkerd_with_telemetry() {
+  export MME_LINKERD_METRIC="$1"
+  cat > "$STUB_BIN/kubectl" <<'SCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"curl -s http://localhost:4191/metrics"*)
+    printf '%s\n' "$MME_LINKERD_METRIC"
+    ;;
+  *"exec ct-mme-nonmesh"*)
+    echo "curl_exit=56 http_code=000"
+    ;;
+  *"exec ct-mme-mesh"*)
+    echo "curl_exit=0 http_code=200"
+    ;;
+  *"get pod ct-mme-mesh"*"spec.containers"*)
+    echo "ct-mme-mesh"
+    ;;
+  *"get pod ct-mme-mesh"*"spec.initContainers"*)
+    echo "linkerd-proxy"
+    ;;
+  *"get servers -o name"*)
+    echo "server.policy.linkerd.io/test"
+    ;;
+  *"get svc test-release"*)
+    echo "10.0.0.1"
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+SCRIPT
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+stub_boundary_istio() {
+  export MME_KUBECTL_LOG="$TEST_TMPDIR/kubectl.log"
+  : > "$MME_KUBECTL_LOG"
+  cat > "$STUB_BIN/kubectl" <<'SCRIPT'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$MME_KUBECTL_LOG"
+case "$*" in
+  *"create namespace "*)
+    [ "${MME_FAIL_AT:-}" = "namespace-create" ] && exit 1
+    :
+    ;;
+  *"run ct-mme-nonmesh-"*)
+    [ "${MME_FAIL_AT:-}" = "nonmesh-create" ] && exit 1
+    :
+    ;;
+  *"wait pod ct-mme-nonmesh-"*)
+    [ "${MME_FAIL_AT:-}" = "nonmesh-ready" ] && exit 1
+    :
+    ;;
+  *"get pod ct-mme-nonmesh-"*)
+    printf '%s\n' "${MME_NONMESH_CONTAINERS:-probe}"
+    ;;
+  *"exec ct-mme-nonmesh-"*)
+    [ "${MME_FAIL_AT:-}" = "nonmesh-exec" ] && exit 1
+    printf '%s\n' "${MME_NONMESH_RESULT:-curl_exit=56 http_code=000}"
+    ;;
+  *"run ct-mme-mesh-"*)
+    [ "${MME_FAIL_AT:-}" = "mesh-create" ] && exit 1
+    :
+    ;;
+  *"wait pod ct-mme-mesh-"*)
+    [ "${MME_FAIL_AT:-}" = "mesh-ready" ] && exit 1
+    :
+    ;;
+  *"get pod ct-mme-mesh-"*"spec.containers"*)
+    echo "probe"
+    ;;
+  *"get pod ct-mme-mesh-"*"spec.initContainers"*)
+    echo "istio-proxy"
+    ;;
+  *"pilot-agent request GET stats"*)
+    echo "ssl.handshake: 1"
+    ;;
+  *"exec ct-mme-mesh-"*)
+    [ "${MME_FAIL_AT:-}" = "mesh-exec" ] && exit 1
+    printf '%s\n' "${MME_MESH_RESULT:-curl_exit=0 http_code=200}"
+    ;;
+  *"get peerauthentication"*)
+    echo '{"items":[{"spec":{"mtls":{"mode":"STRICT"}}}]}'
+    ;;
+  *"get svc test-release"*)
+    echo "10.0.0.1"
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+SCRIPT
+  chmod +x "$STUB_BIN/kubectl"
 }
 
 # ── Basic scenario fixture ───────────────────────────────────────────────
@@ -124,11 +272,11 @@ EOF
 # For CRD, PeerAuthentication, svc, ns, pod create/wait: succeed
 case "$*" in
   *"exec ct-mme-nonmesh"*)
-    echo "200"
+    echo "curl_exit=0 http_code=200"
     exit 0
     ;;
   *"exec ct-mme-mesh"*)
-    echo "200"
+    echo "curl_exit=0 http_code=200"
     exit 0
     ;;
   *"pilot-agent request GET stats"*)
@@ -139,7 +287,7 @@ case "$*" in
     echo '{"items":[{"spec":{"mtls":{"mode":"STRICT"}}}]}'
     exit 0
     ;;
-  *"get pod ct-mme-mesh -o jsonpath"*)
+  *"get pod ct-mme-mesh-"*"-o jsonpath"*)
     echo "ct-mme-mesh istio-proxy"
     exit 0
     ;;
@@ -174,18 +322,18 @@ SCRIPT
 
 @test "mesh-mtls-enforced PASSes when plaintext rejected and mesh probe succeeds" {
   # Stub kubectl: CRD exists, STRICT PeerAuthentication exists, svc resolves,
-  # non-mesh exec returns 000, mesh exec returns 200, sidecar injection
-  # confirmed (2 containers), Envoy stats show SSL handshakes.
+  # non-mesh exec reports a receive reset with HTTP 000, mesh exec reports 200,
+  # sidecar injection is confirmed, and Envoy stats show SSL handshakes.
   cat > "$STUB_BIN/kubectl" <<'SCRIPT'
 #!/usr/bin/env bash
 case "$*" in
   *"exec ct-mme-nonmesh"*)
-    echo "000"
+    echo "curl_exit=56 http_code=000"
     exit 0
     ;;
   *"exec ct-mme-mesh"*)
     # Mesh probe returns 200
-    echo "200"
+    echo "curl_exit=0 http_code=200"
     exit 0
     ;;
   *"pilot-agent request GET stats"*)
@@ -197,7 +345,7 @@ case "$*" in
     echo '{"items":[{"spec":{"mtls":{"mode":"STRICT"}}}]}'
     exit 0
     ;;
-  *"get pod ct-mme-mesh -o jsonpath"*)
+  *"get pod ct-mme-mesh-"*"-o jsonpath"*)
     echo "ct-mme-mesh istio-proxy"
     exit 0
     ;;
@@ -226,6 +374,114 @@ SCRIPT
   [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
   [[ "$output" == *"REJECTED"* ]]
   [[ "$output" == *"auto-upgraded mTLS"* ]]
+}
+
+# ═══════════════════════════════════════════════════════════════════════
+# Probe ownership and fail-closed boundaries
+# ═══════════════════════════════════════════════════════════════════════
+
+@test "mesh-mtls-enforced leaves a pre-existing configured namespace and pods untouched" {
+  stub_boundary_istio
+  export MME_FAIL_AT="namespace-create"
+
+  local s="$TEST_TMPDIR/mme-existing-control.yaml"
+  make_scenario > "$s"
+  printf '    control_namespace: "shared-control"\n' >> "$s"
+  run_assert "$s"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"must be newly created"* ]]
+  grep -q '^create namespace shared-control$' "$MME_KUBECTL_LOG"
+  local namespace_delete_count pod_delete_count
+  namespace_delete_count=$(awk '/^delete namespace shared-control/ { count++ } END { print count + 0 }' "$MME_KUBECTL_LOG")
+  pod_delete_count=$(awk '/delete pod/ { count++ } END { print count + 0 }' "$MME_KUBECTL_LOG")
+  [ "$namespace_delete_count" -eq 0 ]
+  [ "$pod_delete_count" -eq 0 ]
+}
+
+@test "mesh-mtls-enforced uses unique resources and never touches fixed-name pods" {
+  stub_boundary_istio
+
+  local s="$TEST_TMPDIR/mme-unique-resources.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ "$status" -eq 0 ]
+  run_assert "$s"
+  [ "$status" -eq 0 ]
+
+  local fixed_name_count namespaces pods
+  namespaces=$(awk '$1 == "create" && $2 == "namespace" { print $3 }' "$MME_KUBECTL_LOG")
+  [ "$(printf '%s\n' "$namespaces" | sed '/^$/d' | wc -l | tr -d ' ')" -eq 2 ]
+  [ "$(printf '%s\n' "$namespaces" | sed '/^$/d' | sort -u | wc -l | tr -d ' ')" -eq 2 ]
+
+  pods=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "run" && $(i + 1) ~ /^ct-mme-(nonmesh|mesh)-/) print $(i + 1) }' "$MME_KUBECTL_LOG")
+  [ "$(printf '%s\n' "$pods" | sed '/^$/d' | wc -l | tr -d ' ')" -eq 4 ]
+  [ "$(printf '%s\n' "$pods" | sed '/^$/d' | sort -u | wc -l | tr -d ' ')" -eq 4 ]
+  fixed_name_count=$(awk '/(run|delete pod) ct-mme-(nonmesh|mesh)( |$)/ { count++ } END { print count + 0 }' "$MME_KUBECTL_LOG")
+  [ "$fixed_name_count" -eq 0 ]
+}
+
+@test "mesh-mtls-enforced fails closed on non-mesh create Ready and exec errors" {
+  local failure namespace_delete_count pod_delete_count s="$TEST_TMPDIR/mme-probe-error.yaml"
+  make_scenario > "$s"
+
+  for failure in nonmesh-create nonmesh-ready nonmesh-exec; do
+    stub_boundary_istio
+    export MME_FAIL_AT="$failure"
+    run_assert "$s"
+
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+    [[ "$output" != *"ASSERTION_RESULT: PASS"* ]]
+    namespace_delete_count=$(awk '/delete namespace ct-mme-control-/ { count++ } END { print count + 0 }' "$MME_KUBECTL_LOG")
+    pod_delete_count=$(awk '/delete pod ct-mme-nonmesh-/ { count++ } END { print count + 0 }' "$MME_KUBECTL_LOG")
+    [ "$namespace_delete_count" -eq 1 ]
+    if [ "$failure" = "nonmesh-create" ]; then
+      [ "$pod_delete_count" -eq 0 ]
+    else
+      [ "$pod_delete_count" -eq 1 ]
+    fi
+  done
+}
+
+@test "mesh-mtls-enforced rejects a mesh-injected control probe" {
+  stub_boundary_istio
+  export MME_NONMESH_CONTAINERS="probe istio-proxy"
+
+  local s="$TEST_TMPDIR/mme-injected-control.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"control probe pod was mesh-injected"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "mesh-mtls-enforced rejects an application 404 as mTLS evidence" {
+  stub_boundary_istio
+  export MME_NONMESH_RESULT="curl_exit=0 http_code=404"
+
+  local s="$TEST_TMPDIR/mme-application-404.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"reached the HTTP application (HTTP 404)"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "mesh-mtls-enforced accepts a receive reset with HTTP 000 as transport rejection" {
+  stub_boundary_istio
+  export MME_NONMESH_RESULT="curl_exit=56 http_code=000"
+
+  local s="$TEST_TMPDIR/mme-transport-reset.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"curl exit 56, HTTP code 000"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+  [ "$(grep -c 'http://10[.]0[.]0[.]1:80/' "$MME_KUBECTL_LOG")" -eq 2 ]
 }
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -304,11 +560,11 @@ EOF
 #!/usr/bin/env bash
 case "$*" in
   *"exec ct-mme-nonmesh"*)
-    echo "000"
+    echo "curl_exit=56 http_code=000"
     exit 0
     ;;
   *"exec ct-mme-mesh"*)
-    echo "200"
+    echo "curl_exit=0 http_code=200"
     exit 0
     ;;
   *"pilot-agent request GET stats"*)
@@ -319,7 +575,7 @@ case "$*" in
     echo '{"items":[{"spec":{"mtls":{"mode":"STRICT"}}}]}'
     exit 0
     ;;
-  *"get pod ct-mme-mesh -o jsonpath"*)
+  *"get pod ct-mme-mesh-"*"-o jsonpath"*)
     echo "ct-mme-mesh istio-proxy"
     exit 0
     ;;
@@ -351,11 +607,11 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"exec ct-mme-nonmesh"*)
-    echo "200"
+    echo "curl_exit=0 http_code=200"
     exit 0
     ;;
   *"exec ct-mme-mesh"*)
-    echo "200"
+    echo "curl_exit=0 http_code=200"
     exit 0
     ;;
   *"pilot-agent request GET stats"*)
@@ -366,7 +622,7 @@ case "$*" in
     echo '{"items":[{"spec":{"mtls":{"mode":"STRICT"}}}]}'
     exit 0
     ;;
-  *"get pod ct-mme-mesh -o jsonpath"*)
+  *"get pod ct-mme-mesh-"*"-o jsonpath"*)
     echo "ct-mme-mesh istio-proxy"
     exit 0
     ;;
@@ -460,11 +716,11 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"exec ct-mme-nonmesh"*)
-    echo "000"
+    echo "curl_exit=56 http_code=000"
     exit 0
     ;;
   *"exec ct-mme-mesh"*)
-    echo "200"
+    echo "curl_exit=0 http_code=200"
     exit 0
     ;;
   *"pilot-agent request GET stats"*)
@@ -475,7 +731,7 @@ case "$*" in
     echo '{"items":[{"spec":{"mtls":{"mode":"STRICT"}}}]}'
     exit 0
     ;;
-  *"get pod ct-mme-mesh -o jsonpath"*)
+  *"get pod ct-mme-mesh-"*"-o jsonpath"*)
     # Only 1 container — no sidecar!
     echo "ct-mme-mesh"
     exit 0
@@ -503,6 +759,60 @@ SCRIPT
   run_assert "$s"
   [ $status -ne 0 ]
   [[ "$output" == *"no sidecar"* ]] || [[ "$output" == *"FAIL"* ]]
+}
+
+# ═══════════════════════════════════════════════════════════════════════
+# Optional negotiation telemetry
+# ═══════════════════════════════════════════════════════════════════════
+
+@test "mesh-mtls-enforced keeps zero/no-match telemetry unavailable without integer diagnostics" {
+  stub_successful_istio_with_telemetry \
+    $'ssl.handshake: 0\nother.counter: 9' \
+    'listener.address: 0.0.0.0'
+
+  local s="$TEST_TMPDIR/mme-zero-telemetry.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+  [[ "$output" == *"mTLS negotiation telemetry unavailable"* ]]
+  [[ "$output" == *'"mtls_evidence":"unavailable"'* ]]
+  [[ "$output" != *"integer expected"* ]]
+  [[ "$output" != *"negotiation confirmed via"* ]]
+}
+
+@test "mesh-mtls-enforced reports only positive handshake counters as negotiation evidence" {
+  stub_successful_istio_with_telemetry '' '' 20000
+
+  local s="$TEST_TMPDIR/mme-positive-telemetry.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"mTLS negotiation confirmed via positive Envoy ssl.handshake counters"* ]]
+  [[ "$output" == *'"mtls_evidence":"ssl.handshake_1: 1;ssl.handshake_2: 2;'* ]]
+  [[ "$output" != *"ssl.handshake_6: 6"* ]]
+  [[ "$output" != *"telemetry unavailable"* ]]
+}
+
+@test "mesh-mtls-enforced serializes quoted Linkerd telemetry as valid detail JSON" {
+  local metric='tls_connection_open_total{peer="dst",target_addr="10.0.0.1:80"} 3'
+  stub_successful_linkerd_with_telemetry "$metric"
+
+  local s="$TEST_TMPDIR/mme-linkerd-positive-telemetry.yaml"
+  make_scenario "mme-linkerd-positive-telemetry" 80 linkerd > "$s"
+  run_assert "$s"
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"mTLS negotiation confirmed via positive Linkerd TLS connection counters"* ]]
+
+  local detail
+  detail=$(printf '%s\n' "$output" | sed -n 's/^ASSERTION_DETAIL: //p' | tail -1)
+  [ -n "$detail" ]
+  run jq -e --arg evidence "$metric" \
+    '.mesh_type == "linkerd" and .mtls_evidence == $evidence' <<< "$detail"
+  [ "$status" -eq 0 ]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

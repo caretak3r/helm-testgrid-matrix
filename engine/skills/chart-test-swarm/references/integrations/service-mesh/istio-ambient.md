@@ -4,7 +4,7 @@ Installs Istio in ambient mode (sidecar-less service mesh) with ztunnel node
 proxies and waypoint proxies for L7 policy enforcement. The chart-test-swarm
 scenarios verify that the consumer chart can:
 
-1. Have its pods enrolled in the ambient mesh via namespace annotation
+1. Have its pods enrolled in the ambient mesh via namespace label
    (`istio.io/dataplane-mode: ambient`) without sidecar injection
 2. Route traffic through ztunnel node proxies with transparent HBONE tunneling
 3. Enforce L7 policies (AuthorizationPolicy, L7 telemetry) via waypoint proxies
@@ -23,14 +23,14 @@ mode uses two components:
   provides L7 (HTTP) policy enforcement. Waypoints are Envoy-based proxies
   that apply AuthorizationPolicy, rate limits, and request-level telemetry.
 
-Pods are enrolled in the ambient mesh by annotating their namespace with
-`istio.io/dataplane-mode: ambient`. No pod-level annotation or sidecar
-injection is required — the Istio CNI plugin intercepts pod traffic at the
-node level and redirects it to ztunnel.
+Pods are enrolled in the ambient mesh by labeling their namespace with
+`istio.io/dataplane-mode: ambient`. No pod-level label or sidecar injection is
+required — the Istio CNI plugin intercepts pod traffic at the node level and
+redirects it to ztunnel.
 
 **Key distinction from sidecar mode:**
 - Sidecar mode: per-pod Envoy sidecar via `istio-injection=enabled` namespace label
-- Ambient mode: per-node ztunnel via `istio.io/dataplane-mode: ambient` namespace annotation
+- Ambient mode: per-node ztunnel via `istio.io/dataplane-mode: ambient` namespace label
 
 Both modes can coexist in the same cluster. This primer focuses exclusively
 on ambient mode.
@@ -39,7 +39,7 @@ on ambient mode.
 
 Use these scenarios when validating that a Helm chart:
 
-- Correctly works with ambient mesh enrollment (namespace annotation, no sidecar)
+- Correctly works with ambient mesh enrollment (namespace label, no sidecar)
 - Does not require sidecar injection for mesh functionality
 - Supports L4 mTLS through ztunnel node proxies
 - Optionally requires L7 policy enforcement via waypoint proxies
@@ -60,7 +60,7 @@ Use these scenarios when validating that a Helm chart:
 Ambient mode enrollment works through three layers:
 
 1. **Istio CNI** — Installed as a DaemonSet. Detects pods in namespaces with
-   `istio.io/dataplane-mode: ambient` annotation and configures iptables rules
+   the `istio.io/dataplane-mode: ambient` label and configures iptables rules
    on the node to redirect pod traffic to ztunnel.
 2. **ztunnel DaemonSet** — Runs on every node. Accepts redirected traffic from
    the CNI, establishes mTLS connections, and tunnels traffic via HBONE to the
@@ -74,29 +74,35 @@ Ambient mode enrollment works through three layers:
 Ambient scenarios verify mesh enrollment and traffic flow:
 
 ```bash
-# Verify namespace is enrolled in ambient mesh:
-kubectl get namespace <product-ns> -o jsonpath='{.metadata.annotations.istio\.io/dataplane-mode}'
+# Verify namespace enrollment and target pod redirection:
+kubectl get namespace <product-ns> \
+  -o jsonpath='{.metadata.labels.istio\.io/dataplane-mode}'
+kubectl -n <product-ns> get pod <product-pod> \
+  -o jsonpath='{.metadata.annotations.ambient\.istio\.io/redirection}'
 
-# Verify ztunnel pods are running:
-kubectl -n istio-system get pods -l app=ztunnel
+# Forward ztunnel's supported admin and metrics interfaces:
+kubectl -n istio-system port-forward pod/<ztunnel-pod> \
+  15000:15000 15020:15020
 
-# Verify CNI pods are running:
-kubectl -n istio-system get pods -l app=istio-cni-node
+# Verify the exact target pod, workload, namespace, and IP in config_dump:
+curl -fsS http://127.0.0.1:15000/config_dump | jq \
+  --arg ns <product-ns> --arg pod <product-pod> --arg ip <pod-ip> \
+  '.workloads[] | select(.namespace == $ns and .name == $pod
+    and (.workloadIps | index($ip)))'
 
-# In-cluster probe through the ambient mesh:
-kubectl run curl-test --image=curlimages/curl --restart=Never --rm -it -- \
-  curl -sf http://sample.sample.svc.cluster.local/
-
-# Verify mTLS by inspecting ztunnel connections:
-kubectl -n istio-system exec -c istio-proxy <ztunnel-pod> -- \
-  pilot-agent request GET config_dump | grep sample
+# Record metrics, run traffic, then require the target-bound mutual_tls
+# connection counter to increase:
+curl -fsS http://127.0.0.1:15020/metrics > before.prom
+kubectl -n <product-ns> exec <ambient-probe> -- \
+  curl -fsS http://<product-service>.<product-ns>.svc.cluster.local/
+curl -fsS http://127.0.0.1:15020/metrics > after.prom
 ```
 
 ### Chart values wiring
 
 The consumer chart (`examples/sample-product-chart/chart`) needs NO values
 changes for ambient enrollment — the mesh is applied at the namespace level
-via annotation, not via pod injection. However, the scenario should ensure:
+via label, not via pod injection. However, the scenario should ensure:
 
 - `ingress.enabled: "false"` if a separate Gateway is used (as with istio
   ingress gateway scenarios)
@@ -167,13 +173,13 @@ Ambient mode requires four Helm chart installations in order:
   wait_timeout: 3m
 ```
 
-After all components are Ready, annotate the product namespace for ambient enrollment:
+After all components are Ready, label the product namespace for ambient enrollment:
 
 ```bash
-kubectl annotate namespace <product-ns> istio.io/dataplane-mode=ambient --overwrite
+kubectl label namespace <product-ns> istio.io/dataplane-mode=ambient --overwrite
 ```
 
-This annotation MUST be applied BEFORE the product chart is installed. The CNI
+This label MUST be applied BEFORE the product chart is installed. The CNI
 plugin intercepts pod creation events and configures traffic redirection at
 pod creation time. Existing pods must be restarted to be captured:
 
@@ -214,7 +220,7 @@ kubectl get crd gateways.gateway.networking.k8s.io &> /dev/null || \
 | Setting | Why |
 |---|---|
 | `profile: ambient` on istiod | Configures istiod for ambient mode (disables sidecar injection features not needed) |
-| `profile: ambient` on CNI | Configures CNI to detect ambient-annotated namespaces and redirect traffic to ztunnel |
+| `profile: ambient` on CNI | Configures CNI to detect ambient-labeled namespaces and redirect traffic to ztunnel |
 | Four-chart install order | base → istiod → cni → ztunnel is required; each depends on CRDs/components from the prior |
 | `pilot.resources.requests` | Reduced footprint for kind clusters |
 
@@ -222,7 +228,7 @@ kubectl get crd gateways.gateway.networking.k8s.io &> /dev/null || \
 
 | Variant | Scenario file | Mechanism | What it tests |
 |---|---|---|---|
-| **ztunnel-basic** | `service-mesh-istio-ambient-ztunnel-basic.yaml` | Namespace annotation + ztunnel | Pods enrolled in ambient mesh via annotation; traffic flows through ztunnel with mTLS; no sidecars present |
+| **ztunnel-basic** | `service-mesh-istio-ambient-ztunnel-basic.yaml` | Namespace label + ztunnel | Pods enrolled in ambient mesh via label; traffic flows through ztunnel with mTLS; no sidecars present |
 | **waypoint-l7** | `service-mesh-istio-ambient-waypoint-l7.yaml` | ztunnel + waypoint Gateway | L7 AuthorizationPolicy applied via waypoint; HTTP-level access control enforced; waypoint proxy routes traffic |
 | **mixed-mode** | `service-mesh-istio-ambient-mixed-mode.yaml` | Ambient + sidecar coexistence | Some namespaces use ambient, others use sidecar injection; cross-mode communication works with mTLS |
 
@@ -233,7 +239,7 @@ All scenario YAMLs live under `examples/sample-product-chart/chart-test/scenario
 Every ambient variant shares:
 - `cluster.preinstall[0-3]`: Istio base, istiod (ambient), CNI (ambient), ztunnel
 - `product.chart: ./chart`, `product.release: sample`, `product.namespace: sample`
-- Namespace annotated with `istio.io/dataplane-mode=ambient` before product install
+- Namespace labeled with `istio.io/dataplane-mode=ambient` before product install
 - `mechanisms: [addon:istio-ambient]` for dashboard rollup
 
 The waypoint variant additionally:
@@ -268,13 +274,14 @@ Each ambient scenario uses assertion scripts that:
 
 1. Wait for istiod, CNI, and ztunnel pods Ready
 2. Verify the product namespace has the `istio.io/dataplane-mode: ambient`
-   annotation
-3. Wait for product pod Ready
-4. Verify product pods have NO `istio-proxy` sidecar container (ambient mode
-   has no sidecar)
-5. Run in-cluster curl to the product Service and verify HTTP 200
-6. Verify traffic was captured by ztunnel (via ztunnel connection logs or
-   `istioctl proxy-config`)
+   label and target pods have `ambient.istio.io/redirection: enabled`
+3. Verify product pods have NO `istio-proxy` sidecar container
+4. Verify the target pod name, workload, namespace, and IP in ztunnel
+   `/config_dump`
+5. Record target-bound ztunnel metrics, run in-cluster traffic to the product
+   Service, and verify HTTP 200
+6. Require the target Service and workload's `mutual_tls` connection counter
+   to increase after that traffic
 
 For waypoint-l7 variant:
 7. Verify the waypoint Gateway exists and has an Accepted condition
@@ -283,10 +290,10 @@ For waypoint-l7 variant:
 
 ## Known gotchas
 
-- **`istio.io/dataplane-mode` is an annotation, NOT a label** — Ambient
-  enrollment uses `metadata.annotations`, not `metadata.labels`. Setting
-  `istio.io/dataplane-mode: ambient` as a label has no effect. Verify with:
-  `kubectl get ns <ns> -o jsonpath='{.metadata.annotations.istio\.io/dataplane-mode}'`.
+- **`istio.io/dataplane-mode` is a label, NOT an annotation** — Ambient
+  enrollment uses `metadata.labels`. An annotation with the same key does not
+  enroll workloads. Verify with:
+  `kubectl get ns <ns> -o jsonpath='{.metadata.labels.istio\.io/dataplane-mode}'`.
 
 - **CNI requires `NET_ADMIN` capabilities on kind nodes** — The Istio CNI
   plugin needs `NET_ADMIN` to configure iptables rules. Kind nodes support
@@ -304,9 +311,9 @@ For waypoint-l7 variant:
   fails, retry after 5 seconds.
 
 - **Ambient + sidecar coexistence** — Both modes can coexist in the same
-  cluster. Namespaces with `istio-injection=enabled` (label) get sidecars;
-  namespaces with `istio.io/dataplane-mode=ambient` (annotation) get ztunnel.
-  Do NOT set both on the same namespace — the behavior is undefined.
+  cluster. Namespaces with `istio-injection=enabled` get sidecars; namespaces
+  with `istio.io/dataplane-mode=ambient` get ztunnel. Do NOT set both labels
+  on the same namespace — the behavior is undefined.
 
 - **Waypoint proxy creates an additional hop** — Traffic from ztunnel to the
   destination pod goes through the waypoint proxy, adding one network hop.
@@ -331,3 +338,5 @@ For waypoint-l7 variant:
 - [Waypoint proxy](https://istio.io/latest/docs/ambient/usage/l7-features/)
 - [Gateway API CRD installation](https://istio.io/latest/docs/ambient/install/helm/#install-or-upgrade-the-kubernetes-gateway-api-crds)
 - [Ambient getting started](https://istio.io/latest/docs/ambient/getting-started/)
+- [Istio 1.27.9 `ztunnel-config` implementation and supported `config_dump` endpoint](https://github.com/istio/istio/blob/1.27.9/istioctl/pkg/ztunnelconfig/ztunnelconfig.go)
+- [ztunnel 1.27.9 admin and metrics interfaces](https://github.com/istio/ztunnel/blob/1.27.9/README.md#metrics)

@@ -14,6 +14,8 @@ setup() {
   export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
   export RELEASE="test-release"
   export NAMESPACE="test-ns"
+  export WAIT_BACKOFF_SLEEP_CMD=true
+  unset IRT_PROBE_EXIT
 }
 
 teardown() {
@@ -30,6 +32,32 @@ stub_cmd() {
   local exit_code="${3:-0}"
   printf '#!/usr/bin/env bash\n%s\nexit %s\n' "$content" "$exit_code" > "$STUB_BIN/$name"
   chmod +x "$STUB_BIN/$name"
+}
+
+stub_http_sequence() {
+  export IRT_SEQUENCE="$1"
+  export IRT_PROBE_STATE="$TEST_TMPDIR/probe-count"
+  printf '0\n' > "$IRT_PROBE_STATE"
+  cat > "$STUB_BIN/kubectl" <<'STUBSCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"api-resources"*) echo "ingresses  Ingress  true  Ingress  networking.k8s.io" ;;
+  *" run "*)
+    count=$(cat "$IRT_PROBE_STATE")
+    count=$((count + 1))
+    printf '%s\n' "$count" > "$IRT_PROBE_STATE"
+    read -r -a codes <<< "$IRT_SEQUENCE"
+    index=$((count - 1))
+    [ "$index" -lt "${#codes[@]}" ] || index=$((${#codes[@]} - 1))
+    printf '%s\n' "${codes[$index]}"
+    exit "${IRT_PROBE_EXIT:-0}"
+    ;;
+  *"get pod"*"podIP"*) echo "10.0.0.2" ;;
+  *"get pod"*) echo "ingress-controller-abc" ;;
+  *"get ingress"*) echo "test-release" ;;
+esac
+STUBSCRIPT
+  chmod +x "$STUB_BIN/kubectl"
 }
 
 # ── Basic scenario fixture ───────────────────────────────────────────────
@@ -337,4 +365,60 @@ STUBSCRIPT
   run_assert "$s"
   [ $status -eq 0 ]
   [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "ingress-routes-traffic waits for transient backend and route convergence" {
+  stub_http_sequence "503 404 200"
+  local s="$TEST_TMPDIR/irt-convergence.yaml"
+  make_scenario > "$s"
+  printf '    retries: 5\n    timeout: 1m30s\n' >> "$s"
+
+  run_assert "$s"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+  [ "$(cat "$IRT_PROBE_STATE")" -eq 3 ]
+}
+
+@test "ingress-routes-traffic keeps persistent 503 failing within its wait budget" {
+  stub_http_sequence "503"
+  local s="$TEST_TMPDIR/irt-convergence-timeout.yaml"
+  make_scenario > "$s"
+  printf '    retries: 10\n    timeout: 5s\n' >> "$s"
+
+  run_assert "$s"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"backend_unavailable"* ]]
+  [ "$(cat "$IRT_PROBE_STATE")" -gt 1 ]
+  [ "$(cat "$IRT_PROBE_STATE")" -le 4 ]
+}
+
+@test "ingress-routes-traffic preserves explicit zero retries and permanent failures" {
+  stub_http_sequence "503 200"
+  local s="$TEST_TMPDIR/irt-no-retries.yaml"
+  make_scenario > "$s"
+  printf '    retries: 0\n' >> "$s"
+  run_assert "$s"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$IRT_PROBE_STATE")" -eq 1 ]
+
+  stub_http_sequence "401 200"
+  make_scenario > "$s"
+  printf '    retries: 5\n' >> "$s"
+  run_assert "$s"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$IRT_PROBE_STATE")" -eq 1 ]
+}
+
+@test "ingress-routes-traffic does not pass HTTP 200 from a failed probe client" {
+  stub_http_sequence "200"
+  export IRT_PROBE_EXIT=28
+  local s="$TEST_TMPDIR/irt-client-failure.yaml"
+  make_scenario > "$s"
+  printf '    retries: 5\n' >> "$s"
+
+  run_assert "$s"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [ "$(cat "$IRT_PROBE_STATE")" -eq 1 ]
 }

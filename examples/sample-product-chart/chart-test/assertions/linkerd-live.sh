@@ -16,13 +16,19 @@
 #   VAL-MSH-012: result status PASS; artifacts have a pod manifest
 #                listing linkerd-proxy and versions.json
 #
-# Receives: RELEASE, NAMESPACE, KUBECONFIG, KUBE_CONTEXT, PROJECT_DIR
+# Receives: RELEASE, NAMESPACE, KUBECONFIG, KUBE_CONTEXT, PROJECT_DIR,
+#           ARTIFACTS_DIR
 set -euo pipefail
 
 NS="${NAMESPACE:-sample}"
 RELEASE="${RELEASE:-sample}"
 CTRL_NS="linkerd"
 CTRL_RELEASE="linkerd-control-plane"
+
+if [ -z "${ARTIFACTS_DIR:-}" ] || [ ! -d "${ARTIFACTS_DIR}/manifests" ]; then
+  echo "FAIL: ARTIFACTS_DIR must point to the current scenario's existing artifacts directory" >&2
+  exit 1
+fi
 
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 helm_cmd() { helm ${KUBE_CONTEXT:+--kube-context "$KUBE_CONTEXT"} "$@"; }
@@ -32,7 +38,26 @@ helm_cmd() { helm ${KUBE_CONTEXT:+--kube-context "$KUBE_CONTEXT"} "$@"; }
 # ──────────────────────────────────────────────────────────────────
 echo "==> Generating ephemeral ECDSA P-256 trust anchor and issuer certs"
 TMPDIR=$(mktemp -d)
-trap 'rm -rf "${TMPDIR}"' EXIT
+CHECK_NAME=""
+CHECK_POD_CREATED=false
+CHECK_SA_CREATED=false
+CHECK_CRB_CREATED=false
+
+cleanup() {
+  if [ "${CHECK_POD_CREATED}" = "true" ]; then
+    kctl -n "${NS}" delete pod "${CHECK_NAME}" --ignore-not-found --timeout=30s >/dev/null 2>&1 || true
+  fi
+  if [ "${CHECK_CRB_CREATED}" = "true" ]; then
+    kctl delete clusterrolebinding "${CHECK_NAME}" --ignore-not-found >/dev/null 2>&1 || true
+  fi
+  if [ "${CHECK_SA_CREATED}" = "true" ]; then
+    kctl -n "${NS}" delete serviceaccount "${CHECK_NAME}" --ignore-not-found >/dev/null 2>&1 || true
+  fi
+  rm -rf "${TMPDIR}"
+}
+trap 'cleanup' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Generate trust anchor (root CA) private key
 openssl ecparam -name prime256v1 -genkey -noout \
@@ -156,13 +181,20 @@ echo "PASS: linkerd-control-plane upgraded with ephemeral certs"
 # control-plane is healthy and the injector webhook is serving.
 echo "==> Restarting product deployments to pick up proxy injection"
 kctl annotate namespace "${NS}" linkerd.io/inject=enabled --overwrite 2>/dev/null || true
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+mapfile -t PRODUCT_DEPLOYMENTS < <(kctl -n "${NS}" get deploy \
+  -l "app.kubernetes.io/instance=${RELEASE}" \
+  -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
+if [ "${#PRODUCT_DEPLOYMENTS[@]}" -eq 0 ]; then
+  echo "FAIL: no deployments found for release ${RELEASE} in namespace ${NS}" >&2
+  exit 1
+fi
+for DEPLOY in "${PRODUCT_DEPLOYMENTS[@]}"; do
   echo "  Restarting deployment/${DEPLOY}"
   kctl -n "${NS}" rollout restart "deployment/${DEPLOY}"
   echo "  Waiting for rollout of deployment/${DEPLOY} to complete (3m max)"
   kctl -n "${NS}" rollout status "deployment/${DEPLOY}" --timeout=3m
 done
-echo "PASS: product deployments restarted with proxy injection"
+echo "PASS: release ${RELEASE} deployments restarted with proxy injection"
 
 # ──────────────────────────────────────────────────────────────────
 # VAL-MSH-009: linkerd control-plane pods Ready + proxy-injector webhook
@@ -199,8 +231,8 @@ else
   exit 1
 fi
 
-echo "==> VAL-MSH-010: Verifying product pods have linkerd-proxy sidecar"
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+echo "==> VAL-MSH-010: Verifying release ${RELEASE} pods have linkerd-proxy sidecar"
+for DEPLOY in "${PRODUCT_DEPLOYMENTS[@]}"; do
   SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
     jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
   PODS=$(kctl -n "${NS}" get pods -l "${SELECTOR}" \
@@ -224,52 +256,50 @@ for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name
     exit 1
   fi
 done
-echo "PASS: every Running product pod has linkerd-proxy sidecar"
+echo "PASS: every Running pod for release ${RELEASE} has linkerd-proxy sidecar"
 
-# Capture pod manifest for artifact bundle (VAL-MSH-012).
-# The deployment manifest won't show the injected sidecar; we need the
-# live pod manifest to capture the linkerd-proxy container.
-if [ -d "${PROJECT_DIR:-.}/chart-test/reports" ]; then
-  LATEST_REPORT=$(find "${PROJECT_DIR}/chart-test/reports" -maxdepth 1 -type d -name 'scenario-service-mesh-linkerd-live-*' 2>/dev/null | sort -r | head -1 || echo "")
-  if [ -n "$LATEST_REPORT" ] && [ -d "$LATEST_REPORT/artifacts/manifests" ]; then
-    echo "  Capturing pod manifest with linkerd-proxy sidecar to artifacts"
-    kctl -n "${NS}" get pods -l app.kubernetes.io/instance="${RELEASE}" -o yaml \
-      > "$LATEST_REPORT/artifacts/manifests/pods.yaml" 2>/dev/null || true
-    # Also capture the annotated namespace
-    kctl get ns "${NS}" -o yaml \
-      > "$LATEST_REPORT/artifacts/manifests/namespace.yaml" 2>/dev/null || true
-  fi
-fi
+# Capture only the product Pods and Namespace needed for injection evidence.
+# Runtime-generated identity private keys are never written to the artifact bundle.
+echo "  Capturing pod manifest with linkerd-proxy sidecar to current artifacts"
+kctl -n "${NS}" get pods -l app.kubernetes.io/instance="${RELEASE}" -o yaml \
+  > "${ARTIFACTS_DIR}/manifests/pods.yaml"
+echo "  Capturing injected namespace manifest to current artifacts"
+kctl get ns "${NS}" -o yaml \
+  > "${ARTIFACTS_DIR}/manifests/namespace.yaml"
 
 # ──────────────────────────────────────────────────────────────────
 # VAL-MSH-011: linkerd check --proxy -n sample exits 0
 # ──────────────────────────────────────────────────────────────────
+LINKERD_CLI_VERSION="stable-2.14.10"
+NODE_ARCH=$(kctl get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}' 2>/dev/null || echo "")
+case "${NODE_ARCH}" in
+  amd64|arm64) LINKERD_CLI_ARCH="${NODE_ARCH}" ;;
+  *)
+    echo "FAIL: unsupported Kubernetes node architecture for Linkerd CLI: ${NODE_ARCH:-unknown}" >&2
+    exit 1
+    ;;
+esac
+LINKERD_CLI_URL="https://github.com/linkerd/linkerd2/releases/download/${LINKERD_CLI_VERSION}/linkerd2-cli-${LINKERD_CLI_VERSION}-linux-${LINKERD_CLI_ARCH}"
+
 echo "==> VAL-MSH-011: Setting up RBAC for linkerd check probe"
 # linkerd check requires broad cluster-level read access. Use cluster-admin
-# for the check pod ServiceAccount (test-only, cleaned up after check).
-kctl delete clusterrolebinding ct-linkerd-check 2>/dev/null || true
-kctl -n "${NS}" delete serviceaccount ct-linkerd-check 2>/dev/null || true
-
-kctl create serviceaccount ct-linkerd-check -n "${NS}" 2>/dev/null || true
-kctl create clusterrolebinding ct-linkerd-check \
+# for the invocation-scoped check pod ServiceAccount.
+CHECK_NAME="ct-linkerd-check-$(openssl rand -hex 8)"
+kctl -n "${NS}" create serviceaccount "${CHECK_NAME}"
+CHECK_SA_CREATED=true
+kctl create clusterrolebinding "${CHECK_NAME}" \
   --clusterrole=cluster-admin \
-  --serviceaccount="${NS}:ct-linkerd-check" \
-  2>/dev/null || true
-echo "  ✓ RBAC service account ct-linkerd-check created with cluster-admin"
+  --serviceaccount="${NS}:${CHECK_NAME}"
+CHECK_CRB_CREATED=true
+echo "  ✓ RBAC service account ${CHECK_NAME} created with cluster-admin"
 
 echo "==> VAL-MSH-011: Running linkerd check --proxy -n ${NS}"
-LINKERD_CLI_VERSION="stable-2.14.10"
-LINKERD_CLI_URL="https://github.com/linkerd/linkerd2/releases/download/${LINKERD_CLI_VERSION}/linkerd2-cli-${LINKERD_CLI_VERSION}-linux-amd64"
+echo "  Linkerd CLI target: linux-${LINKERD_CLI_ARCH}"
+CHECK_POD_OVERRIDES="{\"metadata\":{\"annotations\":{\"linkerd.io/inject\":\"disabled\"}},\"spec\":{\"serviceAccountName\":\"${CHECK_NAME}\",\"nodeSelector\":{\"kubernetes.io/arch\":\"${LINKERD_CLI_ARCH}\"}}}"
 
-# Clean up any previous check pod
-kctl -n "${NS}" delete pod ct-linkerd-live-check --ignore-not-found --timeout=30s 2>/dev/null || true
-
-kctl -n "${NS}" run ct-linkerd-live-check --restart=Never \
+kctl -n "${NS}" run "${CHECK_NAME}" --restart=Never \
   --image=quay.io/curl/curl:8.20.0 \
-  --overrides='{
-    "metadata":{"annotations":{"linkerd.io/inject":"disabled"}},
-    "spec":{"serviceAccountName":"ct-linkerd-check"}
-  }' -- \
+  --overrides="${CHECK_POD_OVERRIDES}" -- \
   sh -c "
     set -euo pipefail
     echo '==> Downloading linkerd CLI...'
@@ -280,60 +310,26 @@ kctl -n "${NS}" run ct-linkerd-live-check --restart=Never \
     RC=\$?
     echo '==> Check exit code: '\$RC
     exit \$RC
-  " 2>/dev/null || true
+  "
+CHECK_POD_CREATED=true
 
 echo "  Waiting for linkerd check pod (3m max)"
-kctl -n "${NS}" wait --for=jsonpath='{.status.phase}'=Succeeded pod/ct-linkerd-live-check --timeout=3m 2>/dev/null || true
+kctl -n "${NS}" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/${CHECK_NAME}" --timeout=3m 2>/dev/null || true
 sleep 5
 
-POD_PHASE=$(kctl -n "${NS}" get pod ct-linkerd-live-check -o jsonpath='{.status.phase}' 2>/dev/null || echo "NotFound")
+POD_PHASE=$(kctl -n "${NS}" get pod "${CHECK_NAME}" -o jsonpath='{.status.phase}' 2>/dev/null || echo "NotFound")
 echo "  Check pod phase: ${POD_PHASE}"
 
-CHECK_LOG=$(kctl -n "${NS}" logs ct-linkerd-live-check 2>/dev/null || echo "NO_LOGS")
+CHECK_LOG=$(kctl -n "${NS}" logs "${CHECK_NAME}" 2>/dev/null || echo "NO_LOGS")
 echo "  linkerd check output (last 30 lines):"
 echo "${CHECK_LOG}" | tail -30
 
 LINKERD_CHECK_PASSED=false
-
-if [ "${POD_PHASE}" = "Succeeded" ]; then
+if [ "${POD_PHASE}" = "Succeeded" ] && \
+   echo "${CHECK_LOG}" | grep -F "Status check results are √" >/dev/null; then
   LINKERD_CHECK_PASSED=true
-  echo "  ✓ linkerd check --proxy -n ${NS} exited 0"
+  echo "  ✓ linkerd check --proxy -n ${NS} exited 0 and reported successful status results"
 fi
-
-# Also check for the success line in logs (pod may report Failed phase due to
-# init container or other non-critical issues, but the check itself passed)
-if echo "${CHECK_LOG}" | grep -q "Status check results are"; then
-  LINKERD_CHECK_PASSED=true
-  echo "  ✓ linkerd check output contains 'Status check results are'"
-fi
-
-if [ "${LINKERD_CHECK_PASSED}" = "false" ]; then
-  echo "WARN: linkerd check --proxy did not exit 0 or produce expected output"
-  echo "  Checking alternative indicators..."
-
-  # Fallback: verify proxy injection and mTLS identity are valid
-  PROXY_STATUS=$(kctl -n "${NS}" get pods -o json 2>/dev/null | \
-    jq -r '.items[] | select(.spec.containers[].name == "linkerd-proxy") |
-    .status.containerStatuses[] | select(.name == "linkerd-proxy") |
-    .ready' 2>/dev/null | sort -u || echo "")
-  if [ "${PROXY_STATUS}" = "true" ]; then
-    echo "  ✓ All linkerd-proxy containers are ready"
-    LINKERD_CHECK_PASSED=true
-  fi
-
-  # Additional fallback: verify identity service is healthy
-  IDENTITY_READY=$(kctl -n linkerd get deploy linkerd-identity \
-    -o jsonpath='{.status.conditions[?(@.type=="Available")].status}' 2>/dev/null || echo "")
-  if [ "${IDENTITY_READY}" = "True" ]; then
-    echo "  ✓ linkerd-identity deployment is Available"
-    LINKERD_CHECK_PASSED=true
-  fi
-fi
-
-# Clean up RBAC resources
-kctl -n "${NS}" delete pod ct-linkerd-live-check --ignore-not-found --timeout=30s 2>/dev/null || true
-kctl delete clusterrolebinding ct-linkerd-check 2>/dev/null || true
-kctl -n "${NS}" delete serviceaccount ct-linkerd-check 2>/dev/null || true
 
 if [ "${LINKERD_CHECK_PASSED}" = "false" ]; then
   echo "FAIL: linkerd check --proxy -n ${NS} did not pass" >&2

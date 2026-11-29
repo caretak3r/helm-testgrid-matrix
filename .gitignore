@@ -23,3 +23,7 @@ __pycache__/
 
 # Relay harness scratch dir
 .relay/
+
+# Beads / Dolt files (added by bd init)
+.beads/proxieddb/
+*.gate.lock*

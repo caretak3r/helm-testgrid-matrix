@@ -426,4 +426,4 @@ shellcheck, yamllint, helm lint.
 | `engine/skills/` | integration primers, reference docs, and the portable `/helm-swarm-test` skill |
 | `engine/testgrid/` | dashboard (Python + Jinja2 + Typer), catalog, support-matrix renderer |
 | `examples/sample-product-chart/` | working consumer chart used for framework dogfood + CI |
-| `docs/` | scenario authoring, CI integration, customer-scenario playbook |
+| `docs/` | scenario authoring, CI integration, customer-scenario playbook, BYO chart check |

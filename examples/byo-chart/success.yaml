@@ -1,0 +1,4 @@
+success:
+  tests:
+    http_root: ./scripts/http-root.sh
+    replicas_ready: ./scripts/replicas-ready.sh

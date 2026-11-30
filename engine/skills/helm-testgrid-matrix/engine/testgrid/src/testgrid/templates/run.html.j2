@@ -263,7 +263,7 @@
       {% for a in s.asserts %}
         <li class="{{ status_class(a.status) }}">
           <span class="badge {{ status_class(a.status) }}">{{ a.status }}</span>
-          <code>{{ a.type }}</code>
+          <code>{{ a.name if a.name else a.type }}</code>
           {% if a.notes %}<details class="notes"><summary>notes</summary><pre>{{ a.notes }}</pre></details>{% endif %}
         </li>
       {% endfor %}

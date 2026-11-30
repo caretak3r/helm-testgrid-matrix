@@ -169,6 +169,7 @@
       "required": ["type"],
       "properties": {
         "type":    { "type": "string", "description": "Assert type identifier. Known types are validated by oneOf branches; consumer-custom types pass through to depth enforcement." },
+        "name":    { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance. Used in result.yaml, log filenames, dashboard display, and exported as ASSERT_NAME. Must start with a-z0-9, then a-z0-9_- up to 63 chars total." },
         "timeout": { "type": "string", "default": "5m", "description": "Per-assert timeout (e.g. 30s, 5m). Used as the overall wait ceiling by wait_with_backoff." },
         "retries": { "type": "integer", "minimum": 0, "default": 0, "description": "Number of retry attempts after the initial probe. 0 means a single attempt. Must be a non-negative integer." }
       },
@@ -340,6 +341,7 @@
           "description": "L3 behavioral assert: proves NetworkPolicy/CiliumNetworkPolicy enforcement — allowed traffic succeeds AND denied traffic is blocked. SKIPs when the platform capability is absent.",
           "properties": {
             "type":            { "const": "network-policy-enforced" },
+            "name":            { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":       { "type": "string", "description": "Product namespace." },
             "port":            { "type": "integer", "default": 80, "description": "Service port to probe." },
             "allowed_label":   { "type": "string", "default": "access=allowed", "description": "Label for the allowed probe pod." },
@@ -355,6 +357,7 @@
           "description": "L3 behavioral assert: proves service mesh mTLS enforcement — plaintext is rejected AND in-mesh traffic succeeds over auto-upgraded mTLS. SKIPs when the platform capability is absent.",
           "properties": {
             "type":              { "const": "mesh-mtls-enforced" },
+            "name":              { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":         { "type": "string", "description": "Product namespace." },
             "port":              { "type": "integer", "default": 80, "description": "Service port to probe." },
             "mesh_type":         { "enum": ["istio", "linkerd"], "default": "istio", "description": "Service mesh type." },
@@ -370,6 +373,7 @@
           "description": "L3 behavioral assert: proves a valid TLS certificate is served — real cert, not expired, SAN matches host, CA trusted. SKIPs when the platform capability is absent.",
           "properties": {
             "type":            { "const": "tls-cert-valid" },
+            "name":            { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":       { "type": "string", "description": "Product namespace." },
             "tls_secret":      { "type": "string", "description": "TLS Secret name (default: <release>-tls)." },
             "tls_host":        { "type": "string", "description": "TLS hostname for SAN verification (default: <release>.<namespace>.svc)." },
@@ -386,6 +390,7 @@
           "description": "L3 behavioral assert: proves an Ingress controller actually routes traffic to the product backend. SKIPs when the platform capability is absent.",
           "properties": {
             "type":                 { "const": "ingress-routes-traffic" },
+            "name":                 { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":            { "type": "string", "description": "Product namespace." },
             "ingress_host":         { "type": "string", "description": "Host header for the probe (default: <release>.<namespace>.svc)." },
             "ingress_name":         { "type": "string", "description": "Ingress object name (default: <release>)." },
@@ -404,6 +409,7 @@
           "description": "L3 behavioral assert: proves a Gateway API route actually serves traffic through the data plane. SKIPs when the platform capability is absent.",
           "properties": {
             "type":                 { "const": "gateway-routes-traffic" },
+            "name":                 { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":            { "type": "string", "description": "Product namespace." },
             "gateway_host":         { "type": "string", "description": "Host header for the probe (default: <release>.<namespace>.svc)." },
             "gateway_class":        { "type": "string", "description": "GatewayClass name (default: envoy)." },
@@ -422,6 +428,7 @@
           "description": "L3 behavioral assert: proves an admission policy actually denies a violating object and admits a compliant one. SKIPs when the platform capability is absent.",
           "properties": {
             "type":              { "const": "policy-denies-violation" },
+            "name":              { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":         { "type": "string", "description": "Product namespace." },
             "policy_type":       { "enum": ["kyverno", "gatekeeper", "vap"], "default": "kyverno", "description": "Admission engine type." },
             "violating_fixture": { "type": "string", "description": "Path relative to PROJECT_DIR of a fixture that SHOULD be denied by the policy." },
@@ -438,6 +445,7 @@
           "description": "L3 behavioral assert: proves RBAC permissions are effectively granted via kubectl auth can-i. SKIPs when the ServiceAccount is absent.",
           "properties": {
             "type":             { "const": "rbac-effective" },
+            "name":             { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":        { "type": "string", "description": "Product namespace." },
             "service_account":  { "type": "string", "description": "ServiceAccount name (default: release name)." },
             "granted":          { "type": "array", "minItems": 1, "items": { "type": "object", "properties": { "verb": {"type": "string"}, "resource": {"type": "string"}, "subresource": {"type": "string"} }, "required": ["verb", "resource"], "additionalProperties": false }, "description": "Verb/resource pairs that SHOULD return 'yes'." },
@@ -452,6 +460,7 @@
           "description": "L3 behavioral assert: proves pods actually land on the targeted node via nodeName verification. SKIPs when no scheduling config or no pods.",
           "properties": {
             "type":         { "const": "scheduled-on-target" },
+            "name":         { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":    { "type": "string", "description": "Product namespace." },
             "target_label": { "type": "string", "description": "Label key=value that target nodes MUST carry (e.g. 'node-role.kubernetes.io/worker=')." },
             "timeout":      { "type": "string", "description": "Per-assert timeout." },

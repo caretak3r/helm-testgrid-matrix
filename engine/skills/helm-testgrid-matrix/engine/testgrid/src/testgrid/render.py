@@ -510,7 +510,9 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
         error_text = scenario.fail_msg
     else:
         parts = [
-            f"{a.type}:\n{a.notes}" for a in scenario.asserts if a.status == "FAIL" and a.notes
+            f"{a.name or a.type}:\n{a.notes}"
+            for a in scenario.asserts
+            if a.status == "FAIL" and a.notes
         ]
         error_text = "\n\n".join(parts)
 

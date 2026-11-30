@@ -49,6 +49,7 @@ silently CSS-coerced to ``status-unknown``.
 class Assertion:
     type: str
     status: str
+    name: str = ""
     notes: str = ""
     depth_level: str = ""
 
@@ -203,6 +204,7 @@ def _scenario_from_result(doc: dict[str, Any], agent: int | None) -> Scenario:
         Assertion(
             type=a.get("type", ""),
             status=(a.get("status") or "UNKNOWN").strip(),
+            name=str(a.get("name", "") or "").strip(),
             notes=(a.get("notes") or "").strip(),
             depth_level=str(a.get("depth_level", "") or "").strip(),
         )

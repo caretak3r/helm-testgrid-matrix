@@ -546,12 +546,14 @@ capture_gateway_crds_version() {
 } > "$RESULT"
 
 emit_assert() {
-  # $1=type $2=status $3=notes [$4=depth_level] [$5=detail]
+  # $1=type $2=status $3=notes [$4=depth_level] [$5=detail] [$6=name]
   local t="$1" s="$2" n="$3"
   local depth="${4:-}"
   local detail="${5:-}"
+  local aname="${6:-}"
   {
     echo "  - type: $t"
+    [ -n "$aname" ] && echo "    name: $aname"
     echo "    status: $s"
     [ -n "$depth" ] && echo "    depth_level: $depth"
     [ -n "$detail" ] && echo "    detail: $detail"
@@ -905,9 +907,22 @@ echo "==> Running $acount assert(s)"
 overall=PASS
 for i in $(seq 0 $((acount - 1))); do
   atype=$(yq ".asserts[$i].type" "$SCENARIO")
-  alog="$LOG_DIR/assert-$i-$atype.log"
+  aname=$(yq ".asserts[$i].name // \"\"" "$SCENARIO")
+
+  # Validate assert name if present (must match ^[a-z0-9][a-z0-9_-]{0,62}$)
+  if [ -n "$aname" ] && ! [[ $aname =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]]; then
+    echo "ERROR: Invalid assert name '$aname' at index $i — must match ^[a-z0-9][a-z0-9_-]{0,62}$"
+    depth=$(lookup_depth "$atype")
+    emit_assert "$atype" FAIL "Invalid assert name '$aname' — must start with a-z0-9, then a-z0-9_- up to 63 chars total. No paths or special chars allowed." "$depth" "" ""
+    overall=FAIL
+    continue
+  fi
+
+  # Build label for log filename and export (name takes precedence over type)
+  label="${aname:-$atype}"
+  alog="$LOG_DIR/assert-$i-$label.log"
   echo ""
-  echo "==> assert[$i] type=$atype"
+  echo "==> assert[$i] type=$atype${aname:+ name=$aname}"
 
   # ── Resolve depth_level from the registry before dispatch ─────────
   depth=$(lookup_depth "$atype")
@@ -926,7 +941,7 @@ for i in $(seq 0 $((acount - 1))); do
     FAIL:*)
       # No runnable script — consumer non-executable (VAL-PLUGGABLE-006)
       # or engine assert missing.
-      emit_assert "$atype" FAIL "${resolved_line#FAIL:}" "$depth"
+      emit_assert "$atype" FAIL "${resolved_line#FAIL:}" "$depth" "" "$aname"
       overall=FAIL
       continue
       ;;
@@ -937,6 +952,7 @@ for i in $(seq 0 $((acount - 1))); do
   export NAMESPACE="$PRODUCT_NS"
   export PROJECT_DIR
   export ASSERT_INDEX="$i"
+  export ASSERT_NAME="$label"
   export REPORT_DIR ARTIFACTS_DIR
   export SCENARIO
 
@@ -955,7 +971,7 @@ for i in $(seq 0 $((acount - 1))); do
   notes="$(tail -n 20 "$alog" | sed 's/[[:cntrl:]]//g')"
   [ "$_PARSED_RESULT" != "PASS" ] && notes="$(tail -n 40 "$alog" | sed 's/[[:cntrl:]]//g')"
 
-  emit_assert "$atype" "$_PARSED_RESULT" "$notes" "$depth" "${_PARSED_DETAIL:-}"
+  emit_assert "$atype" "$_PARSED_RESULT" "$notes" "$depth" "${_PARSED_DETAIL:-}" "$aname"
 
   # SKIP is non-failing (VAL-CROSS-003): only FAIL flips overall.
   if [ "$_PARSED_RESULT" = "FAIL" ]; then

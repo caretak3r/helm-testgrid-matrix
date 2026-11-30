@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # DEPTH: L0
 # Assert: invoke a consumer-owned script. Contract:
-#   - script receives RELEASE, NAMESPACE, KUBECONFIG, KUBE_CONTEXT, PROJECT_DIR via env
+#   - script receives RELEASE, NAMESPACE, KUBECONFIG, KUBE_CONTEXT, PROJECT_DIR, ASSERT_NAME via env
 #   - REPORT_DIR and ARTIFACTS_DIR identify this invocation's evidence directories
 #   - exit 0 = PASS, non-zero = FAIL
 #   - stdout+stderr captured by run-scenario.sh

@@ -58,7 +58,7 @@ mechanisms:                                   # rollup labels for the dashboard
 ## Path resolution
 
 Every path field — `cluster.config`, `cluster.preinstall[].values` (if a
-string), `product.chart`, `product.values`, `asserts[].path` — is
+string), `product.chart`, `product.values` (string or list of strings), `asserts[].path` — is
 resolved relative to the **project root** (the directory containing
 `helm-testgrid-matrix.yaml`). The engine walks up from the scenario file
 to find it.

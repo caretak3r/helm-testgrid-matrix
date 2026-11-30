@@ -117,7 +117,21 @@ KIND_CFG=$(yq  '.cluster.config // ""'      "$SCENARIO")
 PRODUCT_CHART=$(yq    '.product.chart'     "$SCENARIO")
 PRODUCT_RELEASE=$(yq  '.product.release'   "$SCENARIO")
 PRODUCT_NS=$(yq       '.product.namespace' "$SCENARIO")
-PRODUCT_VALUES=$(yq   '.product.values // ""' "$SCENARIO")
+# Normalize product.values to array (string or list → array of paths)
+PRODUCT_VALUES_FILES=()
+while IFS= read -r vf; do
+  [ -n "$vf" ] && [ "$vf" != "null" ] && PRODUCT_VALUES_FILES+=("$vf")
+done < <(yq '.product.values // [] | [.] | flatten | .[]' "$SCENARIO")
+# Bundle fixture name per values file: basename, or <index>-basename when an
+# earlier entry already used that basename. Copy and replay rewrite share it.
+PRODUCT_VALUES_FIXTURES=()
+for _vi in "${!PRODUCT_VALUES_FILES[@]}"; do
+  _vb=$(basename "${PRODUCT_VALUES_FILES[$_vi]}")
+  for _seen in "${PRODUCT_VALUES_FIXTURES[@]}"; do
+    if [ "$_seen" = "$_vb" ]; then _vb="${_vi}-${_vb}"; break; fi
+  done
+  PRODUCT_VALUES_FIXTURES+=("$_vb")
+done
 
 _validate_assert_field() {
   local field="$1"
@@ -294,14 +308,14 @@ copy_fixtures_early() {
     done
   fi
 
-  # Also copy product.values file if it references a fixture
-  if [ -n "$PRODUCT_VALUES" ] && [ "$PRODUCT_VALUES" != "null" ]; then
-    local vpath
-    vpath=$(resolve_path "$PRODUCT_VALUES")
-    if [ -f "$vpath" ]; then
-      cp -f "$vpath" "$ARTIFACTS_DIR/fixtures/$(basename "$vpath")"
+  # Copy product.values files under their bundle fixture names
+  local _vi _vpath
+  for _vi in "${!PRODUCT_VALUES_FILES[@]}"; do
+    _vpath=$(resolve_path "${PRODUCT_VALUES_FILES[$_vi]}")
+    if [ -f "$_vpath" ]; then
+      cp -f "$_vpath" "$ARTIFACTS_DIR/fixtures/${PRODUCT_VALUES_FIXTURES[$_vi]}"
     fi
-  fi
+  done
 
   # Copy cluster.config if it's a local file
   local cluster_cfg
@@ -334,11 +348,15 @@ rewrite_scenario_for_bundle() {
       ;;
   esac
 
-  # Rewrite product.values to ./fixtures/<basename>
-  if [ -n "$PRODUCT_VALUES" ] && [ "$PRODUCT_VALUES" != "null" ]; then
-    local vbasename
-    vbasename=$(basename "$PRODUCT_VALUES")
-    yq -i ".product.values = \"./fixtures/$vbasename\"" "$bundle_scenario"
+  # Rewrite product.values: list when source was list, string when string
+  if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
+    if [ "$(yq '.product.values | type' "$SCENARIO")" = "!!seq" ]; then
+      local _vals_json
+      _vals_json=$(printf '%s\n' "${PRODUCT_VALUES_FIXTURES[@]}" | jq -R '"./fixtures/" + .' | jq -sc .)
+      _VALS_JSON="$_vals_json" yq -i '.product.values = env(_VALS_JSON)' "$bundle_scenario"
+    else
+      yq -i ".product.values = \"./fixtures/${PRODUCT_VALUES_FIXTURES[0]}\"" "$bundle_scenario"
+    fi
   fi
 
   # Rewrite cluster.config if present
@@ -601,17 +619,16 @@ fail() {
 # Shape: { helm_values: <merged-map>, raw_manifest_refs: [<seq of paths>] }
 # helm_values = SINGLE merged map computed from:
 #   Layer 1: chart defaults (helm show values)
-#   Layer 2: product.values file (if specified)
+#   Layer 2: product.values file(s) in order (if specified)
 #   Layer 3: product.set inline values (if specified)
-#   Precedence: set > values file > defaults (Helm semantics — rightmost wins in yq *)
+#   Precedence: set > values[N] > ... > values[0] > defaults (Helm semantics — rightmost wins in yq *)
 # raw_manifest_refs = sequence of paths from raw_manifest preinstall items
 write_applied_overrides() {
   local ao="$ARTIFACTS_DIR/applied-overrides.yaml"
 
   # -- Compute merged helm_values via temp files --
-  local _tmp_defaults _tmp_values _tmp_set
+  local _tmp_defaults _tmp_set
   _tmp_defaults=$(mktemp)
-  _tmp_values=$(mktemp)
   _tmp_set=$(mktemp)
 
   # Layer 1: chart defaults from helm show values
@@ -623,17 +640,20 @@ write_applied_overrides() {
     echo "{}" > "$_tmp_defaults"
   fi
 
-  # Layer 2: product.values file (if specified)
-  if [ -n "$PRODUCT_VALUES" ] && [ "$PRODUCT_VALUES" != "null" ]; then
-    local vpath
-    vpath=$(resolve_path "$PRODUCT_VALUES")
-    if [ -f "$vpath" ]; then
-      cat "$vpath" > "$_tmp_values"
-    else
-      echo "{}" > "$_tmp_values"
-    fi
-  else
-    echo "{}" > "$_tmp_values"
+  # Layer 2: product.values files (if specified), in order
+  local _tmp_values_files=()
+  if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
+    for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
+      local vpath vtmp
+      vpath=$(resolve_path "$vfile")
+      vtmp=$(mktemp)
+      if [ -f "$vpath" ]; then
+        cat "$vpath" > "$vtmp"
+      else
+        echo "{}" > "$vtmp"
+      fi
+      _tmp_values_files+=("$vtmp")
+    done
   fi
 
   # Layer 3: product.set inline overrides
@@ -645,11 +665,11 @@ write_applied_overrides() {
     echo "{}" > "$_tmp_set"
   fi
 
-  # Merge: set > values > defaults (rightmost wins) using yq ireduce
+  # Merge: set > values[N] > ... > values[0] > defaults (rightmost wins) using yq ireduce
   local merged
   # shellcheck disable=SC2016  # single quotes are intentional: $item is a yq variable, not a shell variable
-  merged=$(yq eval-all '. as $item ireduce ({}; . * $item)' "$_tmp_defaults" "$_tmp_values" "$_tmp_set" 2>/dev/null || echo "{}")
-  rm -f "$_tmp_defaults" "$_tmp_values" "$_tmp_set"
+  merged=$(yq eval-all '. as $item ireduce ({}; . * $item)' "$_tmp_defaults" "${_tmp_values_files[@]}" "$_tmp_set" 2>/dev/null || echo "{}")
+  rm -f "$_tmp_defaults" "${_tmp_values_files[@]}" "$_tmp_set"
 
   # -- Write applied-overrides.yaml --
   {
@@ -831,15 +851,17 @@ validate_fixture_paths() {
     done
   fi
 
-  # Also validate product values file
-  if [ -n "$PRODUCT_VALUES" ] && [ "$PRODUCT_VALUES" != "null" ]; then
-    local vpath
-    vpath=$(resolve_path "$PRODUCT_VALUES")
-    if [ ! -f "$vpath" ]; then
-      echo "ERROR: scenario '$SCEN_ID' product.values file not found: $vpath" >&2
-      echo "       No cluster will be created. Fix the path and re-run." >&2
-      exit 1
-    fi
+  # Validate product values files
+  if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
+    for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
+      local vpath
+      vpath=$(resolve_path "$vfile")
+      if [ ! -f "$vpath" ]; then
+        echo "ERROR: scenario '$SCEN_ID' product.values file not found: $vpath" >&2
+        echo "       No cluster will be created. Fix the path and re-run." >&2
+        exit 1
+      fi
+    done
   fi
 
   # Validate CNI values file if specified
@@ -883,10 +905,12 @@ PCHART="$(resolve_path "$PRODUCT_CHART")"
 
 HELM_TIMEOUT=$(yq '.cluster.helm_timeout // "5m"' "$SCENARIO")
 helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS" --create-namespace --wait --timeout "$HELM_TIMEOUT")
-if [ -n "$PRODUCT_VALUES" ] && [ "$PRODUCT_VALUES" != "null" ]; then
-  vpath="$(resolve_path "$PRODUCT_VALUES")"
-  [ -f "$vpath" ] || fail product-install "product values file missing: $vpath"
-  helm_args+=(-f "$vpath")
+if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
+  for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
+    vpath="$(resolve_path "$vfile")"
+    [ -f "$vpath" ] || fail product-install "product values file missing: $vpath"
+    helm_args+=(-f "$vpath")
+  done
 fi
 
 # --set overrides (preserve escaped-dot keys as-is)

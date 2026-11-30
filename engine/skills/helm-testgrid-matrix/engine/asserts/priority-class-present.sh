@@ -41,17 +41,16 @@ render_helm_template() {
   rendered_file="$(mktemp /tmp/cap-pc-rendered-XXXXXX)"
   mv "$rendered_file" "${rendered_file}.yaml"
   rendered_file="${rendered_file}.yaml"
-  local chart release product_ns values_file set_json
+  local chart release product_ns set_json
   chart=$(yq '.product.chart' "$SCENARIO")
   release=$(yq '.product.release' "$SCENARIO")
   product_ns=$(yq '.product.namespace' "$SCENARIO")
-  values_file=$(yq '.product.values // ""' "$SCENARIO")
   set_json=$(yq '.product.set // {}' -o json "$SCENARIO")
   local helm_args=(template "$release" "$chart" -n "$product_ns")
   case "$chart" in oci://*) ;; /*) ;; *) chart="${PROJECT_DIR:-$PWD}/$chart"; helm_args=(template "$release" "$chart" -n "$product_ns") ;; esac
-  if [ -n "$values_file" ] && [ "$values_file" != "null" ] && [ "$values_file" != "" ]; then
-    case "$values_file" in /*) helm_args+=(-f "$values_file") ;; *) helm_args+=(-f "${PROJECT_DIR:-$PWD}/$values_file") ;; esac
-  fi
+  while IFS= read -r vf; do
+    helm_args+=(-f "$vf")
+  done < <(product_values_files "$SCENARIO")
   if [ "$set_json" != "{}" ] && [ "$set_json" != "null" ]; then
     while IFS='=' read -r skey sval; do helm_args+=(--set "$skey=$sval"); done < <(printf '%s' "$set_json" | jq -r 'to_entries[] | "\(.key)=\(.value)"')
   fi

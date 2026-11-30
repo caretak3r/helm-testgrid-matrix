@@ -7,6 +7,7 @@
 #   wait_with_backoff   — Retry loop with exponential backoff + timeout ceiling
 #   selector_for_release — Build app.kubernetes.io/instance=$RELEASE selector
 #   parse_http_code      — Anchored, exact 3-digit %{http_code} parser
+#   product_values_files — Resolve product.values to absolute file paths
 #
 # Source this from your assert script:
 #   source "${BASH_SOURCE[0]%/*}/lib/assert-helpers.sh" 2>/dev/null ||
@@ -172,4 +173,34 @@ parse_http_code() {
 
   printf '%s' "$code"
   return 0
+}
+
+# ──────────────────────────────────────────────────────────────────────
+# product_values_files  —  Resolve product.values to absolute file paths.
+#
+# Usage:  product_values_files <scenario_file>
+#
+#   scenario_file — Path to the scenario YAML file containing product.values.
+#
+#   Reads product.values from the scenario (accepts string or non-empty list).
+#   Resolves relative paths against ${PROJECT_DIR:-$PWD}.
+#   Drops empty/null entries.
+#   Outputs one absolute path per line in declared order.
+#   Returns 0 on success; no output for unset/null/empty product.values.
+# ──────────────────────────────────────────────────────────────────────
+product_values_files() {
+  local scenario="$1"
+  local vf
+  # Normalize to list: handles both string and array forms
+  while IFS= read -r vf; do
+    # Skip empty/null entries
+    if [ -z "$vf" ] || [ "$vf" = "null" ]; then
+      continue
+    fi
+    # Resolve to absolute path
+    case "$vf" in
+      /*) printf '%s\n' "$vf" ;;
+      *) printf '%s\n' "${PROJECT_DIR:-$PWD}/$vf" ;;
+    esac
+  done < <(yq '.product.values // [] | [.] | flatten | .[]' "$scenario" 2>/dev/null || true)
 }

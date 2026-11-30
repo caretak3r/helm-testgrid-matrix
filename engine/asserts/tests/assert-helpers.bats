@@ -569,3 +569,179 @@ EOF
   local cnt; cnt=$(cat "$counter")
   [ "$cnt" -eq 1 ]
 }
+
+# ═══════════════════════════════════════════════════════════════════════
+# product_values_files  —  Resolve product.values to absolute paths
+# ═══════════════════════════════════════════════════════════════════════
+
+@test "product_values_files: string form returns one absolute path" {
+  local scenario="$TEST_TMPDIR/scenario-string.yaml"
+  cat > "$scenario" <<'YAML'
+product:
+  values: "my-values.yaml"
+YAML
+  run bash -c "
+    export PROJECT_DIR='/project/root'
+    source '$HELPERS_LIB'
+    product_values_files '$scenario'
+  "
+  [ $status -eq 0 ]
+  [ "${lines[0]}" = "/project/root/my-values.yaml" ]
+  [ "${#lines[@]}" -eq 1 ]
+}
+
+@test "product_values_files: list of two files in declared order" {
+  local scenario="$TEST_TMPDIR/scenario-list.yaml"
+  cat > "$scenario" <<'YAML'
+product:
+  values:
+    - "base.yaml"
+    - "/abs/override.yaml"
+YAML
+  run bash -c "
+    export PROJECT_DIR='/project'
+    source '$HELPERS_LIB'
+    product_values_files '$scenario'
+  "
+  [ $status -eq 0 ]
+  [ "${lines[0]}" = "/project/base.yaml" ]
+  [ "${lines[1]}" = "/abs/override.yaml" ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+@test "product_values_files: unset/null product.values produces no output" {
+  local scenario="$TEST_TMPDIR/scenario-null.yaml"
+  cat > "$scenario" <<'YAML'
+product:
+  chart: mychart
+YAML
+  run bash -c "
+    export PROJECT_DIR='/project'
+    source '$HELPERS_LIB'
+    product_values_files '$scenario'
+  "
+  [ $status -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "product_values_files: path with space is preserved" {
+  local scenario="$TEST_TMPDIR/scenario-space.yaml"
+  cat > "$scenario" <<'YAML'
+product:
+  values: "my values file.yaml"
+YAML
+  run bash -c "
+    export PROJECT_DIR='/proj'
+    source '$HELPERS_LIB'
+    product_values_files '$scenario'
+  "
+  [ $status -eq 0 ]
+  [ "${lines[0]}" = "/proj/my values file.yaml" ]
+  [ "${#lines[@]}" -eq 1 ]
+}
+
+@test "product_values_files: empty list entries are dropped" {
+  local scenario="$TEST_TMPDIR/scenario-empty.yaml"
+  cat > "$scenario" <<'YAML'
+product:
+  values:
+    - "base.yaml"
+    - ""
+    - "override.yaml"
+YAML
+  run bash -c "
+    export PROJECT_DIR='/p'
+    source '$HELPERS_LIB'
+    product_values_files '$scenario'
+  "
+  [ $status -eq 0 ]
+  [ "${lines[0]}" = "/p/base.yaml" ]
+  [ "${lines[1]}" = "/p/override.yaml" ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+# ═══════════════════════════════════════════════════════════════════════
+# End-to-end test: dns-config.sh uses product_values_files helper
+# ═══════════════════════════════════════════════════════════════════════
+
+@test "dns-config.sh passes two -f args in order for list-form product.values" {
+  # Create a stub helm that records its arguments
+  STUB_BIN="$TEST_TMPDIR/bin"
+  mkdir -p "$STUB_BIN"
+  cat > "$STUB_BIN/helm" <<HELMSTUBBASH
+#!/usr/bin/env bash
+# Stub helm: record args and produce minimal YAML output
+printf '%s\n' "\$@" > "\$HELM_ARGS_FILE"
+cat <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-deployment
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: test
+  template:
+    metadata:
+      labels:
+        app: test
+    spec:
+      dnsPolicy: ClusterFirst
+      dnsConfig:
+        nameservers:
+          - 8.8.8.8
+      containers:
+      - name: test
+        image: nginx:latest
+YAML
+HELMSTUBBASH
+  chmod +x "$STUB_BIN/helm"
+  
+  # Create test scenario with list-form product.values
+  local scenario="$TEST_TMPDIR/scenario-list-values.yaml"
+  cat > "$scenario" <<EOF
+id: test-list-values
+product:
+  chart: test-chart
+  release: test-release
+  namespace: default
+  values:
+    - "base-values.yaml"
+    - "/abs/override-values.yaml"
+asserts:
+  - type: dns-config
+    namespace: default
+    source: rendered
+    expect_present: true
+    dns_policy: ClusterFirst
+    nameservers:
+      - 8.8.8.8
+EOF
+
+  export HELM_ARGS_FILE="$TEST_TMPDIR/helm-args.txt"
+  export PATH="$STUB_BIN:$PATH"
+  export PROJECT_DIR="$REPO_ROOT/examples/sample-product-chart"
+  
+  # Run the assert
+  run "$REPO_ROOT/engine/asserts/dns-config.sh" "$scenario" 0
+  
+  # Should pass
+  [ $status -eq 0 ]
+  
+  # Verify helm was called with two -f arguments in order
+  [ -f "$HELM_ARGS_FILE" ]
+  local helm_args; helm_args=$(cat "$HELM_ARGS_FILE")
+  
+  
+  # Verify helm was called with two -f arguments
+  # Each arg is on its own line, check for the pattern: -f<newline>path
+  grep -q -- "-f" "$HELM_ARGS_FILE"
+  grep -q "$PROJECT_DIR/base-values.yaml" "$HELM_ARGS_FILE"
+  grep -q "/abs/override-values.yaml" "$HELM_ARGS_FILE"
+  
+  # Verify order: base-values.yaml appears before override-values.yaml
+  local base_line; base_line=$(grep -n "$PROJECT_DIR/base-values.yaml" "$HELM_ARGS_FILE" | cut -d: -f1)
+  local override_line; override_line=$(grep -n "/abs/override-values.yaml" "$HELM_ARGS_FILE" | cut -d: -f1)
+  [ "$base_line" -lt "$override_line" ]
+}

@@ -354,7 +354,11 @@ echo "==> Installing product chart"
 PRODUCT_CHART=$(yq    '.product.chart'     "$SCENARIO")
 PRODUCT_RELEASE=$(yq  '.product.release'   "$SCENARIO")
 PRODUCT_NS=$(yq       '.product.namespace' "$SCENARIO")
-PRODUCT_VALUES=$(yq   '.product.values // ""' "$SCENARIO")
+# Normalize product.values to array (string or list → array of paths)
+PRODUCT_VALUES_FILES=()
+while IFS= read -r vf; do
+  [ -n "$vf" ] && [ "$vf" != "null" ] && PRODUCT_VALUES_FILES+=("$vf")
+done < <(yq '.product.values // [] | [.] | flatten | .[]' "$SCENARIO")
 
 # Resolve chart path relative to PROJECT_DIR (respects PROJECT_DIR for ./chart etc.)
 PCHART=$(resolve_path "$PRODUCT_CHART")
@@ -381,11 +385,13 @@ command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 
 helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS" --create-namespace --wait --timeout 5m)
 
-# Handle product.values file
-if [ -n "$PRODUCT_VALUES" ] && [ "$PRODUCT_VALUES" != "null" ]; then
-  vpath=$(resolve_path "$PRODUCT_VALUES")
-  [ -f "$vpath" ] || { echo "ERROR: product.values file missing: $vpath" >&2; exit 1; }
-  helm_args+=(-f "$vpath")
+# Handle product.values files
+if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
+  for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
+    vpath=$(resolve_path "$vfile")
+    [ -f "$vpath" ] || { echo "ERROR: product.values file missing: $vpath" >&2; exit 1; }
+    helm_args+=(-f "$vpath")
+  done
 fi
 
 # Handle product.set inline values

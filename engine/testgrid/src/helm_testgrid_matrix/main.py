@@ -684,6 +684,91 @@ def fix_cmd_wrapper(
     )
 
 
+# -- check (BYO chart check workflow) ----------------------------------------
+
+
+@app.command(name="check", help="Run BYO chart check: chart + values + success.yaml → pass/fail.")
+def check_cmd_wrapper(
+    chart: str = typer.Argument(
+        ...,
+        metavar="CHART",
+        help="Local chart directory or oci:// ref.",
+    ),
+    success: str = typer.Option(
+        ...,
+        "--success",
+        metavar="FILE",
+        help="Path to success.yaml defining test scripts.",
+    ),
+    values: list[str] | None = typer.Option(  # noqa: B008
+        None,
+        "-f",
+        "--values",
+        metavar="FILE",
+        help="Values file (repeatable, applied in order like helm -f).",
+    ),
+    release: str | None = typer.Option(
+        None,
+        "--release",
+        metavar="NAME",
+        help="Helm release name (default: chart name slug).",
+    ),
+    namespace: str | None = typer.Option(
+        None,
+        "--namespace",
+        metavar="NS",
+        help="Kubernetes namespace (default: release name).",
+    ),
+    k8s_version: str | None = typer.Option(
+        None,
+        "--k8s-version",
+        metavar="VERSION",
+        help="Kubernetes version for kind cluster (e.g. v1.31.0).",
+    ),
+    keep_cluster: bool = typer.Option(
+        False,
+        "--keep-cluster",
+        help="Keep cluster after run (default: tear down).",
+    ),
+    reports_dir: str | None = typer.Option(
+        None,
+        "--reports-dir",
+        metavar="DIR",
+        help="Reports directory (default: reports/ under cwd).",
+    ),
+) -> None:
+    """Run BYO chart check workflow.
+
+    Compiles a scenario from CHART + values + success.yaml test definitions,
+    runs it on a kind cluster, and reports per-test results with pass/fail verdict.
+
+    Exit codes:
+      0 — Every check PASS
+      1 — Any check not PASS, or result.yaml missing/unparseable
+      2 — Invalid input (detected before cluster work)
+
+    \b
+    Examples:
+        helm-testgrid-matrix check ./charts/aegis --success ci/success.yaml
+        helm-testgrid-matrix check ./charts/aegis -f ci/values-staging.yaml \\
+            --success ci/success.yaml
+        helm-testgrid-matrix check oci://example.com/charts/app \\
+            --success success.yaml --release myapp
+    """
+    from helm_testgrid_matrix.commands.check_cmd import check_cmd as _check_impl
+
+    _check_impl(
+        chart=chart,
+        success=success,
+        values=values or [],
+        release=release,
+        namespace=namespace,
+        k8s_version=k8s_version,
+        keep_cluster=keep_cluster,
+        reports_dir=reports_dir,
+    )
+
+
 # -- test (F-HST-1 — agentic full-matrix test loop) -----------------------------
 
 

@@ -1012,3 +1012,138 @@ class TestMissingScenarioFileExits:
                     project_dir=str(tmp_path),
                 )
             assert exc_info.value.code != 0
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Plan 011: Artifact-authoritative verdicts in fix_cmd
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+class TestFixCmdArtifactVerdicts:
+    """Plan 011: fix_cmd.rerun_scenario passes --run and reads result.yaml."""
+
+    def test_rerun_passes_run_flag(self, tmp_path: Path) -> None:
+        """Dispatch stub records argv to file; assert --run is present."""
+        from helm_testgrid_matrix.commands.fix_cmd import rerun_scenario
+
+        # Set up project structure
+        proj = tmp_path / "testproj"
+        proj.mkdir()
+        config_yaml = proj / "helm-testgrid-matrix.yaml"
+        config_yaml.write_text("project_name: test\n")
+        chart_test = proj / "chart-test"
+        chart_test.mkdir()
+        scn_dir = chart_test / "scenarios"
+        scn_dir.mkdir()
+        scenario = scn_dir / "test-scenario.yaml"
+        scenario.write_text("id: test-scenario\n")
+
+        # Stub dispatch that records argv
+        scripts = tmp_path / "scripts"
+        scripts.mkdir()
+        argv_log = tmp_path / "dispatch-argv.log"
+        dispatch_stub = scripts / "dispatch-swarm.sh"
+        dispatch_stub.write_text(
+            f"""\
+#!/usr/bin/env bash
+echo "$@" > {argv_log}
+# Args: $1=project $2=single $3=1 $4=run_id $5=--run
+RUN_ID="${{4}}"
+SCENARIO_ID="test-scenario"
+TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+RUN_DIR="${{REPORTS_DIR:-/tmp}}/${{RUN_ID}}"
+mkdir -p "$RUN_DIR"
+RESULT_DIR="$RUN_DIR/scenario-${{SCENARIO_ID}}-${{TIMESTAMP}}"
+mkdir -p "$RESULT_DIR"
+echo "status: PASS" > "$RESULT_DIR/result.yaml"
+exit 0
+"""
+        )
+        dispatch_stub.chmod(0o755)
+
+        reports = tmp_path / "reports"
+        reports.mkdir()
+
+        with patch.dict(os.environ, {"CTS_ENGINE_SCRIPTS_DIR": str(scripts)}, clear=False):
+            verdict = rerun_scenario(
+                scenario_path=str(scenario),
+                reports_dir=str(reports),
+                project_dir=str(proj),
+            )
+
+        # Check that --run was passed
+        assert argv_log.is_file(), "dispatch argv log not created"
+        argv_content = argv_log.read_text().strip()
+        assert "--run" in argv_content, f"Expected '--run' in argv, got: {argv_content}"
+        assert verdict == "PASS"
+
+    def test_rerun_artifact_verdict(self, tmp_path: Path) -> None:
+        """Dispatch creates result.yaml with PASS → 'PASS'; exits 0 but no result.yaml → 'FAIL'."""
+        from helm_testgrid_matrix.commands.fix_cmd import rerun_scenario
+
+        # Set up project structure
+        proj = tmp_path / "testproj"
+        proj.mkdir()
+        config_yaml = proj / "helm-testgrid-matrix.yaml"
+        config_yaml.write_text("project_name: test\n")
+        chart_test = proj / "chart-test"
+        chart_test.mkdir()
+        scn_dir = chart_test / "scenarios"
+        scn_dir.mkdir()
+        scenario = scn_dir / "test-scenario.yaml"
+        scenario.write_text("id: test-scenario\n")
+        reports = tmp_path / "reports"
+        reports.mkdir()
+
+        # Test 1: dispatch creates result.yaml with PASS
+        scripts = tmp_path / "scripts"
+        scripts.mkdir()
+        dispatch_stub = scripts / "dispatch-swarm.sh"
+        dispatch_stub.write_text(
+            """\
+#!/usr/bin/env bash
+# Args: $1=project $2=single $3=1 $4=run_id $5=--run
+RUN_ID="${4}"
+SCENARIO_ID="test-scenario"
+TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+RUN_DIR="${REPORTS_DIR:-/tmp}/${RUN_ID}"
+mkdir -p "$RUN_DIR"
+RESULT_DIR="$RUN_DIR/scenario-${SCENARIO_ID}-${TIMESTAMP}"
+mkdir -p "$RESULT_DIR"
+echo "status: PASS" > "$RESULT_DIR/result.yaml"
+exit 0
+"""
+        )
+        dispatch_stub.chmod(0o755)
+
+        with patch.dict(os.environ, {"CTS_ENGINE_SCRIPTS_DIR": str(scripts)}, clear=False):
+            verdict = rerun_scenario(
+                scenario_path=str(scenario),
+                reports_dir=str(reports),
+                project_dir=str(proj),
+            )
+        assert verdict == "PASS", f"Expected 'PASS', got {verdict}"
+
+        # Clean reports for test 2
+        import shutil
+
+        shutil.rmtree(reports)
+        reports.mkdir()
+
+        # Test 2: dispatch exits 0 but writes NO result.yaml (brief-only false-green)
+        dispatch_stub.write_text(
+            """\
+#!/usr/bin/env bash
+# Exit 0 but write nothing (simulates dispatch without --run)
+exit 0
+"""
+        )
+        dispatch_stub.chmod(0o755)
+
+        with patch.dict(os.environ, {"CTS_ENGINE_SCRIPTS_DIR": str(scripts)}, clear=False):
+            verdict = rerun_scenario(
+                scenario_path=str(scenario),
+                reports_dir=str(reports),
+                project_dir=str(proj),
+            )
+        assert verdict == "FAIL", f"Expected 'FAIL' when no result.yaml, got {verdict}"

@@ -31,6 +31,13 @@ from pathlib import Path
 from shutil import which
 from typing import Any, NoReturn
 
+from helm_testgrid_matrix.commands.verdict import (
+    classify,
+    is_cloud_scenario,
+    read_result_status,
+    scenario_id_of,
+)
+
 # ── Error helpers ───────────────────────────────────────────────────────────
 
 
@@ -362,9 +369,10 @@ def rerun_scenario(
 ) -> str:
     """Re-run a single scenario on a kind cluster and return its status.
 
-    Invokes ``dispatch-swarm.sh`` (or ``run-scenario.sh``) with the
-    scenario file.  Returns ``"PASS"`` or ``"FAIL"`` based on the
-    subprocess exit code.
+    Invokes ``dispatch-swarm.sh`` with ``--run`` and the scenario file.
+    Returns the scenario's result.yaml status classification
+    (PASS/FAIL/SKIP/INTERRUPTED/AUTHORED); the subprocess exit code is
+    never the verdict.
     """
     script = _resolve_engine_script("dispatch-swarm.sh")
     if not script.is_file():
@@ -392,7 +400,7 @@ def rerun_scenario(
     try:
         run_id = f"fix-run-{_timestamp_short()}"
         result = subprocess.run(
-            ["bash", str(script), str(resolved_project), "single", "1", run_id],
+            ["bash", str(script), str(resolved_project), "single", "1", run_id, "--run"],
             env=env,
             capture_output=True,
             text=True,
@@ -408,8 +416,20 @@ def rerun_scenario(
 
         _debug(f"Scenario re-run exit code: {result.returncode}")
 
-        # Determine status from exit code
-        return "PASS" if result.returncode == 0 else "FAIL"
+        # Find run directory (dispatch may add collision suffix)
+        reports_path = Path(reports_dir)
+        matching_runs = sorted(reports_path.glob(f"{run_id}*"))
+        if not matching_runs:
+            # No run directory created → classify as FAIL
+            return "FAIL"
+
+        # Take the last (newest) matching run directory
+        run_dir = matching_runs[-1]
+
+        # Read verdict from result.yaml
+        sid = scenario_id_of(scenario_file)
+        status = read_result_status(run_dir, sid)
+        return classify(status, cloud_provider=is_cloud_scenario(scenario_file))
     except subprocess.TimeoutExpired:
         _die(f"ERROR: Scenario re-run timed out after {timeout}s.", code=14)
     except FileNotFoundError:

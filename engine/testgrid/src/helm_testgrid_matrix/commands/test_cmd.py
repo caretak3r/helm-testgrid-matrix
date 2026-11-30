@@ -42,6 +42,13 @@ from helm_testgrid_matrix.commands.run_cmd import (
     _resolve_project_dir,
     _validate_cluster_name,
 )
+from helm_testgrid_matrix.commands.verdict import (
+    classify,
+    is_cloud_scenario,
+    read_result_status,
+    result_dirs,
+    scenario_id_of,
+)
 
 # ── Error helpers ───────────────────────────────────────────────────────────
 
@@ -288,6 +295,8 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     failed = 0
     fixed = 0
     open_count = 0
+    skipped = 0
+    authored = 0
     scenario_index = 0
 
     # ── 5. Cluster up ────────────────────────────────────────────────────
@@ -310,8 +319,10 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
             scenario_name = scenario.stem
             print(f"\n━━━ [{scenario_index}/{total}] Running: {scenario_name}")
 
-            # Run the scenario
-            rc = _run_dispatch_scenario(
+            # Run the scenario (exit code no longer used for verdict)
+            sid = scenario_id_of(scenario)
+            prior_runs = set(result_dirs(resolved_reports, sid))
+            _run_dispatch_scenario(
                 scenario,
                 cluster_name=cluster_name,
                 project_dir=resolved_project,
@@ -319,19 +330,37 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                 parallelism=parallelism,
             )
 
-            if rc == 0:
-                # PASS
+            # Classify from this run's result.yaml (never exit code, never a stale run)
+            status = read_result_status(resolved_reports, sid, ignore=prior_runs)
+            verdict = classify(status, cloud_provider=is_cloud_scenario(scenario))
+
+            if verdict == "PASS":
                 passed += 1
                 print("  ✓ PASS")
-            else:
-                # FAIL
+            elif verdict == "SKIP":
+                skipped += 1
+                print("  ○ SKIP")
+            elif verdict == "INTERRUPTED":
+                failed += 1
+                print("  ⚠ INTERRUPTED")
+            elif verdict == "AUTHORED":
+                authored += 1
+                print("  ◌ AUTHORED (cloud provider — not run locally)")
+            else:  # "FAIL"
                 failed += 1
                 scenario_fixed = False
 
-                if no_fix:
-                    print("  ✗ FAIL (--no-fix: skipping fix attempts)")
+                if status is None and not is_cloud_scenario(scenario):
+                    fail_message = "  ✗ FAIL (no result.yaml written)"
                 else:
-                    print(f"  ✗ FAIL — entering fix sub-loop (max {max_fix_attempts} attempts)")
+                    fail_message = "  ✗ FAIL"
+
+                if no_fix:
+                    print(f"{fail_message} (--no-fix: skipping fix attempts)")
+                else:
+                    print(
+                        f"{fail_message} — entering fix sub-loop (max {max_fix_attempts} attempts)"
+                    )
 
                     # Prepare fix prompt
                     rec_id = f"rec-{scenario_name}"
@@ -368,9 +397,10 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                             print(f"    ⚠ Chart edit rejected: {exc}")
                             diff = ""
 
-                        # Re-run scenario
+                        # Re-run scenario (exit code no longer used for verdict)
                         print(f"    Re-running {scenario_name}...")
-                        rerun_rc = _run_dispatch_scenario(
+                        prior_runs = set(result_dirs(resolved_reports, sid))
+                        _run_dispatch_scenario(
                             scenario,
                             cluster_name=cluster_name,
                             project_dir=resolved_project,
@@ -378,33 +408,36 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                             parallelism=parallelism,
                         )
 
-                        rerun_status = "PASS" if rerun_rc == 0 else "FAIL"
-                        result_str = "fixed" if rerun_status == "PASS" else "open"
+                        # Classify re-run from its own result.yaml (never exit code)
+                        rerun_status = read_result_status(resolved_reports, sid, ignore=prior_runs)
+                        rerun_verdict = classify(
+                            rerun_status, cloud_provider=is_cloud_scenario(scenario)
+                        )
 
-                        # Record history
+                        # Record history with real verdict
                         try:
                             append_history_entry(
                                 reports_dir=resolved_reports,
                                 rec_id=rec_id,
                                 prompt_used=fix_prompt,
                                 diff=diff,
-                                re_run_status=rerun_status,
-                                result=result_str,
+                                re_run_status=rerun_verdict,
+                                result="fixed" if rerun_verdict == "PASS" else "open",
                             )
                         except Exception as exc:
                             _debug(f"Failed to append history entry: {exc}")
 
-                        if rerun_rc == 0:
+                        if rerun_verdict == "PASS":
                             print("    ✓ Re-run PASS — recommendation fixed!")
                             scenario_fixed = True
                             fixed += 1
                             failed -= 1  # WAS a failure, now fixed
-                            # Update recommendation status
                             update_recommendation_status(resolved_reports, rec_id, "PASS")
                             break
                         else:
-                            print("    ✗ Re-run still FAIL")
-                            update_recommendation_status(resolved_reports, rec_id, "FAIL")
+                            # SKIP, INTERRUPTED, AUTHORED, or FAIL: not fixed
+                            print(f"    ✗ Re-run {rerun_verdict}")
+                            update_recommendation_status(resolved_reports, rec_id, rerun_verdict)
 
                     if not scenario_fixed and not no_fix:
                         open_count += 1
@@ -446,6 +479,8 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     print("=" * 60)
     print(f"  Total scenarios:    {total}")
     print(f"  PASS:               {passed}")
+    print(f"  Skipped:            {skipped}")
+    print(f"  Authored (cloud):   {authored}")
     print(f"  FAIL:               {failed}")
     print(f"  Fixed:              {fixed}")
     print(f"  Open:               {open_count}")

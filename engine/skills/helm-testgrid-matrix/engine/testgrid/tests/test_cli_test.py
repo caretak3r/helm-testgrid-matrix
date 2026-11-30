@@ -97,6 +97,7 @@ def _setup_engine_stubs(
     tmp_path: Path,
     *,
     verify_exit: int = 0,
+    result_status: str | None = "PASS",
 ) -> Path:
     """Create a stub engine scripts directory with all required scripts.
 
@@ -170,8 +171,55 @@ exit 0
 """,
     )
 
-    # run-scenario.sh — default: log and delegate to dispatch-swarm.sh for
-    # existing tests that customize dispatch behavior.
+    # run-scenario.sh — default: log, delegate, write result.yaml
+    # result_status="AUTO" means derive from dispatch exit code
+    result_yaml_block = ""
+    if result_status == "AUTO":
+        result_yaml_block = """
+# Write result.yaml based on dispatch exit code
+SCENARIO_FILE="${1:-}"
+if [ -n "$SCENARIO_FILE" ]; then
+  SCENARIO_ID=$(grep '^id:' "$SCENARIO_FILE" | head -1 | sed 's/^id: *//')
+  [ -n "$SCENARIO_ID" ] || SCENARIO_ID=$(basename "$SCENARIO_FILE" .yaml)
+  TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+  BASE_DIR="${REPORTS_DIR:-/tmp}/scenario-${SCENARIO_ID}-${TIMESTAMP}"
+  RESULT_DIR="$BASE_DIR"
+  # Handle collision: append -1, -2, ... until free
+  if [ -d "$RESULT_DIR" ]; then
+    N=1
+    while [ -d "${BASE_DIR}-${N}" ]; do N=$((N + 1)); done
+    RESULT_DIR="${BASE_DIR}-${N}"
+  fi
+  mkdir -p "$RESULT_DIR"
+  if [ $DISPATCH_EXIT -eq 0 ]; then
+    echo "status: PASS" > "$RESULT_DIR/result.yaml"
+  else
+    echo "status: FAIL" > "$RESULT_DIR/result.yaml"
+  fi
+fi
+"""
+    elif result_status is not None:
+        # Explicit status value
+        result_yaml_block = f"""
+# Write result.yaml with fixed status
+SCENARIO_FILE="${{1:-}}"
+if [ -n "$SCENARIO_FILE" ]; then
+  SCENARIO_ID=$(grep '^id:' "$SCENARIO_FILE" | head -1 | sed 's/^id: *//')
+  [ -n "$SCENARIO_ID" ] || SCENARIO_ID=$(basename "$SCENARIO_FILE" .yaml)
+  TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+  BASE_DIR="${{REPORTS_DIR:-/tmp}}/scenario-${{SCENARIO_ID}}-${{TIMESTAMP}}"
+  RESULT_DIR="$BASE_DIR"
+  # Handle collision: append -1, -2, ... until free
+  if [ -d "$RESULT_DIR" ]; then
+    N=1
+    while [ -d "${{BASE_DIR}}-${{N}}" ]; do N=$((N + 1)); done
+    RESULT_DIR="${{BASE_DIR}}-${{N}}"
+  fi
+  mkdir -p "$RESULT_DIR"
+  echo "status: {result_status}" > "$RESULT_DIR/result.yaml"
+fi
+"""
+
     _write_stub(
         scripts_dir,
         "run-scenario.sh",
@@ -182,6 +230,9 @@ echo "run-scenario.sh $1" \\
   "KEEP_ON_FAILURE=${{KEEP_ON_FAILURE:-unset}}" >> {log_file}
 export CTS_SCENARIOS="${{1:-}}"
 bash "{scripts_dir / "dispatch-swarm.sh"}"
+DISPATCH_EXIT=$?
+{result_yaml_block}
+exit $DISPATCH_EXIT
 """,
     )
 
@@ -711,7 +762,7 @@ class TestFailFixLoop:
         _write_stub(scripts_dir, "dispatch-swarm.sh", content)
 
     def test_fail_triggers_llm_fix(self, tmp_path: Path) -> None:
-        scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0, result_status="AUTO")
         self._setup_fail_then_pass_dispatch(tmp_path, scripts)
         proj = _setup_stub_project(tmp_path, ["scenario-fix.yaml"])
         llm = _setup_llm_mock(tmp_path)
@@ -771,7 +822,7 @@ class TestFailFixLoop:
         assert "1" in result.stdout.split("Fixed:")[1].split("\n")[0]
 
     def test_fix_attempt_bounded_by_max_fix_attempts(self, tmp_path: Path) -> None:
-        scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0, result_status="AUTO")
         self._setup_always_fail_dispatch(tmp_path, scripts)
         proj = _setup_stub_project(tmp_path, ["scenario-fail-forever.yaml"])
         llm = _setup_llm_mock(tmp_path)
@@ -806,7 +857,7 @@ class TestNoAbort:
     """VAL-TEST-009: all scenarios processed regardless of failures."""
 
     def test_all_scenarios_processed_despite_failures(self, tmp_path: Path) -> None:
-        scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0, result_status="AUTO")
 
         # Always-fail dispatch
         counter_file = tmp_path / "dispatch-counter.txt"
@@ -1241,7 +1292,7 @@ class TestHistoryJson:
         _write_stub(scripts_dir, "dispatch-swarm.sh", content)
 
     def test_history_json_created_with_entry(self, tmp_path: Path) -> None:
-        scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0, result_status="AUTO")
         self._setup_fail_dispatch_for_history(tmp_path, scripts)
         proj = _setup_stub_project(tmp_path, ["scenario-history.yaml"])
         llm = _setup_llm_mock(
@@ -1378,4 +1429,246 @@ class TestSummary:
         # Invariant: fixed + open <= fail
         assert fixed_count + open_count <= fail_count, (
             f"fixed ({fixed_count}) + open ({open_count}) > fail ({fail_count})"
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Plan 011: Artifact-authoritative verdicts
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+class TestArtifactVerdicts:
+    """Plan 011: test and fix derive verdicts from result.yaml, never exit codes."""
+
+    def test_false_green_kill_exit_zero_with_fail_status(self, tmp_path: Path) -> None:
+        """Stub exits 0 AND writes status: FAIL → summary reports 1 failed, 0 passed."""
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0, result_status="FAIL")
+        proj = _setup_stub_project(tmp_path, ["scenario-false-green.yaml"])
+        llm = _setup_llm_mock(tmp_path)
+        env = _build_env(scripts, llm, REPORTS_DIR=str(tmp_path / "reports"))
+
+        result = runner.invoke(
+            app,
+            [
+                "test",
+                "--project-dir",
+                str(proj),
+                "--reports-dir",
+                str(tmp_path / "reports"),
+                "--no-fix",
+            ],
+            env=env,
+        )
+        assert result.exit_code == 0
+        stdout = result.stdout
+
+        # Must report 1 failed, 0 passed (old behavior would report 1 passed)
+        fail_match = re.search(r"FAIL:\s+(\d+)", stdout)
+        pass_match = re.search(r"PASS:\s+(\d+)", stdout)
+        assert fail_match and int(fail_match.group(1)) == 1, f"Expected 1 FAIL, stdout:\n{stdout}"
+        assert pass_match and int(pass_match.group(1)) == 0, f"Expected 0 PASS, stdout:\n{stdout}"
+
+    def test_honest_skip_no_fix_loop(self, tmp_path: Path) -> None:
+        """Stub exits 0, writes status: SKIP → 1 skipped, 0 passed, 0 failed,
+        fix sub-loop NOT entered.
+        """
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0, result_status="SKIP")
+        proj = _setup_stub_project(tmp_path, ["scenario-skip.yaml"])
+        llm = _setup_llm_mock(tmp_path)
+        env = _build_env(scripts, llm, REPORTS_DIR=str(tmp_path / "reports"))
+
+        result = runner.invoke(
+            app,
+            ["test", "--project-dir", str(proj), "--reports-dir", str(tmp_path / "reports")],
+            env=env,
+        )
+        assert result.exit_code == 0
+        stdout = result.stdout
+
+        # Must report 1 skipped, 0 passed, 0 failed
+        skip_match = re.search(r"Skipped:\s+(\d+)", stdout)
+        pass_match = re.search(r"PASS:\s+(\d+)", stdout)
+        fail_match = re.search(r"FAIL:\s+(\d+)", stdout)
+        assert skip_match and int(skip_match.group(1)) == 1, (
+            f"Expected 1 Skipped, stdout:\n{stdout}"
+        )
+        assert pass_match and int(pass_match.group(1)) == 0, f"Expected 0 PASS, stdout:\n{stdout}"
+        assert fail_match and int(fail_match.group(1)) == 0, f"Expected 0 FAIL, stdout:\n{stdout}"
+
+        # LLM should NOT have been called (no fix loop for SKIP)
+        assert _get_llm_call_count(tmp_path) == 0, "Fix loop should not run for SKIP"
+
+    def test_cloud_honesty_authored_not_pass(self, tmp_path: Path) -> None:
+        """Scenario with cluster.provider: gke; stub exits 0, writes nothing →
+        1 authored, 0 passed.
+        """
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0, result_status=None)  # No result.yaml
+        # Create cloud scenario
+        proj = tmp_path / "testproj"
+        proj.mkdir()
+        config_yaml = proj / "helm-testgrid-matrix.yaml"
+        config_yaml.write_text("project_name: test\n")
+        chart_test = proj / "chart-test"
+        chart_test.mkdir()
+        chart_dir = chart_test / "chart"
+        chart_dir.mkdir()
+        (chart_dir / "Chart.yaml").write_text("name: test\nversion: 0.1.0\n")
+        scn_dir = chart_test / "scenarios"
+        scn_dir.mkdir()
+        cloud_scenario = scn_dir / "cloud-gke.yaml"
+        cloud_scenario.write_text("id: cloud-gke\ncluster:\n  provider: gke\n")
+
+        llm = _setup_llm_mock(tmp_path)
+        env = _build_env(scripts, llm, REPORTS_DIR=str(tmp_path / "reports"))
+
+        result = runner.invoke(
+            app,
+            [
+                "test",
+                "--project-dir",
+                str(proj),
+                "--reports-dir",
+                str(tmp_path / "reports"),
+                "--no-fix",
+            ],
+            env=env,
+        )
+        assert result.exit_code == 0
+        stdout = result.stdout
+
+        # Must report 1 authored, 0 passed
+        authored_match = re.search(r"Authored \(cloud\):\s+(\d+)", stdout)
+        pass_match = re.search(r"PASS:\s+(\d+)", stdout)
+        assert authored_match and int(authored_match.group(1)) == 1, (
+            f"Expected 1 Authored, stdout:\n{stdout}"
+        )
+        assert pass_match and int(pass_match.group(1)) == 0, f"Expected 0 PASS, stdout:\n{stdout}"
+
+    def test_no_artifact_is_fail(self, tmp_path: Path) -> None:
+        """Non-cloud scenario, stub exits 0, writes nothing → 1 failed
+        with 'no result.yaml written'.
+        """
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0, result_status=None)  # No result.yaml
+        proj = _setup_stub_project(tmp_path, ["scenario-no-artifact.yaml"])
+        llm = _setup_llm_mock(tmp_path)
+        env = _build_env(scripts, llm, REPORTS_DIR=str(tmp_path / "reports"))
+
+        result = runner.invoke(
+            app,
+            [
+                "test",
+                "--project-dir",
+                str(proj),
+                "--reports-dir",
+                str(tmp_path / "reports"),
+                "--no-fix",
+            ],
+            env=env,
+        )
+        assert result.exit_code == 0
+        stdout = result.stdout
+
+        # Must report 1 failed with specific message
+        assert "FAIL (no result.yaml written)" in stdout, (
+            f"Expected 'no result.yaml written', stdout:\n{stdout}"
+        )
+        fail_match = re.search(r"FAIL:\s+(\d+)", stdout)
+        pass_match = re.search(r"PASS:\s+(\d+)", stdout)
+        assert fail_match and int(fail_match.group(1)) == 1, f"Expected 1 FAIL, stdout:\n{stdout}"
+        assert pass_match and int(pass_match.group(1)) == 0, f"Expected 0 PASS, stdout:\n{stdout}"
+
+    def test_fix_subloop_skip_not_fixed(self, tmp_path: Path) -> None:
+        """First run FAIL, re-run SKIP → NOT fixed; re-run PASS → fixed."""
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0, result_status="AUTO")
+
+        # Dispatch: first call FAIL, second SKIP, third PASS
+        counter_file = tmp_path / "dispatch-counter.txt"
+        counter_file.write_text("0")
+        content = dedent(f"""\
+            #!/usr/bin/env bash
+            echo "dispatch-swarm.sh" >> {tmp_path}/invocation.log
+            CNT=$(cat "{counter_file}")
+            CNT=$((CNT + 1))
+            echo "$CNT" > "{counter_file}"
+            if [ "$CNT" -eq 1 ]; then
+                exit 1  # FAIL
+            elif [ "$CNT" -eq 2 ]; then
+                # SKIP: exit 0 but create result.yaml with SKIP
+                # Actually AUTO mode will write PASS for exit 0, so we need a custom stub
+                # Let me rewrite run-scenario.sh instead
+                exit 0
+            else
+                exit 0  # PASS
+            fi
+        """)
+        _write_stub(scripts, "dispatch-swarm.sh", content)
+
+        # Override run-scenario.sh to write SKIP on second run
+        log_file = tmp_path / "invocation.log"
+        content = dedent(f"""\
+            #!/usr/bin/env bash
+            echo "run-scenario.sh $1" \\
+              "KEEP_CLUSTER=${{KEEP_CLUSTER:-unset}}" \\
+              "KEEP_ON_FAILURE=${{KEEP_ON_FAILURE:-unset}}" >> {log_file}
+            export CTS_SCENARIOS="${{1:-}}"
+            bash "{scripts / "dispatch-swarm.sh"}"
+            DISPATCH_EXIT=$?
+            
+            # Write result.yaml based on dispatch exit and call count
+            SCENARIO_FILE="${{1:-}}"
+            if [ -n "$SCENARIO_FILE" ]; then
+              SCENARIO_ID=$(grep '^id:' "$SCENARIO_FILE" | head -1 | \\
+                sed 's/^id: *//')
+              [ -n "$SCENARIO_ID" ] || \\
+                SCENARIO_ID=$(basename "$SCENARIO_FILE" .yaml)
+              TIMESTAMP=$(date +%Y%m%d-%H%M%S)
+              BASE_DIR="${{REPORTS_DIR:-/tmp}}/scenario-${{SCENARIO_ID}}-${{TIMESTAMP}}"
+              RESULT_DIR="$BASE_DIR"
+              # Handle collision: append -1, -2, ... until free
+              if [ -d "$RESULT_DIR" ]; then
+                N=1
+                while [ -d "${{BASE_DIR}}-${{N}}" ]; do N=$((N + 1)); done
+                RESULT_DIR="${{BASE_DIR}}-${{N}}"
+              fi
+              mkdir -p "$RESULT_DIR"
+              CNT=$(cat "{counter_file}")
+              if [ "$CNT" -eq 2 ]; then
+                echo "status: SKIP" > "$RESULT_DIR/result.yaml"
+              elif [ $DISPATCH_EXIT -eq 0 ]; then
+                echo "status: PASS" > "$RESULT_DIR/result.yaml"
+              else
+                echo "status: FAIL" > "$RESULT_DIR/result.yaml"
+              fi
+            fi
+        """)
+        _write_stub(scripts, "run-scenario.sh", content)
+
+        proj = _setup_stub_project(tmp_path, ["scenario-skip-not-fixed.yaml"])
+        llm = _setup_llm_mock(tmp_path)
+        env = _build_env(scripts, llm, REPORTS_DIR=str(tmp_path / "reports"))
+
+        result = runner.invoke(
+            app,
+            [
+                "test",
+                "--project-dir",
+                str(proj),
+                "--reports-dir",
+                str(tmp_path / "reports"),
+                "--max-fix-attempts",
+                "2",
+            ],
+            env=env,
+        )
+        assert result.exit_code == 0
+        stdout = result.stdout
+
+        # First re-run should report SKIP (not fixed)
+        assert "Re-run SKIP" in stdout, f"Expected 'Re-run SKIP', stdout:\n{stdout}"
+        # Second re-run should report PASS (fixed)
+        assert "Re-run PASS" in stdout, f"Expected 'Re-run PASS', stdout:\n{stdout}"
+        # Final status: 1 fixed
+        fixed_match = re.search(r"Fixed:\s+(\d+)", stdout)
+        assert fixed_match and int(fixed_match.group(1)) == 1, (
+            f"Expected 1 Fixed, stdout:\n{stdout}"
         )

@@ -1,7 +1,0 @@
-kubectl --context kind-chart-test-swarm-bench-55 -n sample wait --for=condition=Ready pods --timeout=5m --all
-pod/sample-7dcd986bd4-v29h2 condition met
-pod/sample-scope-c689dc867-889kc condition met
-PASS: pods Ready in ns/sample
-NAME                           READY   STATUS    RESTARTS   AGE
-sample-7dcd986bd4-v29h2        1/1     Running   0          70s
-sample-scope-c689dc867-889kc   1/1     Running   0          70s

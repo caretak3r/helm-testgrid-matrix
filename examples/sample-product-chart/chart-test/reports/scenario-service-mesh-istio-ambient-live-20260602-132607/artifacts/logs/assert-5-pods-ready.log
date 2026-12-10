@@ -1,5 +1,0 @@
-kubectl --context kind-chart-test-swarm-default -n istio-system wait --for=condition=Ready pods --timeout=5m -l app=ztunnel
-pod/ztunnel-nhst6 condition met
-PASS: pods Ready in ns/istio-system (selector=app=ztunnel)
-NAME            READY   STATUS    RESTARTS   AGE
-ztunnel-nhst6   1/1     Running   0          7s

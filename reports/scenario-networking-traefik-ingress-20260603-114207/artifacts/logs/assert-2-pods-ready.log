@@ -1,5 +1,0 @@
-kubectl --context kind-chart-test-swarm-val-ver -n traefik wait --for=condition=Ready pods --timeout=3m --all
-pod/traefik-77657478fd-kgftk condition met
-PASS: pods Ready in ns/traefik
-NAME                       READY   STATUS    RESTARTS   AGE
-traefik-77657478fd-kgftk   1/1     Running   0          14s

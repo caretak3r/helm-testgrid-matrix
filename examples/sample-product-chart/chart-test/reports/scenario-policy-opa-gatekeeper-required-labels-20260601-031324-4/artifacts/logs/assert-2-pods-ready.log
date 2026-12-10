@@ -1,5 +1,0 @@
-kubectl --context kind-chart-test-swarm-gktest -n ingress-nginx wait --for=condition=Ready pods --timeout=3m --all
-pod/ingress-nginx-controller-d74c658c5-rf95q condition met
-PASS: pods Ready in ns/ingress-nginx
-NAME                                       READY   STATUS    RESTARTS   AGE
-ingress-nginx-controller-d74c658c5-rf95q   1/1     Running   0          29s

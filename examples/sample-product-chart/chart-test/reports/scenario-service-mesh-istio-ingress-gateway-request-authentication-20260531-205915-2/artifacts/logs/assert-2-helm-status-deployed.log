@@ -1,2 +1,0 @@
-helm status: deployed
-PASS: release istio-ingressgateway in ns/istio-system is deployed

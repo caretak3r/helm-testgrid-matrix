@@ -1,7 +1,0 @@
-kubectl --context kind-chart-test-swarm-default -n istio-system wait --for=condition=Ready pods --timeout=5m --all
-pod/istio-ingressgateway-8584b67974-xphfm condition met
-pod/istiod-54b585df85-287x8 condition met
-PASS: pods Ready in ns/istio-system
-NAME                                    READY   STATUS    RESTARTS   AGE
-istio-ingressgateway-8584b67974-xphfm   1/1     Running   0          8s
-istiod-54b585df85-287x8                 1/1     Running   0          15s

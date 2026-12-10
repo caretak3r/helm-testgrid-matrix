@@ -1,5 +1,0 @@
-kubectl --context kind-chart-test-swarm-utest-contour-basic -n projectcontour wait --for=condition=Ready pods --timeout=5m -l control-plane=contour-gateway-provisioner
-pod/contour-gateway-provisioner-555bf78b46-2bstv condition met
-PASS: pods Ready in ns/projectcontour (selector=control-plane=contour-gateway-provisioner)
-NAME                                           READY   STATUS    RESTARTS   AGE
-contour-gateway-provisioner-555bf78b46-2bstv   1/1     Running   0          4s

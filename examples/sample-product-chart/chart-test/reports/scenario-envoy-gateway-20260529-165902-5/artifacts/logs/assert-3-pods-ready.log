@@ -1,5 +1,0 @@
-kubectl --context kind-chart-test-swarm-eglive4 -n sample wait --for=condition=Ready pods --timeout=5m --all
-pod/sample-755dcb55c8-bvlgf condition met
-PASS: pods Ready in ns/sample
-NAME                      READY   STATUS    RESTARTS   AGE
-sample-755dcb55c8-bvlgf   1/1     Running   0          3s

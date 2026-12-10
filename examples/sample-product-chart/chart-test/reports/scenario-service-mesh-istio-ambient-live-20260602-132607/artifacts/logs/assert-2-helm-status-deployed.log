@@ -1,2 +1,0 @@
-helm status: deployed
-PASS: release istio-cni in ns/istio-system is deployed

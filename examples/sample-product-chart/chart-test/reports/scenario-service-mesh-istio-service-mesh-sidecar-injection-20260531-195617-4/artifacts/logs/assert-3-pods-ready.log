@@ -1,5 +1,0 @@
-kubectl --context kind-chart-test-swarm-default -n istio-system wait --for=condition=Ready pods --timeout=5m -l app=istiod
-pod/istiod-54b585df85-wcwm5 condition met
-PASS: pods Ready in ns/istio-system (selector=app=istiod)
-NAME                      READY   STATUS    RESTARTS   AGE
-istiod-54b585df85-wcwm5   1/1     Running   0          7s

@@ -2,10 +2,11 @@
 id: scheduling-target-node
 name: "Scheduling: scheduled-on-target L3 behavioral assert"
 description: >-
-  Exercises the engine-level scheduled-on-target L3 behavioral assert by
-  verifying all release pods are scheduled on the kind control-plane node
-  (which carries the node-role.kubernetes.io/control-plane= label). Proves
-  that pod placement matches the target node label.
+  Exercises the engine-level scheduled-on-target L3 behavioral assert. The
+  chart pins every pod to the kind control-plane node with a nodeSelector
+  on node-role.kubernetes.io/control-plane (plus a toleration for that
+  node's taint); the assert proves the release declares that constraint
+  and that every pod landed on a node carrying the label.
 labels: {customer: any, profile: scheduling}
 cluster:
   provider: kind
@@ -14,6 +15,7 @@ product:
   chart: ./chart
   release: sample
   namespace: sample
+  values: chart-test/fixtures/capability/scheduling-target-node-values.yaml
   set:
     image.repository: "public.ecr.aws/nginx/nginx"
     image.tag: "1.29-alpine"
@@ -27,7 +29,6 @@ asserts:
   - type: scheduled-on-target
     namespace: sample
     target_label: "node-role.kubernetes.io/control-plane="
-    timeout: 2m
 tags: [nightly]
 mechanisms: ['assert:scheduled-on-target']
 category: capability

@@ -372,6 +372,52 @@ EOF
   [[ "$output" == *"FAIL"* ]] || [[ "$output" == *"no HTTP"* ]]
 }
 
+@test "scheme-enforced (live) https-only FAILs when no release objects are examined" {
+  stub_kubectl_empty
+
+  local s="$TEST_TMPDIR/scheme-live-https-empty.yaml"
+  cat > "$s" <<EOF
+id: scheme-live-https-empty
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: scheme-enforced
+    namespace: sample
+    source: live
+    scheme: https-only
+EOF
+  run_assert "scheme-enforced.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: no live objects examined"* ]]
+}
+
+@test "scheme-enforced (live) https-only FAILs when kubectl errors" {
+  stub_kubectl_error
+
+  local s="$TEST_TMPDIR/scheme-live-https-error.yaml"
+  cat > "$s" <<EOF
+id: scheme-live-https-error
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: scheme-enforced
+    namespace: sample
+    source: live
+    scheme: https-only
+EOF
+  run_assert "scheme-enforced.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: live query failed"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # security-context (live) — release-scoped
 # ═══════════════════════════════════════════════════════════════════════

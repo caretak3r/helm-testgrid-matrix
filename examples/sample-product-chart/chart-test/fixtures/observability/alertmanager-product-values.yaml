@@ -1,0 +1,11 @@
+# incident-bridge values for the observability-alertmanager-live scenario.
+alerting:
+  enabled: true
+  productLabel: incident-bridge
+  ruleLabels:
+    release: kps
+  configLabels:
+    release: kps
+  heartbeat:
+    enabled: true
+    alertName: IncidentBridgeHeartbeat

@@ -1,0 +1,36 @@
+---
+# kube-prometheus-stack 94.6.0 on one kind node.
+# The *SelectorNilUsesHelmValues defaults stay true on purpose: Prometheus selects
+# only ServiceMonitor, PodMonitor and PrometheusRule objects labelled `release: kps`.
+# The product must set that label (see kube-prometheus-stack-product-values.yaml).
+fullnameOverride: kps
+cleanPrometheusOperatorObjectNames: true
+
+# Control-plane components on kind do not expose metrics on reachable addresses.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+nodeExporter:
+  enabled: false
+defaultRules:
+  create: false
+
+grafana:
+  enabled: false
+alertmanager:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 1h
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi

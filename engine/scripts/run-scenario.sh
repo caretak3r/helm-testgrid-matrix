@@ -91,6 +91,7 @@ _interrupted=0
 
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
+. "$SCRIPT_DIR/lib/redact-secrets.sh"
 
 # Resolve PROJECT_DIR (same logic as apply-scenario.sh; could share but keep
 # explicit for greppability).
@@ -712,8 +713,14 @@ capture_manifests() {
   kubectl_ctx get services -n "$ns" -o yaml > "$out_dir/services.yaml" 2>/dev/null || true
   # ConfigMaps
   kubectl_ctx get configmaps -n "$ns" -o yaml > "$out_dir/configmaps.yaml" 2>/dev/null || true
-  # Secrets (metadata only for safety — not the data)
-  kubectl_ctx get secrets -n "$ns" -o yaml > "$out_dir/secrets.yaml" 2>/dev/null || true
+  # Secrets: names/types/metadata only — data and stringData are stripped
+  # before the file is written (SEC-01). Fail-closed: on any error the file
+  # is empty, never raw.
+  if ! kubectl_ctx get secrets -n "$ns" -o yaml 2>/dev/null \
+      | redact_secret_manifest > "$out_dir/secrets.yaml.tmp.$$" 2>/dev/null; then
+    : > "$out_dir/secrets.yaml.tmp.$$"
+  fi
+  mv -f "$out_dir/secrets.yaml.tmp.$$" "$out_dir/secrets.yaml"
   # Ingresses
   kubectl_ctx get ingress -n "$ns" -o yaml > "$out_dir/ingress.yaml" 2>/dev/null || true
   # Helm releases

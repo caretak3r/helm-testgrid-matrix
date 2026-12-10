@@ -1,0 +1,12 @@
+apiVersion: v2
+name: f5-nginx-ingress
+description: >-
+  Storefront, a small HTTP product exposed through the F5 NGINX Ingress
+  Controller (nginx.org). The Ingress uses the controller's IngressClass and
+  the nginx.org/rewrites annotation to strip the public path prefix.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords: [ingress, nginx.org, f5-nginx-ingress]
+annotations:
+  helm-testgrid-matrix/integration: f5-nginx-ingress

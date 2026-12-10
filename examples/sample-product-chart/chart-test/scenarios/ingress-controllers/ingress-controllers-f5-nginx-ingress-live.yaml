@@ -1,0 +1,55 @@
+---
+id: ingress-controllers-f5-nginx-ingress-live
+name: "F5 NGINX Ingress Controller — Live Ingress Routing + nginx.org/rewrites"
+description: >-
+  Installs the F5 NGINX Ingress Controller (nginx-stable/nginx-ingress, the nginx.org successor to the
+  retired kubernetes/ingress-nginx) and the storefront product chart with its Ingress enabled. The
+  probe proves: (1) IngressClass nginx is served by nginx.org/ingress-controller and the controller
+  accepted the product Ingress (AddedOrUpdated event), (2) a request through the controller Service
+  with the product Host returns HTTP 200 with the exact upstream body, (3) nginx.org/rewrites
+  strips the /shop/ prefix (upstream sees /<token>), while a probe-owned control Ingress without the
+  annotation on the same Service sees /shop/<token>, and (4) an unknown Host gets 404.
+labels: {customer: any, profile: ingress}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: helm
+      chart: nginx-stable/nginx-ingress
+      version: 2.9.2
+      release: nginx-ingress
+      namespace: nginx-ingress
+      repo:
+        name: nginx-stable
+        url: "https://helm.nginx.com/stable"
+      values: chart-test/fixtures/ingress-controllers/f5-nginx-ingress-values.yaml
+      wait: pods-ready
+      wait_timeout: 5m
+  helm_timeout: 10m
+product:
+  chart: integration-charts/f5-nginx-ingress
+  release: storefront
+  namespace: storefront
+  set:
+    ingress.enabled: true
+asserts:
+  - type: helm-status-deployed
+    release: nginx-ingress
+    namespace: nginx-ingress
+  - type: helm-status-deployed
+    release: storefront
+    namespace: storefront
+  - type: pods-ready
+    namespace: nginx-ingress
+    timeout: 5m
+    selector: app.kubernetes.io/instance=nginx-ingress
+  - type: pods-ready
+    namespace: storefront
+    timeout: 5m
+  - type: smoke-script
+    path: chart-test/assertions/f5-nginx-ingress-live.sh
+tags: [nightly, curated-live]
+mechanisms: ['addon:f5-nginx-ingress', 'ingress:nginx.org']
+category: ingress-controllers
+integration: f5-nginx-ingress
+tier: live

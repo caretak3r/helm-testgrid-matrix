@@ -87,9 +87,24 @@ The CLI auto-fixes with no human intervention. All fixes are bounded by
 
 ## Install
 
-Copy this file into your tool's commands directory. No absolute paths
-or machine-specific configuration is required — the skill resolves
-everything relative to the chart project being tested.
+### Prerequisite: the engine CLI
+
+The `helm-testgrid-matrix` CLI ships inside the engine repo (not on PyPI;
+packaging is tracked separately). Install it once:
+
+    git clone <engine-repo-url> ~/helm-testgrid-matrix
+    uv tool install --editable ~/helm-testgrid-matrix/engine/testgrid
+    # or, without installing (run from your chart project):
+    uv run --project ~/helm-testgrid-matrix/engine/testgrid helm-testgrid-matrix --help
+
+Keep the checkout: the CLI finds the engine scripts relative to its own
+source, so a non-editable install cannot find them.
+
+### Command file
+
+Copy this file into your tool's commands directory. No machine-specific
+configuration beyond the engine checkout above is required — the skill
+resolves everything else relative to the chart project being tested.
 
 ### Droid
 ```bash
@@ -103,5 +118,6 @@ cp command.md ~/.claude/commands/helm-swarm-test.md
 
 ### Other tools (opencode, gemini, etc.)
 Copy `command.md` into whatever directory your tool uses for custom
-slash commands. The file is self-contained and references the skill
-by name (`helm-swarm-test`) — no other files are required.
+slash commands. The file references the skill by name (`helm-swarm-test`)
+and requires the helm-testgrid-matrix engine checkout/CLI (see
+Prerequisite).

@@ -109,6 +109,10 @@ itself acts as the LLM that reads fix prompts and applies chart edits.
 
 **Procedure:**
 
+Requires the engine CLI on PATH — see command.md "Install". If
+`helm-testgrid-matrix` is not found, use
+`uv run --project <engine-checkout>/engine/testgrid helm-testgrid-matrix …`.
+
 1.  Run the matrix with **no external LLM** — the CLI runs, reports, and
     builds the dashboard, but does NOT attempt fixes:
     ```bash

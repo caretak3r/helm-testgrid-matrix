@@ -6,6 +6,10 @@
 #   - Row count >= 1 after benchmark run
 #   - Each row has correct fields (timestamp, scenario, status, duration_s, peak_memory_mb, artifacts_path)
 #   - No helm-testgrid-matrix-* clusters remain after benchmark
+#   - Hermetic (stubbed kind/docker/kubectl/helm, stub run-scenario.sh):
+#     invocation-scoped cluster names; cleanup deletes only this invocation's
+#     recorded clusters (final and SIGTERM paths); foreign bench clusters are
+#     reported, never deleted
 
 setup() {
   SCRIPT_DIR="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)/.."
@@ -19,6 +23,7 @@ setup() {
   fi
   # Temp files created during tests
   _BENCH_TEMPFILES=()
+  WORK_DIR=""
 }
 
 teardown() {
@@ -26,10 +31,9 @@ teardown() {
   for f in "${_BENCH_TEMPFILES[@]+"${_BENCH_TEMPFILES[@]}"}"; do
     rm -f "$f" 2>/dev/null || true
   done
-  # Clean up any benchmark clusters left behind
-  for leftover in $(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true); do
-    kind delete cluster --name "$leftover" 2>/dev/null || true
-  done
+  # No kind sweep here: the script removes the clusters it created, and a
+  # pattern delete would destroy a concurrent benchmark's clusters.
+  [ -z "$WORK_DIR" ] || rm -rf "$WORK_DIR"
 }
 
 # Helper: check if we have bash >= 4 for full script execution
@@ -223,4 +227,174 @@ with open('$tmp_csv') as f:
   run $BASH_CMD "$BENCH_SCRIPT" --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"timestamp,scenario,status,duration_s,peak_memory_mb,artifacts_path"* ]]
+}
+
+# --- Hermetic harness: real script, stubbed tools, no real clusters ---
+# /usr/bin/time is an absolute path and cannot be stubbed via PATH; on any host
+# where the script's own flavor probe passes, the real wrapper runs the stub.
+
+_harness_ready() {
+  "$BASH_CMD" -c '[ "${BASH_VERSINFO[0]:-0}" -ge 4 ]' || skip "bash >= 4 required"
+  command -v yq >/dev/null 2>&1 || skip "yq required"
+  command -v jq >/dev/null 2>&1 || skip "jq required"
+  /usr/bin/time -l true >/dev/null 2>&1 || /usr/bin/time -v true >/dev/null 2>&1 \
+    || skip "/usr/bin/time supports neither -l (BSD) nor -v (GNU)"
+}
+
+_setup_harness() {
+  _harness_ready
+  WORK_DIR="$(mktemp -d)"
+  FAKE_BIN="$WORK_DIR/bin"
+  FAKE_SCRIPTS="$WORK_DIR/scripts"
+  SCEN_DIR="$WORK_DIR/scenarios"
+  OUT_CSV="$WORK_DIR/results.csv"
+  mkdir -p "$FAKE_BIN" "$FAKE_SCRIPTS/lib" "$SCEN_DIR" "$WORK_DIR/reports"
+  export KIND_STATE="$WORK_DIR/kind-clusters"
+  export KIND_DELETIONS="$WORK_DIR/kind-deletions.log"
+  export STUB_REPORTS="$WORK_DIR/reports"
+  export STUB_CALLS="$WORK_DIR/run-calls"
+  # A concurrent benchmark's cluster and a developer cluster: both must survive.
+  printf 'helm-testgrid-matrix-bench-other-1\nhelm-testgrid-matrix-default\n' > "$KIND_STATE"
+  : > "$KIND_DELETIONS"
+  : > "$STUB_CALLS"
+
+  # Fake kind: cluster list in $KIND_STATE; every delete logged to $KIND_DELETIONS.
+  cat > "$FAKE_BIN/kind" <<'KINDEOF'
+#!/usr/bin/env bash
+set -u
+case "${1:-}" in
+  get) cat "$KIND_STATE" ;;
+  delete)
+    name=""
+    while [ $# -gt 0 ]; do
+      if [ "$1" = "--name" ] && [ $# -ge 2 ]; then name="$2"; shift; fi
+      shift
+    done
+    if [ -n "$name" ]; then
+      echo "$name" >> "$KIND_DELETIONS"
+      grep -vx "$name" "$KIND_STATE" > "$KIND_STATE.tmp" || true
+      mv "$KIND_STATE.tmp" "$KIND_STATE"
+    fi
+    ;;
+esac
+exit 0
+KINDEOF
+  local t
+  for t in kind docker kubectl helm; do
+    [ -e "$FAKE_BIN/$t" ] || printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE_BIN/$t"
+    chmod +x "$FAKE_BIN/$t"
+  done
+
+  cp "$BENCH_SCRIPT" "$FAKE_SCRIPTS/"
+  for t in "$SCRIPT_DIR/lib/"*; do
+    ln -sf "$t" "$FAKE_SCRIPTS/lib/$(basename "$t")"
+  done
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE_SCRIPTS/cluster-down.sh"
+
+  # Stub run-scenario.sh, driven by env:
+  #   registers $CLUSTER_NAME with the fake kind (a cluster the benchmark must
+  #   remove) unless STUB_NO_CLUSTER=1;
+  #   STUB_STATUS set   -> prints "==> Report dir:" and writes result.yaml;
+  #   STUB_STATUS unset -> no report dir, no result.yaml, still exits 0;
+  #   STUB_SEND_TERM=1  -> SIGTERMs the benchmark (its grandparent: the
+  #   benchmark runs /usr/bin/time, which runs this stub).
+  cat > "$FAKE_SCRIPTS/run-scenario.sh" <<'STUBEOF'
+#!/usr/bin/env bash
+set -euo pipefail
+echo call >> "$STUB_CALLS"
+[ "${STUB_NO_CLUSTER:-0}" = "1" ] || echo "${CLUSTER_NAME:?}" >> "$KIND_STATE"
+if [ -n "${STUB_STATUS:-}" ]; then
+  rs_dir=$(mktemp -d "$STUB_REPORTS/scenario-XXXXXX")
+  printf 'status: %s\n' "$STUB_STATUS" > "$rs_dir/result.yaml"
+  echo "==> Report dir: $rs_dir"
+fi
+if [ "${STUB_SEND_TERM:-0}" = "1" ]; then
+  kill -TERM "$(ps -o ppid= -p "$PPID" | tr -d ' ')"
+fi
+exit 0
+STUBEOF
+}
+
+_add_scenario() {  # $1 = file stem, $2 = scenario id
+  printf 'id: %s\n' "$2" > "$SCEN_DIR/$1.yaml"
+}
+
+# Run the copied script with the fake tools first on PATH; args are extra
+# environment assignments (e.g. STUB_STATUS=PASS).
+_run_bench() {
+  run env PATH="$FAKE_BIN:$PATH" "$@" "$BASH_CMD" "$FAKE_SCRIPTS/benchmark-scenarios.sh" \
+    --scenarios-dir "$SCEN_DIR" --output-csv "$OUT_CSV"
+}
+
+# Positive-count assertions throughout: bats' set -e ignores '!'-negated
+# commands, so '! grep' mid-test could never fail a test.
+
+@test "hermetic: cluster names are invocation-scoped and fit the hostname budget" {
+  _setup_harness
+  _add_scenario a scen-a
+  _add_scenario b scen-b
+  _run_bench STUB_STATUS=PASS
+  [ "$status" -eq 0 ]
+
+  local names c1 c2
+  names=$(echo "$output" | sed -n 's/^==> Cluster: //p')
+  c1=$(sed -n 1p <<<"$names")
+  c2=$(sed -n 2p <<<"$names")
+  [[ "$c1" =~ ^helm-testgrid-matrix-bench-[a-z0-9-]+-1$ ]]
+  [[ "$c2" =~ ^helm-testgrid-matrix-bench-[a-z0-9-]+-2$ ]]
+  # One slug per invocation, and not the old fixed helm-testgrid-matrix-bench-<index>
+  [ "${c1%-1}" = "${c2%-2}" ]
+  [ "${c1%-1}" != "helm-testgrid-matrix-bench" ]
+  # kind node hostname <name>-control-plane must stay <= 63 chars
+  [ $(( ${#c2} + 14 )) -le 63 ]
+}
+
+@test "hermetic: cleanup deletes only this invocation's clusters; foreign clusters survive" {
+  _setup_harness
+  _add_scenario a scen-a
+  _add_scenario b scen-b
+  _run_bench STUB_STATUS=PASS
+  [ "$status" -eq 0 ]
+
+  local names c1 c2
+  names=$(echo "$output" | sed -n 's/^==> Cluster: //p')
+  c1=$(sed -n 1p <<<"$names")
+  c2=$(sed -n 2p <<<"$names")
+  grep -qx "$c1" "$KIND_DELETIONS"
+  grep -qx "$c2" "$KIND_DELETIONS"
+  # Every deleted name is one this invocation created
+  [ "$(grep -vcx -e "$c1" -e "$c2" "$KIND_DELETIONS")" -eq 0 ]
+  [ "$(grep -c 'bench-other' "$KIND_DELETIONS")" -eq 0 ]
+  grep -qx 'helm-testgrid-matrix-bench-other-1' "$KIND_STATE"
+  grep -qx 'helm-testgrid-matrix-default' "$KIND_STATE"
+}
+
+@test "hermetic: stale foreign bench clusters are reported, never deleted" {
+  _setup_harness
+  _add_scenario a scen-a
+  # The scenario never creates its cluster, so nothing of ours exists to delete
+  _run_bench STUB_STATUS=PASS STUB_NO_CLUSTER=1
+  [ "$status" -eq 0 ]
+
+  [[ "$output" == *"stale bench clusters detected"*"helm-testgrid-matrix-bench-other-1"* ]]
+  [ ! -s "$KIND_DELETIONS" ]
+  grep -qx 'helm-testgrid-matrix-bench-other-1' "$KIND_STATE"
+}
+
+@test "hermetic: SIGTERM mid-run deletes only this invocation's recorded cluster" {
+  _setup_harness
+  _add_scenario a scen-a
+  _add_scenario b scen-b
+  _run_bench STUB_STATUS=PASS STUB_SEND_TERM=1
+  [ "$status" -eq 1 ]
+  # Interrupted during scenario 1: scenario 2 never ran
+  [ "$(grep -c call "$STUB_CALLS")" -eq 1 ]
+
+  local c1
+  c1=$(echo "$output" | sed -n 's/^==> Cluster: //p')
+  [[ "$c1" =~ ^helm-testgrid-matrix-bench-[a-z0-9-]+-1$ ]]
+  [[ "$output" == *"Removing this invocation's leftover cluster: $c1"* ]]
+  [ "$(cat "$KIND_DELETIONS")" = "$c1" ]
+  grep -qx 'helm-testgrid-matrix-bench-other-1' "$KIND_STATE"
+  grep -qx 'helm-testgrid-matrix-default' "$KIND_STATE"
 }

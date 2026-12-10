@@ -59,6 +59,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROOT_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 
+# Shared cluster-name guard and run-id slug helper
+. "$SCRIPT_DIR/lib/prefix-check.sh"
+
 DEFAULT_SCENARIOS_DIR="$ROOT_DIR/examples/sample-product-chart/chart-test/scenarios"
 DEFAULT_OUTPUT_CSV="$ROOT_DIR/reports/benchmarks/results.csv"
 
@@ -119,33 +122,45 @@ if [ ! -s "$OUTPUT_CSV" ]; then
   echo "timestamp,scenario,status,duration_s,peak_memory_mb,artifacts_path" > "$OUTPUT_CSV"
 fi
 
-# ---- Pre-cleanup: sweep stale clusters from SIGKILL-interrupted prior runs ----
-echo "==> Pre-cleanup: checking for stale benchmark clusters..."
-STALE_CLUSTERS=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true)
-if [ -n "$STALE_CLUSTERS" ]; then
-  echo "==> Found stale benchmark clusters, cleaning up..."
-  for stale in $STALE_CLUSTERS; do
-    echo "==> Removing stale cluster: $stale"
-    kind delete cluster --name "$stale" 2>/dev/null || true
-  done
-fi
+# ---- Stale clusters: detect only; another invocation may still own them ----
+_stale=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true)
+[ -z "$_stale" ] || {
+  echo "WARN: stale bench clusters detected (not touching them):" >&2
+  echo "$_stale" | sed 's/^/      /' >&2
+  echo "      Clean up with: engine/scripts/orphan-audit.sh --fix" >&2
+}
 
 # ---- Benchmark each scenario ----
 PASS_COUNT=0
 FAIL_COUNT=0
 INDEX=0
 
+_BENCH_SLUG="$(cts_run_id_slug "$(date +%Y%m%d-%H%M%S)-$$")"
+_BENCH_SLUG="${_BENCH_SLUG: -17}"; _BENCH_SLUG="${_BENCH_SLUG#-}"
+# 21 (prefix) + 6 (bench-) + ≤17 (slug) + 1 + ≤3 (index) + 14
+# (-control-plane) ≤ 62 — within the 63-char hostname budget.
+_BENCH_CREATED=()  # exact cluster names created by THIS invocation
+
+# Delete ONLY the clusters this invocation recorded. Never pattern-match:
+# a concurrent benchmark's or a developer's clusters must survive this run.
+_cleanup_bench_created() {
+  for leftover in "${_BENCH_CREATED[@]-}"; do
+    [ -n "$leftover" ] || continue
+    if kind get clusters 2>/dev/null | grep -qx "$leftover"; then
+      echo "==> Removing this invocation's leftover cluster: $leftover" >&2
+      kind delete cluster --name "$leftover" 2>/dev/null || true
+    fi
+  done
+}
+
 # Trap for cleanup on interrupt
 _bench_interrupted=0
 # shellcheck disable=SC2329  # invoked via trap below
 cleanup_on_interrupt() {
   echo "" >&2
-  echo "==> SIGINT/SIGTERM received — cleaning up benchmark clusters" >&2
+  echo "==> SIGINT/SIGTERM received — cleaning up this invocation's benchmark clusters" >&2
   _bench_interrupted=1
-  for leftover in $(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true); do
-    echo "==> Removing leftover cluster: $leftover" >&2
-    kind delete cluster --name "$leftover" 2>/dev/null || true
-  done
+  _cleanup_bench_created
   exit 1
 }
 trap cleanup_on_interrupt INT TERM
@@ -186,8 +201,10 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
     SCEN_ID="unknown-${INDEX}"
   fi
 
-  # Generate a unique cluster name with the benchmark prefix
-  CLUSTER_NAME="helm-testgrid-matrix-bench-${INDEX}"
+  # Invocation-scoped name: concurrent benchmarks never collide
+  CLUSTER_NAME="helm-testgrid-matrix-bench-${_BENCH_SLUG}-${INDEX}"
+  cts_check_cluster_name "$CLUSTER_NAME" || exit 1
+  _BENCH_CREATED+=("$CLUSTER_NAME")   # record BEFORE creating (crash-safe)
 
   echo ""
   echo "============================================================"
@@ -284,12 +301,9 @@ echo "==>   FAIL: $FAIL_COUNT"
 echo "==>   CSV:  $OUTPUT_CSV"
 echo "============================================================"
 
-# ---- Final cleanup: ensure no benchmark clusters remain ----
+# ---- Final cleanup: remove any cluster this invocation left behind ----
 echo "==> Final cluster cleanup..."
-for leftover in $(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true); do
-  echo "==> Removing leftover cluster: $leftover"
-  kind delete cluster --name "$leftover" 2>/dev/null || true
-done
+_cleanup_bench_created
 
 # Verify no helm-testgrid-matrix-* containers remain (warn but don't fail)
 BENCH_CONTAINERS=$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^helm-testgrid-matrix-' || true)

@@ -1,0 +1,17 @@
+---
+# NGINX Gateway Fabric 2.9.2 values for kind.
+# kind has no cloud LoadBalancer; the probe reaches the data plane through its
+# ClusterIP Service from an in-cluster client pod.
+nginx:
+  service:
+    type: ClusterIP
+nginxGateway:
+  # No outbound telemetry from CI clusters.
+  productTelemetry:
+    enable: false
+  gatewayClassName: nginx
+  gatewayControllerName: gateway.nginx.org/nginx-gateway-controller
+  # Pod label that selects only the controller pods (not the cert-generator
+  # hook Job pod) for the pods-ready assert.
+  labels:
+    helm-testgrid-matrix/role: ngf-control-plane

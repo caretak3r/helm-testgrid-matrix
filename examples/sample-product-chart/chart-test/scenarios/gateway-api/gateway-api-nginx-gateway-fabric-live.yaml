@@ -1,0 +1,56 @@
+---
+id: gateway-api-nginx-gateway-fabric-live
+name: "NGINX Gateway Fabric — Live HTTPRoute Through NGF Data Plane"
+description: >-
+  Installs the Gateway API v1.7.0 standard CRDs (the bundle NGINX Gateway Fabric 2.9.2 requires) and
+  NGF 2.9.2, then installs the generated catalog-api product chart with its Gateway and HTTPRoute
+  enabled. The probe proves: (1) the Gateway API CRDs exist at bundle-version v1.7.0 (missing or
+  wrong CRDs FAIL), (2) GatewayClass nginx is Accepted by the NGF controller, (3) the product Gateway
+  and HTTPRoute are Programmed/Accepted/ResolvedRefs by NGF, (4) NGF provisioned a data-plane Service
+  that carries the Gateway's infrastructure labels, (5) an HTTP request for the route host/path
+  through the NGF data plane returns the product's exact status and body (including the header the
+  HTTPRoute filter injects), and (6) a request with a non-matching host returns 404.
+labels: {customer: any, profile: gateway-api}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  helm_timeout: 10m
+  preinstall:
+    # NGF 2.9.2 pins Gateway API v1.7.0 (config/crd/gateway-api/standard at v2.9.2).
+    # The CRDs must exist before the NGF controller starts.
+    - kind: raw_manifest
+      path: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
+    - kind: helm
+      chart: oci://ghcr.io/nginx/charts/nginx-gateway-fabric
+      version: 2.9.2
+      release: ngf
+      namespace: nginx-gateway
+      values: chart-test/fixtures/gateway-api/nginx-gateway-fabric-values.yaml
+      wait: helm-deployed
+      wait_timeout: 5m
+product:
+  chart: integration-charts/nginx-gateway-fabric
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/gateway-api/nginx-gateway-fabric-product-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: ngf
+    namespace: nginx-gateway
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: nginx-gateway
+    selector: helm-testgrid-matrix/role=ngf-control-plane
+    timeout: 5m
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: smoke-script
+    path: chart-test/assertions/nginx-gateway-fabric-live.sh
+tags: [nightly, curated-live]
+mechanisms: ['addon:nginx-gateway-fabric', 'gateway-api:nginx']
+category: gateway-api
+integration: nginx-gateway-fabric
+tier: live

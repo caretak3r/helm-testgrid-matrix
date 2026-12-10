@@ -1,0 +1,17 @@
+---
+# Product values for gateway-api-nginx-gateway-fabric-live.
+# chart-test/assertions/nginx-gateway-fabric-live.sh holds the same oracle
+# values (hostname, path, body, routed-by). Change both together.
+api:
+  pathPrefix: /api
+  responseStatus: 200
+  responseBody: "catalog-api ngf-l3-proof"
+gateway:
+  enabled: true
+  create: true
+  className: nginx
+  hostname: catalog.ngf.example.test
+  routedBy: nginx-gateway-fabric
+  infrastructure:
+    labels:
+      app.kubernetes.io/part-of: catalog-api

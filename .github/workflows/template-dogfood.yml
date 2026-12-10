@@ -20,6 +20,9 @@ on:
     paths:
       - 'engine/templates/ci/**'
       - 'engine/scripts/**'
+      - 'engine/asserts/**'
+      - 'engine/defaults/**'
+      - 'engine/testgrid/src/**'
       - '.github/workflows/template-dogfood.yml'
   workflow_dispatch:
 

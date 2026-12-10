@@ -1,0 +1,37 @@
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/nginx/nginx
+  tag: "1.29-alpine"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# Grafana integration. The Grafana sidecar (grafana-community/grafana chart,
+# sidecar.dashboards.enabled=true) watches ConfigMaps with the label below and
+# loads every *.json key as a dashboard.
+grafana:
+  dashboards:
+    enabled: false
+    # Sidecar label key/value. Must match the Grafana chart's
+    # sidecar.dashboards.label and sidecar.dashboards.labelValue.
+    label: grafana_dashboard
+    labelValue: "1"
+    # Namespace for the ConfigMap. Empty = release namespace. The sidecar
+    # must watch this namespace (sidecar.dashboards.searchNamespace).
+    namespace: ""
+    # Grafana folder, read by the sidecar when
+    # sidecar.dashboards.folderAnnotation is set to grafana_folder.
+    folder: Sample Product
+    uid: htm-sample-product-overview
+    title: Sample Product Overview
+    extraLabels: {}

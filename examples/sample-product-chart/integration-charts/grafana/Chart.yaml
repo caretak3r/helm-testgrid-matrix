@@ -1,0 +1,10 @@
+apiVersion: v2
+name: sample-grafana-product
+description: >-
+  Sample product that ships its own Grafana dashboard. The dashboard ConfigMap
+  carries the Grafana sidecar label so a Grafana installed with
+  sidecar.dashboards.enabled=true loads it without manual import.
+type: application
+version: 0.1.0
+appVersion: "1.29"
+keywords: [grafana, dashboard, observability]

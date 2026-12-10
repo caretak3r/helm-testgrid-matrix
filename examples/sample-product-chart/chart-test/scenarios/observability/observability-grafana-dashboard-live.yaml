@@ -1,0 +1,55 @@
+---
+id: observability-grafana-dashboard-live
+name: "Grafana — Live Dashboard Sidecar"
+description: >-
+  Installs grafana-community/grafana with the dashboard sidecar enabled and watching all
+  namespaces, then deploys the generated grafana product chart with grafana.dashboards.enabled=true.
+  The product ships a ConfigMap labelled grafana_dashboard=1 that holds a dashboard with a fixed
+  uid. The probe proves: (1) the Grafana pod runs the grafana-sc-dashboard sidecar, (2) the product
+  ConfigMap carries the sidecar label and the expected uid, (3) the Grafana HTTP API, authenticated
+  with the chart-generated admin Secret (never printed), returns that uid with the expected title
+  and folder, (4) the same API rejects an unauthenticated request and returns 404 for an unknown uid.
+labels: {customer: any, profile: observability}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: helm
+      chart: grafana-community/grafana
+      version: 14.8.0
+      release: grafana
+      namespace: grafana
+      repo:
+        name: grafana-community
+        url: "https://grafana-community.github.io/helm-charts"
+      values: chart-test/fixtures/observability/grafana-sidecar-values.yaml
+      wait: pods-ready
+      wait_timeout: 10m
+  helm_timeout: 10m
+product:
+  chart: integration-charts/grafana
+  release: sample
+  namespace: sample
+  set:
+    grafana.dashboards.enabled: true
+asserts:
+  - type: helm-status-deployed
+    release: grafana
+    namespace: grafana
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: grafana
+    timeout: 5m
+    selector: app.kubernetes.io/instance=grafana
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: smoke-script
+    path: chart-test/assertions/grafana-live.sh
+tags: [nightly, curated-live]
+mechanisms: ['addon:grafana', 'observability:grafana-dashboard-sidecar']
+category: observability
+integration: grafana
+tier: live

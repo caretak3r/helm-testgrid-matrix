@@ -17,8 +17,10 @@
 #   - Ingress object exists but controller returns 404 (default backend).
 #   - Ingress object exists but no controller pod found.
 #
-# SKIP (non-failing): when the required platform capability is absent
-#   (no Ingress CRD in the cluster).
+# SKIP (non-failing), with ASSERTION_DETAIL reason:
+#   platform_capability_absent — no networking.k8s.io Ingress API in the cluster.
+#   object_absent — the API exists but no Ingress was found and ingress_name
+#                   was defaulted. A missing EXPLICIT ingress_name is a FAIL.
 #
 # Env-var parameterized (no hardcoded consumer names):
 #   RELEASE, NAMESPACE, PROJECT_DIR, KUBE_CONTEXT, KUBECONFIG
@@ -92,10 +94,14 @@ if ! kctl -n "${NS}" get ingress "${INGRESS_NAME}" >/dev/null 2>&1; then
   if [ -n "${INGRESS_LIST}" ]; then
     INGRESS_NAME=$(echo "$INGRESS_LIST" | awk '{print $1}')
     echo "Found release-scoped Ingress: ${INGRESS_NAME}"
+  elif [ -n "$(yq ".asserts[$IDX].ingress_name // \"\"" "$SCENARIO")" ]; then
+    echo "FAIL: Ingress '${INGRESS_NAME}' named by the scenario not found in namespace ${NS} (no release-scoped Ingress either)" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
   else
     echo "SKIP: no Ingress '${INGRESS_NAME}' or release-scoped Ingress found in namespace ${NS}"
     echo "ASSERTION_RESULT: SKIP"
-    echo "{\"reason\":\"platform_capability_absent\",\"detail\":\"No Ingress found in namespace '${NS}'\"}" | sed 's/^/ASSERTION_DETAIL: /'
+    echo "{\"reason\":\"object_absent\",\"detail\":\"No Ingress found in namespace '${NS}'\"}" | sed 's/^/ASSERTION_DETAIL: /'
     exit 0
   fi
 fi

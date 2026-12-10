@@ -18,8 +18,10 @@
 #   - TLS Secret present but SAN does not match the configured host.
 #   - TLS Secret present but CA is untrusted (curl TLS verify fails).
 #
-# SKIP (non-failing): when the required platform capability is absent
-#   (no TLS Secret found, or no cert-manager/TLS infrastructure).
+# SKIP (non-failing), with ASSERTION_DETAIL reason object_absent: the TLS
+#   Secret (or its tls.crt/tls.key) is missing and tls_secret was defaulted.
+#   A missing EXPLICIT tls_secret is a FAIL. (platform_capability_absent is
+#   reserved for a missing API/CRD/controller.)
 #
 # Env-var parameterized (no hardcoded consumer names):
 #   RELEASE, NAMESPACE, PROJECT_DIR, KUBE_CONTEXT, KUBECONFIG
@@ -56,13 +58,22 @@ fi
 
 kctl() { kubectl "${kubectl_args[@]}" "$@"; }
 
-# ── SKIP check: platform capability absent ───────────────────────────────
-# Check if the TLS Secret exists and has the required keys.
-if ! kctl -n "${NS}" get secret "${TLS_SECRET}" >/dev/null 2>&1; then
-  echo "SKIP: TLS Secret '${TLS_SECRET}' not found in namespace ${NS}"
+# ── Chart object check: the TLS Secret must exist with tls.crt/tls.key ────
+# Missing → FAIL when the scenario named tls_secret, else SKIP object_absent.
+tls_secret_absent() {
+  if [ -n "$(yq ".asserts[$IDX].tls_secret // \"\"" "$SCENARIO")" ]; then
+    echo "FAIL: $1" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
+  fi
+  echo "SKIP: $1"
   echo "ASSERTION_RESULT: SKIP"
-  echo "ASSERTION_DETAIL: {\"reason\":\"platform_capability_absent\",\"detail\":\"TLS Secret '${TLS_SECRET}' not found in namespace '${NS}'\"}"
+  echo "{\"reason\":\"object_absent\",\"detail\":\"$1\"}" | sed 's/^/ASSERTION_DETAIL: /'
   exit 0
+}
+
+if ! kctl -n "${NS}" get secret "${TLS_SECRET}" >/dev/null 2>&1; then
+  tls_secret_absent "TLS Secret '${TLS_SECRET}' not found in namespace '${NS}'"
 fi
 
 SECRET_KEYS=""
@@ -75,10 +86,7 @@ if echo "${SECRET_KEYS}" | grep -qx 'tls.key' 2>/dev/null; then HAS_TLS_KEY=1; f
 # ca.crt presence is checked downstream; not gated here
 
 if [ "$HAS_TLS_CRT" -eq 0 ] || [ "$HAS_TLS_KEY" -eq 0 ]; then
-  echo "SKIP: TLS Secret '${TLS_SECRET}' missing required keys (tls.crt, tls.key)"
-  echo "ASSERTION_RESULT: SKIP"
-  echo "{\"reason\":\"platform_capability_absent\",\"detail\":\"TLS Secret '${TLS_SECRET}' missing tls.crt or tls.key\"}" | sed 's/^/ASSERTION_DETAIL: /'
-  exit 0
+  tls_secret_absent "TLS Secret '${TLS_SECRET}' missing tls.crt or tls.key"
 fi
 
 echo "TLS Secret: ${TLS_SECRET} (namespace: ${NS})"

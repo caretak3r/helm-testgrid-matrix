@@ -73,7 +73,7 @@ SCRIPT
   run_assert "$s"
   [ $status -eq 0 ]
   [[ "$output" == *"ASSERTION_RESULT: SKIP"* ]]
-  [[ "$output" == *"platform_capability_absent"* ]]
+  [[ "$output" == *'ASSERTION_DETAIL: {"reason":"object_absent"'* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

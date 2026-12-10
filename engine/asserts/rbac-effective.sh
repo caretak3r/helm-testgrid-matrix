@@ -19,8 +19,10 @@
 #   - RBAC objects exist but a should-be-denied action returns "yes"
 #     (over-grant — binding too broad).
 #
-# SKIP (non-failing): when the required platform capability is absent
-#   (no ServiceAccount found for the release).
+# SKIP (non-failing), with ASSERTION_DETAIL reason object_absent: no
+#   ServiceAccount found and service_account was defaulted. A missing
+#   EXPLICIT service_account is a FAIL. (platform_capability_absent is
+#   reserved for a missing API/CRD/controller.)
 #
 # Env-var parameterized (no hardcoded consumer names):
 #   RELEASE, NAMESPACE, PROJECT_DIR, KUBE_CONTEXT, KUBECONFIG
@@ -52,13 +54,18 @@ fi
 
 kctl() { kubectl "${kubectl_args[@]}" "$@"; }
 
-# ── SKIP check: ServiceAccount must exist ─────────────────────────────────
+# ── Chart object check: ServiceAccount must exist ────────────────────────
 SA_AS="system:serviceaccount:${NS}:${SA}"
 
 if ! kctl -n "${NS}" get serviceaccount "${SA}" >/dev/null 2>&1; then
+  if [ -n "$(yq ".asserts[$IDX].service_account // \"\"" "$SCENARIO")" ]; then
+    echo "FAIL: ServiceAccount ${SA} named by the scenario not found in namespace ${NS}" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
+  fi
   echo "SKIP: ServiceAccount ${SA} not found in namespace ${NS} — RBAC effectiveness cannot be verified"
   echo "ASSERTION_RESULT: SKIP"
-  echo "{\"reason\":\"platform_capability_absent\",\"detail\":\"ServiceAccount ${SA} not found in namespace ${NS}\"}" | sed 's/^/ASSERTION_DETAIL: /'
+  echo "{\"reason\":\"object_absent\",\"detail\":\"ServiceAccount ${SA} not found in namespace ${NS}\"}" | sed 's/^/ASSERTION_DETAIL: /'
   exit 0
 fi
 

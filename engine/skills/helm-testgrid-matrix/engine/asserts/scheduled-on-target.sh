@@ -19,7 +19,8 @@
 #   - Scheduling configured but pods are stuck Pending
 #     (target node unschedulable / taint not tolerated).
 #
-# SKIP (non-failing): when no release pods exist or no scheduling config.
+# SKIP (non-failing), with ASSERTION_DETAIL reason object_absent: no release
+#   pods exist (a release-health question, not a platform gap).
 #
 # Env-var parameterized (no hardcoded consumer names):
 #   RELEASE, NAMESPACE, PROJECT_DIR, KUBE_CONTEXT, KUBECONFIG
@@ -76,7 +77,7 @@ pod_count=$(echo "${POD_INFO}" | jq '.items | length' 2>/dev/null || echo "0")
 if [ -z "${POD_INFO}" ] || [ "${POD_INFO}" = "{}" ] || [ "${POD_INFO}" = "null" ] || [ "${pod_count}" -eq 0 ]; then
   echo "SKIP: no release-scoped pods found in namespace ${NS} — scheduling enforcement cannot be verified"
   echo "ASSERTION_RESULT: SKIP"
-  echo "{\"reason\":\"platform_capability_absent\",\"detail\":\"No pods with label ${RELEASE_SEL} found in namespace ${NS}\"}" | sed 's/^/ASSERTION_DETAIL: /'
+  echo "{\"reason\":\"object_absent\",\"detail\":\"No pods with label ${RELEASE_SEL} found in namespace ${NS}\"}" | sed 's/^/ASSERTION_DETAIL: /'
   exit 0
 fi
 

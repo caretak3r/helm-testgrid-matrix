@@ -59,10 +59,10 @@ stub_cmd() {
 }
 
 # ═══════════════════════════════════════════════════════════════════════
-# SKIP: ServiceAccount not found
+# ServiceAccount absent: SKIP object_absent when defaulted, FAIL when explicit
 # ═══════════════════════════════════════════════════════════════════════
 
-@test "rbac-effective SKIPs when ServiceAccount does not exist" {
+stub_no_serviceaccount() {
   cat > "$STUB_BIN/kubectl" <<'SCRIPT'
 #!/usr/bin/env bash
 case "$*" in
@@ -74,13 +74,27 @@ case "$*" in
 esac
 SCRIPT
   chmod +x "$STUB_BIN/kubectl"
+}
 
+@test "rbac-effective SKIPs object_absent when the defaulted ServiceAccount does not exist" {
+  stub_no_serviceaccount
   local s="$TEST_TMPDIR/rbac-skip-nosa.yaml"
   make_scenario > "$s"
+  yq -i 'del(.asserts[0].service_account)' "$s"
   run_assert "$s"
   [ $status -eq 0 ]
   [[ "$output" == *"ASSERTION_RESULT: SKIP"* ]]
-  [[ "$output" == *"platform_capability_absent"* ]]
+  [[ "$output" == *'ASSERTION_DETAIL: {"reason":"object_absent"'* ]]
+}
+
+@test "rbac-effective FAILs when an explicit service_account does not exist" {
+  stub_no_serviceaccount
+  local s="$TEST_TMPDIR/rbac-explicit-nosa.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"named by the scenario not found"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

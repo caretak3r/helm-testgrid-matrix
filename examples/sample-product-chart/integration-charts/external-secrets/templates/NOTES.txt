@@ -1,0 +1,8 @@
+{{ include "ledger-api.fullname" . }} is installed in namespace {{ .Release.Namespace }}.
+{{- if .Values.externalSecrets.enabled }}
+External Secrets Operator creates Secret {{ include "ledger-api.tokenSecretName" . }}
+from ExternalSecret {{ include "ledger-api.fullname" . }}-api-token.
+Check: kubectl -n {{ .Release.Namespace }} get externalsecret {{ include "ledger-api.fullname" . }}-api-token
+{{- else if not .Values.apiToken.existingSecret }}
+No API token is configured. Set apiToken.existingSecret or externalSecrets.enabled.
+{{- end }}

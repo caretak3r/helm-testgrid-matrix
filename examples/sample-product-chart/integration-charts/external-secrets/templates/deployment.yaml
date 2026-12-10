@@ -1,0 +1,76 @@
+{{- $tokenSecret := include "ledger-api.tokenSecretName" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ledger-api.fullname" . }}
+  labels:
+    {{- include "ledger-api.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "ledger-api.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ledger-api.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "ledger-api.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ledger-api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "echo ok > /www/healthz && exec httpd -f -p 8080 -h /www"]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          {{- if $tokenSecret }}
+          env:
+            - name: LEDGER_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $tokenSecret }}
+                  key: {{ .Values.apiToken.secretKey }}
+            - name: LEDGER_API_TOKEN_FILE
+              value: {{ printf "%s/%s" .Values.apiToken.mountPath .Values.apiToken.secretKey | quote }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: www
+              mountPath: /www
+            {{- if $tokenSecret }}
+            - name: api-token
+              mountPath: {{ .Values.apiToken.mountPath }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: www
+          emptyDir:
+            sizeLimit: 1Mi
+        {{- if $tokenSecret }}
+        - name: api-token
+          secret:
+            secretName: {{ $tokenSecret }}
+            items:
+              - key: {{ .Values.apiToken.secretKey }}
+                path: {{ .Values.apiToken.secretKey }}
+        {{- end }}

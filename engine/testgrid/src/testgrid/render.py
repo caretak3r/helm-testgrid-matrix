@@ -237,21 +237,27 @@ def _copy_assets(out_dir: Path) -> None:
 def _redact_secret_manifest(src: Path, dst: Path) -> None:
     """Copy a captured secrets.yaml with data/stringData stripped.
 
-    Fail closed: unparsable input produces a placeholder, never raw bytes.
+    Fail closed: anything but a mapping whose ``items`` is a list of mappings
+    (unparsable YAML, a top-level list, a bare Secret, non-mapping items)
+    produces a placeholder, never raw bytes.
     """
     try:
-        doc = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
-        for item in doc.get("items") or []:
-            item.pop("data", None)
-            item.pop("stringData", None)
-            annotations = (item.get("metadata") or {}).get("annotations") or {}
-            annotations.pop("kubectl.kubernetes.io/last-applied-configuration", None)
-        dst.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+        doc = yaml.safe_load(src.read_text(encoding="utf-8"))
     except yaml.YAMLError:
+        doc = None
+    items = doc.get("items") if isinstance(doc, dict) else None
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         dst.write_text(
             "# redacted: secrets.yaml could not be parsed; content withheld (SEC-01)\n",
             encoding="utf-8",
         )
+        return
+    for item in items:
+        item.pop("data", None)
+        item.pop("stringData", None)
+        annotations = (item.get("metadata") or {}).get("annotations") or {}
+        annotations.pop("kubectl.kubernetes.io/last-applied-configuration", None)
+    dst.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
 
 
 def _copy_artifact_bundle(

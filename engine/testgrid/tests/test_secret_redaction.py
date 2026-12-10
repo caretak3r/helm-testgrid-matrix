@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 RUN_ID = "run-secret-redaction"
@@ -112,6 +113,25 @@ def test_run_page_embeds_redacted_secrets(tmp_path: Path) -> None:
 
 def test_unparsable_secrets_withheld(tmp_path: Path) -> None:
     _, dist_run = _render(tmp_path, "{{not yaml\npassword: Zm9v\n")
+
+    text = _dist_secrets(dist_run).read_text(encoding="utf-8")
+    assert text.startswith("# redacted:")
+    assert "Zm9v" not in text
+    assert "Zm9v" not in (dist_run / "index.html").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "secrets_yaml",
+    [
+        "- kind: Secret\n  data:\n    password: Zm9v\n",
+        "apiVersion: v1\nkind: List\nitems:\n- Zm9v\n",
+        "kind: Secret\nmetadata:\n  name: bare\ndata:\n  password: Zm9v\n",
+    ],
+    ids=["top-level-list", "string-item", "bare-secret"],
+)
+def test_non_list_secrets_withheld(tmp_path: Path, secrets_yaml: str) -> None:
+    # render_run must complete (no AttributeError/TypeError) and withhold content.
+    _, dist_run = _render(tmp_path, secrets_yaml)
 
     text = _dist_secrets(dist_run).read_text(encoding="utf-8")
     assert text.startswith("# redacted:")

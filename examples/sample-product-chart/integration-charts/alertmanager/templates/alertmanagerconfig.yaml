@@ -1,0 +1,27 @@
+{{- if .Values.alerting.enabled }}
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: {{ include "incident-bridge.fullname" . }}
+  labels:
+    {{- include "incident-bridge.labels" . | nindent 4 }}
+    {{- with .Values.alerting.configLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  route:
+    receiver: incident-bridge
+    groupBy: ["alertname"]
+    groupWait: {{ .Values.alerting.route.groupWait }}
+    groupInterval: {{ .Values.alerting.route.groupInterval }}
+    repeatInterval: {{ .Values.alerting.route.repeatInterval }}
+    matchers:
+      - name: product
+        value: {{ .Values.alerting.productLabel | quote }}
+        matchType: "="
+  receivers:
+    - name: incident-bridge
+      webhookConfigs:
+        - url: {{ include "incident-bridge.webhookURL" . | quote }}
+          sendResolved: {{ .Values.alerting.webhook.sendResolved }}
+{{- end }}

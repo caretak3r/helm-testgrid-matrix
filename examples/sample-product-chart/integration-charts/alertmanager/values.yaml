@@ -1,0 +1,67 @@
+# Default values for incident-bridge.
+
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/docker/library/python
+  tag: "3.13-alpine"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Number of webhook payloads that the bridge keeps in memory for GET /received.
+receiver:
+  maxPayloads: 50
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+
+# Prometheus Operator integration (kube-prometheus-stack or a standalone operator).
+# When enabled, the chart renders:
+#   - a PrometheusRule with an always-firing heartbeat alert that carries the
+#     product label, and
+#   - an AlertmanagerConfig that routes alerts with the product label to the
+#     bridge webhook endpoint.
+# Both CRDs (monitoring.coreos.com) must exist before install.
+alerting:
+  enabled: false
+  # Value of the "product" label on every alert that this chart defines.
+  # The AlertmanagerConfig route matches on it.
+  productLabel: incident-bridge
+  # Labels that the Prometheus ruleSelector requires. kube-prometheus-stack
+  # defaults to "release: <kps release name>".
+  ruleLabels: {}
+  # Labels that the Alertmanager alertmanagerConfigSelector requires.
+  configLabels: {}
+  heartbeat:
+    enabled: true
+    alertName: IncidentBridgeHeartbeat
+    severity: info
+  route:
+    groupWait: 5s
+    groupInterval: 30s
+    repeatInterval: 1h
+  webhook:
+    sendResolved: true

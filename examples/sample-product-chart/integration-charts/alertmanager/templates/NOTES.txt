@@ -1,0 +1,8 @@
+incident-bridge is listening on {{ include "incident-bridge.webhookURL" . }}.
+{{- if .Values.alerting.enabled }}
+
+Alerting integration is enabled:
+  PrometheusRule      {{ .Release.Namespace }}/{{ include "incident-bridge.fullname" . }}
+  AlertmanagerConfig  {{ .Release.Namespace }}/{{ include "incident-bridge.fullname" . }}
+Alertmanager names the receiver "{{ .Release.Namespace }}/{{ include "incident-bridge.fullname" . }}/incident-bridge".
+{{- end }}

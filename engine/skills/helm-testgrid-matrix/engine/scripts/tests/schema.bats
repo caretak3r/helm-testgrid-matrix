@@ -143,3 +143,38 @@ EOF
   run validate_yaml "$tmpscen"
   [ "$status" -eq 0 ]
 }
+
+# write_sot_scenario <file> <extra assert line> — scheduled-on-target scenario.
+write_sot_scenario() {
+  cat > "$1" <<EOF
+---
+id: test-sot-compat
+cluster:
+  provider: kind
+product:
+  chart: chart/
+  release: test
+  namespace: test
+asserts:
+  - type: scheduled-on-target
+    namespace: test
+    target_label: "disktype=ssd"
+    $2
+EOF
+}
+
+@test "schema still accepts the deprecated scheduled-on-target timeout" {
+  tmpscen=$(mktemp "$TMPDIR/scen-sot-timeout-XXXXX.yaml")
+  _SCHEMA_TEMPFILES+=("$tmpscen")
+  write_sot_scenario "$tmpscen" "timeout: 2m"
+  run validate_yaml "$tmpscen"
+  [ "$status" -eq 0 ]
+}
+
+@test "schema rejects an unknown scheduled-on-target field" {
+  tmpscen=$(mktemp "$TMPDIR/scen-sot-unknown-XXXXX.yaml")
+  _SCHEMA_TEMPFILES+=("$tmpscen")
+  write_sot_scenario "$tmpscen" "bogus_field: 2m"
+  run validate_yaml "$tmpscen"
+  [ "$status" -ne 0 ]
+}

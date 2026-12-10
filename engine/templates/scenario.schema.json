@@ -469,6 +469,7 @@
             "name":         { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":    { "type": "string", "description": "Product namespace." },
             "target_label": { "type": "string", "description": "Label key=value that target nodes MUST carry (e.g. 'node-role.kubernetes.io/worker=')." },
+            "timeout":      { "type": "string", "description": "Deprecated; ignored by the assert. Accepted for backward compatibility." },
             "retries":      { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
           },
           "required": ["namespace", "target_label"],

@@ -1,0 +1,56 @@
+---
+# kube-prometheus-stack for observability-thanos-query-live.
+# Prometheus runs with the Thanos sidecar and exposes its StoreAPI through the
+# headless kps-thanos-discovery Service. No object storage: the sidecar only
+# serves the local TSDB. Unused components are off to fit one kind node.
+fullnameOverride: kps
+defaultRules:
+  create: false
+alertmanager:
+  enabled: false
+grafana:
+  enabled: false
+nodeExporter:
+  enabled: false
+kubeStateMetrics:
+  enabled: false
+kubeApiServer:
+  enabled: false
+kubelet:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+coreDns:
+  enabled: false
+kubeDns:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+prometheusOperator:
+  admissionWebhooks:
+    enabled: false
+  tls:
+    enabled: false
+prometheus:
+  thanosService:
+    enabled: true
+  prometheusSpec:
+    replicas: 1
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 2h
+    externalLabels:
+      cluster: helm-testgrid-matrix
+    # The product ServiceMonitor carries `release: kps`; keep the default
+    # selector so only labelled monitors are scraped.
+    serviceMonitorSelectorNilUsesHelmValues: true
+    thanos:
+      image: quay.io/thanos/thanos:v0.42.5
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi

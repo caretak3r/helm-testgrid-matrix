@@ -1,0 +1,23 @@
+---
+# thanos-community/thanos, Query only. Query reads the Prometheus sidecar
+# StoreAPI through the kps-thanos-discovery headless Service (gRPC SRV).
+# No bucket, store gateway, compactor, receive or ruler: no object storage.
+bucket:
+  enabled: false
+compactor:
+  enabled: false
+storegateway:
+  enabled: false
+receive:
+  enabled: false
+ruler:
+  enabled: false
+queryFrontend:
+  enabled: false
+query:
+  enabled: true
+  endpoints:
+    autogen:
+      enabled: false
+    static:
+      - dnssrv+_grpc._tcp.kps-thanos-discovery.monitoring.svc.cluster.local

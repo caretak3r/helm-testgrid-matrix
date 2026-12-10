@@ -1,0 +1,12 @@
+apiVersion: v2
+name: orders-api
+description: >-
+  Sample product that exposes Prometheus metrics and opts into a Prometheus
+  Operator ServiceMonitor, so a Prometheus + Thanos sidecar stack scrapes it and
+  Thanos Query serves its series. Generated for the helm-testgrid-matrix thanos
+  catalog entry.
+type: application
+version: 0.1.0
+appVersion: "v0.6.0"
+kubeVersion: ">= 1.30.0-0"
+keywords: [metrics, prometheus, thanos, servicemonitor]

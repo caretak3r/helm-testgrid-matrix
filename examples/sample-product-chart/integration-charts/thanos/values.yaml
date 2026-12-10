@@ -1,0 +1,58 @@
+# -- Replicas of the orders-api Deployment.
+replicaCount: 1
+
+image:
+  # Multi-arch (amd64/arm64) Prometheus example app. Listens on :8080 and serves
+  # /metrics (gauge `version`, counter `http_requests_total`).
+  repository: quay.io/brancz/prometheus-example-app
+  tag: v0.6.0
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+# -- Product identity labels. They go on the Service and, through
+# ServiceMonitor.targetLabels, onto every scraped series.
+product:
+  tier: backend
+  team: payments
+
+service:
+  type: ClusterIP
+  port: 8080
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+metrics:
+  serviceMonitor:
+    # -- Render a monitoring.coreos.com/v1 ServiceMonitor. Needs the Prometheus
+    # Operator CRDs in the cluster.
+    enabled: false
+    # -- Extra labels on the ServiceMonitor. kube-prometheus-stack selects only
+    # ServiceMonitors labelled `release: <kps release>` by default.
+    labels: {}
+    interval: 15s
+    scrapeTimeout: 10s
+    path: /metrics
+    # -- Service labels copied onto every scraped series.
+    targetLabels:
+      - product.example.com/tier
+      - product.example.com/team

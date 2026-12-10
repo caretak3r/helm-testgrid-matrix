@@ -73,8 +73,11 @@ jobs:
           rg --version | head -1
           check-jsonschema --version
 
-      - name: Run bats
+      - name: Run bats (engine scripts)
         run: bats -r engine/scripts/tests
+
+      - name: Run bats (assert runners)
+        run: bats -r engine/asserts/tests
 
   pytest:
     name: pytest (testgrid)

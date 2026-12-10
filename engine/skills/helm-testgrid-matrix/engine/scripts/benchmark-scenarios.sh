@@ -84,9 +84,13 @@ for cmd in yq jq kubectl helm kind docker date; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: required tool not found: $cmd" >&2; exit 1; }
 done
 
-# Check for /usr/bin/time (BSD time on macOS)
-if ! command -v /usr/bin/time >/dev/null 2>&1; then
-  echo "ERROR: /usr/bin/time not found" >&2
+# Peak-memory flag for /usr/bin/time: BSD (macOS) -l, GNU -v
+if /usr/bin/time -l true >/dev/null 2>&1; then
+  _TIME_FLAG="-l"; _TIME_FLAVOR="bsd"
+elif /usr/bin/time -v true >/dev/null 2>&1; then
+  _TIME_FLAG="-v"; _TIME_FLAVOR="gnu"
+else
+  echo "ERROR: /usr/bin/time supports neither -l (BSD) nor -v (GNU); cannot capture peak memory" >&2
   exit 1
 fi
 
@@ -177,15 +181,22 @@ cleanup_bench_cluster() {
   fi
 }
 
-# Parse peak memory (bytes) from /usr/bin/time -l output
+# Parse peak memory (bytes) from /usr/bin/time output.
+# BSD -l reports bytes; GNU -v reports kbytes.
 parse_peak_memory_bytes() {
   local time_log="$1"
   local bytes
-  bytes=$(grep 'maximum resident set size' "$time_log" 2>/dev/null | awk '{print $1}' || echo "0")
+  if [ "${_TIME_FLAVOR:-}" = "gnu" ]; then
+    bytes=$(grep 'Maximum resident set size (kbytes):' "$time_log" 2>/dev/null | awk '{print $NF}' || echo "0")
+  else
+    bytes=$(grep 'maximum resident set size' "$time_log" 2>/dev/null | awk '{print $1}' || echo "0")
+  fi
   # Strip any non-digit characters and convert to number
   bytes=$(echo "$bytes" | tr -cd '0-9')
   if [ -z "$bytes" ] || [ "$bytes" = "0" ]; then
     echo "0"
+  elif [ "${_TIME_FLAVOR:-}" = "gnu" ]; then
+    echo $((bytes * 1024))
   else
     echo "$bytes"
   fi
@@ -217,13 +228,13 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
   # Use python3 for sub-second precision (macOS date lacks %N)
   START_TS=$(python3 -c 'import time; print(time.time())')
 
-  # Run the scenario using /usr/bin/time -l for memory capture.
+  # Run the scenario under /usr/bin/time for peak-memory capture.
   # -o writes resource usage to TIME_LOG; child stdout+stderr go to SCENARIO_LOG.
   TIME_LOG=$(mktemp)
   SCENARIO_LOG=$(mktemp)
 
   RUN_EXIT=0
-  /usr/bin/time -l -o "$TIME_LOG" \
+  /usr/bin/time "$_TIME_FLAG" -o "$TIME_LOG" \
     env CLUSTER_NAME="$CLUSTER_NAME" \
         PROVIDER=kind \
         KEEP_CLUSTER=0 \
@@ -234,7 +245,7 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
   END_TS=$(python3 -c 'import time; print(time.time())')
   DURATION=$(python3 -c "print(f'{float(${END_TS}) - float(${START_TS}):.1f}')")
 
-  # Parse peak memory from /usr/bin/time -l output
+  # Parse peak memory from /usr/bin/time output
   PEAK_MEMORY_BYTES=$(parse_peak_memory_bytes "$TIME_LOG")
   if [ "$PEAK_MEMORY_BYTES" -gt 0 ]; then
     PEAK_MEMORY_MB=$((PEAK_MEMORY_BYTES / 1024 / 1024))
@@ -248,16 +259,15 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
     ARTIFACTS_PATH=$(grep -E '^==> Report dir:' "$SCENARIO_LOG" 2>/dev/null | head -1 | sed 's/^==> Report dir: //' || echo "")
   fi
 
-  # Determine status from result.yaml
+  # Status comes from result.yaml evidence only, never from the exit code
   STATUS="FAIL"
   if [ -n "$ARTIFACTS_PATH" ] && [ -f "$ARTIFACTS_PATH/result.yaml" ]; then
     RESULT_STATUS=$(yq '.status' "$ARTIFACTS_PATH/result.yaml" 2>/dev/null || echo "FAIL")
     if [ -n "$RESULT_STATUS" ] && [ "$RESULT_STATUS" != "null" ]; then
       STATUS="$RESULT_STATUS"
     fi
-  elif [ "$RUN_EXIT" -eq 0 ]; then
-    # run-scenario.sh exits 0 on PASS
-    STATUS="PASS"
+  else
+    echo "==> WARN: no result.yaml evidence for '$SCEN_ID' (exit=$RUN_EXIT) — recording FAIL" >&2
   fi
 
   # Fallback: if we couldn't determine artifacts path
@@ -265,12 +275,13 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
     ARTIFACTS_PATH="N/A"
   fi
 
-  # Append row to CSV (properly quoted for fields with commas/special chars)
-  python3 -c "
+  # Append row to CSV. Fields go in as argv: scenario-derived strings never
+  # become Python source.
+  python3 -c '
 import csv, sys
-writer = csv.writer(sys.stdout, quoting=csv.QUOTE_MINIMAL)
-writer.writerow(['${TIMESTAMP//\'/\'\\\'\'}' ,'${SCEN_ID//\'/\'\\\'\'}' ,'${STATUS//\'/\'\\\'\'}' ,'${DURATION//\'/\'\\\'\'}' ,'${PEAK_MEMORY_MB//\'/\'\\\'\'}' ,'${ARTIFACTS_PATH//\'/\'\\\'\'}'])
-" >> "$OUTPUT_CSV"
+w = csv.writer(sys.stdout, quoting=csv.QUOTE_MINIMAL)
+w.writerow(sys.argv[1:7])
+' "$TIMESTAMP" "$SCEN_ID" "$STATUS" "$DURATION" "$PEAK_MEMORY_MB" "$ARTIFACTS_PATH" >> "$OUTPUT_CSV"
 
   # Track counts
   if [ "$STATUS" = "PASS" ]; then

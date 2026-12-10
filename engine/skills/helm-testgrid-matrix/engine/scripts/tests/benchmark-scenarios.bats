@@ -9,7 +9,9 @@
 #   - Hermetic (stubbed kind/docker/kubectl/helm, stub run-scenario.sh):
 #     invocation-scoped cluster names; cleanup deletes only this invocation's
 #     recorded clusters (final and SIGTERM paths); foreign bench clusters are
-#     reported, never deleted
+#     reported, never deleted; status comes from result.yaml evidence only;
+#     scenario ids reach the CSV as data, never as Python source
+#   - parse_peak_memory_bytes for BSD (-l, bytes) and GNU (-v, kbytes) time
 
 setup() {
   SCRIPT_DIR="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)/.."
@@ -397,4 +399,54 @@ _run_bench() {
   [ "$(cat "$KIND_DELETIONS")" = "$c1" ]
   grep -qx 'helm-testgrid-matrix-bench-other-1' "$KIND_STATE"
   grep -qx 'helm-testgrid-matrix-default' "$KIND_STATE"
+}
+
+# Print field $2 of the only data row in CSV $1 (fails unless exactly one row)
+_csv_field() {
+  python3 -c '
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1], newline="")))
+assert len(rows) == 1, rows
+print(rows[0][sys.argv[2]])
+' "$1" "$2"
+}
+
+@test "hermetic: exit 0 without result.yaml evidence records FAIL, never PASS" {
+  _setup_harness
+  _add_scenario a scen-a
+  # STUB_STATUS unset: the stub exits 0 but prints no report dir and writes no result.yaml
+  _run_bench
+  [ "$status" -eq 0 ]
+  [ "$(_csv_field "$OUT_CSV" status)" = "FAIL" ]
+  [ "$(_csv_field "$OUT_CSV" artifacts_path)" = "N/A" ]
+  [[ "$output" == *"no result.yaml evidence for 'scen-a' (exit=0)"* ]]
+}
+
+@test "hermetic: injection-shaped scenario id round-trips through the CSV as data" {
+  _setup_harness
+  cat > "$SCEN_DIR/evil.yaml" <<'YAML'
+id: "evil-id-'quote-\\backslash"
+YAML
+  _run_bench STUB_STATUS=PASS
+  [ "$status" -eq 0 ]
+  [ "$(_csv_field "$OUT_CSV" scenario)" = "evil-id-'quote-\\backslash" ]
+  [ "$(_csv_field "$OUT_CSV" status)" = "PASS" ]
+}
+
+@test "parse_peak_memory_bytes: GNU kbytes convert to bytes; BSD bytes pass through" {
+  WORK_DIR="$(mktemp -d)"
+  printf '\tCommand being timed: "true"\n\tAverage resident set size (kbytes): 0\n\tMaximum resident set size (kbytes): 123456\n' \
+    > "$WORK_DIR/gnu.log"
+  printf '        0.00 real         0.00 user         0.00 sys\n           126418944  maximum resident set size\n                   0  average shared memory size\n' \
+    > "$WORK_DIR/bsd.log"
+  # Extract only the function from the script, then call it on the fixture
+  local parse='eval "$(sed -n "/^parse_peak_memory_bytes()/,/^}/p" "$1")"; parse_peak_memory_bytes "$2"'
+
+  run env _TIME_FLAVOR=gnu bash -c "$parse" _ "$BENCH_SCRIPT" "$WORK_DIR/gnu.log"
+  [ "$status" -eq 0 ]
+  [ "$output" = "126418944" ]
+
+  run env _TIME_FLAVOR=bsd bash -c "$parse" _ "$BENCH_SCRIPT" "$WORK_DIR/bsd.log"
+  [ "$status" -eq 0 ]
+  [ "$output" = "126418944" ]
 }

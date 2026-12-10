@@ -15,6 +15,7 @@ NS=$(yq ".asserts[$IDX].namespace" "$SCENARIO")
 SOURCE=$(yq ".asserts[$IDX].source // \"both\"" "$SCENARIO")
 LABELS_JSON=$(yq ".asserts[$IDX].labels" -o json "$SCENARIO")
 KINDS_JSON=$(yq ".asserts[$IDX].kinds // null" -o json "$SCENARIO")
+RELEASE="${RELEASE:-$(yq '.product.release' "$SCENARIO")}"
 
 if [ "$LABELS_JSON" = "null" ] || [ -z "$LABELS_JSON" ] || [ "$LABELS_JSON" = "{}" ]; then
   echo "FAIL: no labels specified in assert config" >&2
@@ -141,8 +142,17 @@ check_live_labels() {
     query_kinds="deployment,service,configmap,ingress,networkpolicy,serviceaccount,role,rolebinding"
   fi
   local live_yaml
-  live_yaml=$(kubectl "${kubectl_args[@]}" get "$query_kinds" -n "$NS" -o yaml 2>/dev/null || echo "items: []")
+  # kubectl stderr stays out of the parsed YAML and lands in the assert log.
+  if ! live_yaml=$(kubectl "${kubectl_args[@]}" get "$query_kinds" -n "$NS" \
+        -l "app.kubernetes.io/instance=${RELEASE}" -o yaml); then
+    echo "FAIL: live query failed: kubectl get $query_kinds -n $NS" >&2
+    return 1
+  fi
   obj_count=$(printf '%s' "$live_yaml" | yq '.items | length' 2>/dev/null || echo "0")
+  if [ "$obj_count" -eq 0 ]; then
+    echo "FAIL: no live objects found in ns/$NS for release '$RELEASE' (kinds: $query_kinds)" >&2
+    return 1
+  fi
 
   local i=0
   while [ "$i" -lt "$obj_count" ]; do

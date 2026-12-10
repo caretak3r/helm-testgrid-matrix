@@ -170,6 +170,7 @@ run_assertion() {
     KUBE_CONTEXT=ambient-test \
     ARTIFACTS_DIR="$ARTIFACTS_DIR" \
     bash "$ASSERTION"
+  printf '%s\n' "status=$status" "$output" "--- calls:" "$(tail -5 "$AMBIENT_CALLS" 2>/dev/null)" "--- curl-count: $(cat "$AMBIENT_CURL_STATE" 2>/dev/null)" "--- awk: $(command -v awk) $(readlink -f "$(command -v awk)")" | sed 's/^/# DIAG /' >&3
 }
 
 @test "annotation-only namespace cannot pass ambient enrollment" {

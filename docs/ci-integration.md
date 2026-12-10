@@ -9,37 +9,33 @@ The engine ships two ready-to-copy GitHub Actions workflow templates:
 
 ## Wiring it up
 
-1. Pin a release of `helm-testgrid-matrix` (e.g. `v0.1.0`) — the templates
-   reference it via `ENGINE_REPO` + `ENGINE_REF`.
+1. Pin the engine: until the first release ships (bead
+   `chart-test-swarm-ayf.1`), set `ENGINE_REF` to a full commit SHA of the
+   engine repo or your mirror (`git ls-remote <engine-repo> main`). Once
+   releases exist, pin the release tag instead.
 2. Copy both templates into your chart repo's `.github/workflows/`.
-3. Edit `ENGINE_REPO` to point at your fork / mirror.
+3. Edit `ENGINE_REPO` to point at your fork / mirror, and `ENGINE_REF` to the
+   SHA from step 1. The shipped `REPLACE_WITH_ENGINE_COMMIT_SHA` placeholder
+   fails the engine checkout until you do.
 4. Make sure `chart-test/scenarios/` and `helm-testgrid-matrix.yaml` exist
    in your chart repo (see `scenario-authoring.md`).
 5. Commit + open a PR — the `pr-subset` workflow exercises itself.
 
 ## How the CI runner differs from local
 
-Locally, `make swarm` dispatches **briefs** for you to hand to multiple
-Claude agents in parallel. In CI there are no agents — the workflow
-falls back to a **single serial executor** that:
-
-1. Calls `dispatch-swarm.sh` to write the snapshot + briefs (for trace).
-2. Iterates every scenario in the suite and runs `run-scenario.sh`
-   directly.
-3. Synthesizes `agent-1/result.yaml` from the per-scenario results.
-4. Calls `aggregate.sh` to produce `scenario-matrix.csv` +
-   `lessons-learned.md` + dashboard.
-5. Uploads the dashboard as a workflow artifact (and on nightly,
-   publishes to `gh-pages`).
-
-The brief artifacts still exist for diagnostic value — but the actual
-work is serial.
+Locally, `make swarm` writes briefs for interactive agents. In CI the
+templates pass `--run` to `dispatch-swarm.sh`, which executes every matched
+scenario itself on fresh kind clusters and writes per-scenario `result.yaml`
+under `$REPORTS_DIR/$RUN_ID/`; `aggregate.sh` then enforces the strict exit
+contract (CSV + dashboard + non-zero exit on any unexpected non-green
+status; see [When to fail the CI job](#when-to-fail-the-ci-job)).
 
 ## Publishing the dashboard
 
-`github-nightly.yml` uses `peaceiris/actions-gh-pages@v3` to push the
-generated dashboard to the `gh-pages` branch with `keep_files: true`,
-so every nightly's dashboard stays available under
+`github-nightly.yml` uses `peaceiris/actions-gh-pages@v4` (pinned by commit
+SHA in the template) to push the generated dashboard to the `gh-pages`
+branch with `keep_files: true`, so every nightly's dashboard stays
+available under
 `https://<org>.github.io/<repo>/run-<id>/`.
 
 The PR template uploads dashboards as workflow artifacts only (no

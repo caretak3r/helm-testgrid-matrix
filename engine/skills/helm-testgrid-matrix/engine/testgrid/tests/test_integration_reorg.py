@@ -38,6 +38,7 @@ EXPECTED_LAYOUT: dict[str, list[str]] = {
         "contour.md",
         "kong.md",
         "metallb.md",
+        "f5-nginx-ingress.md",
     ],
     "service-mesh": [
         "istio-service-mesh.md",
@@ -51,6 +52,7 @@ EXPECTED_LAYOUT: dict[str, list[str]] = {
         "envoy-gateway.md",
         "contour-gateway-api.md",
         "istio-gateway-api.md",
+        "nginx-gateway-fabric.md",
     ],
     "policy": ["opa-gatekeeper.md", "kyverno.md"],
 }

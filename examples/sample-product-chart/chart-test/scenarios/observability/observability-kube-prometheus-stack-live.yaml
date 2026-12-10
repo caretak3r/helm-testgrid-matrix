@@ -43,7 +43,7 @@ asserts:
     timeout: 5m
   - type: smoke-script
     path: chart-test/assertions/kube-prometheus-stack-live.sh
-tags: [nightly]
+tags: [nightly, curated-live]
 mechanisms: ['addon:kube-prometheus-stack', 'feature:prometheus-operator']
 category: observability
 integration: kube-prometheus-stack

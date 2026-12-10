@@ -1,0 +1,22 @@
+{{- if and .Values.externalDNS.enabled .Values.externalDNS.dnsEndpoint.enabled }}
+{{- if not .Values.externalDNS.dnsEndpoint.records }}
+{{- fail "externalDNS.dnsEndpoint.records must not be empty when externalDNS.dnsEndpoint.enabled=true" }}
+{{- end }}
+apiVersion: externaldns.k8s.io/v1alpha1
+kind: DNSEndpoint
+metadata:
+  name: {{ include "status-page.fullname" . }}
+  labels:
+    {{- include "status-page.labels" . | nindent 4 }}
+spec:
+  endpoints:
+    {{- range .Values.externalDNS.dnsEndpoint.records }}
+    - dnsName: {{ required "dnsEndpoint.records[].dnsName is required" .dnsName | quote }}
+      recordType: {{ required "dnsEndpoint.records[].recordType is required" .recordType | quote }}
+      {{- with .recordTTL }}
+      recordTTL: {{ . }}
+      {{- end }}
+      targets:
+        {{- toYaml (required "dnsEndpoint.records[].targets is required" .targets) | nindent 8 }}
+    {{- end }}
+{{- end }}

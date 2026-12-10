@@ -1,0 +1,48 @@
+# status-page — a small web product that publishes its own DNS name.
+
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/nginx/nginx
+  tag: "1.27-alpine"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  # ClusterIP needs ExternalDNS --publish-internal-services. LoadBalancer and
+  # NodePort are published from their status / node addresses instead.
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# ExternalDNS integration. When enabled, the Service carries the
+# external-dns.alpha.kubernetes.io/* annotations that ExternalDNS reads.
+externalDNS:
+  enabled: false
+  # Fully qualified name to publish (required when enabled). A comma-separated
+  # list publishes several names for the same Service.
+  hostname: ""
+  # Record TTL in seconds. 0 leaves the provider default.
+  ttl: 60
+  # Optional override of the published address (IP or hostname). Empty means
+  # ExternalDNS uses the Service address.
+  target: ""
+  # Optional DNSEndpoint (externaldns.k8s.io/v1alpha1) for extra records that
+  # do not belong to a Service, for example a CNAME alias. Needs the
+  # DNSEndpoint CRD and ExternalDNS started with --source=crd.
+  dnsEndpoint:
+    enabled: false
+    records: []
+    # - dnsName: www.status.example.test
+    #   recordType: CNAME
+    #   recordTTL: 300
+    #   targets: [status.example.test]

@@ -1,0 +1,14 @@
+# TSIG secret that external-dns uses to sign RFC2136 updates to the BIND fixture.
+# TEST-ONLY, kind-only value; it must match the key in external-dns-bind.yaml.
+# external-dns reads it from the EXTERNAL_DNS_RFC2136_TSIG_SECRET env var, so the
+# value never appears in the container args.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: external-dns-rfc2136
+  namespace: external-dns
+  labels:
+    app.kubernetes.io/part-of: helm-testgrid-matrix
+type: Opaque
+stringData:
+  tsig-secret: "aGVsbS10ZXN0Z3JpZC1tYXRyaXgta2luZC1vbmx5LXRzaWctZml4dHVyZS1rZXk="

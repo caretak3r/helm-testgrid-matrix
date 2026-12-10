@@ -1,0 +1,11 @@
+status-page is running as Service {{ include "status-page.fullname" . }} in namespace {{ .Release.Namespace }}.
+{{- if .Values.externalDNS.enabled }}
+
+ExternalDNS publishes: {{ .Values.externalDNS.hostname }}
+{{- if eq .Values.service.type "ClusterIP" }}
+The Service is ClusterIP: start ExternalDNS with --publish-internal-services.
+{{- end }}
+{{- else }}
+
+ExternalDNS integration is off. Set externalDNS.enabled=true and externalDNS.hostname to publish a name.
+{{- end }}

@@ -1,0 +1,11 @@
+Storefront is installed in namespace {{ .Release.Namespace }}.
+{{- if .Values.monitoring.enabled }}
+
+Prometheus Operator objects rendered with labels:
+{{ include "storefront.monitoringLabels" . | indent 2 }}
+kube-prometheus-stack selects them only if these labels match its
+serviceMonitorSelector / podMonitorSelector / ruleSelector (default: release=<kps release>).
+{{- else }}
+
+Monitoring is off. Set monitoring.enabled=true and monitoring.labels.release=<kps release>.
+{{- end }}

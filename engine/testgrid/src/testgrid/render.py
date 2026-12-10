@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import yaml
 from jinja2 import Environment, PackageLoader, select_autoescape
 
 from .catalog import NOT_YET_RUN, generate_catalog
@@ -233,6 +234,26 @@ def _copy_assets(out_dir: Path) -> None:
     shutil.copy(css_src, out_dir / "style.css")
 
 
+def _redact_secret_manifest(src: Path, dst: Path) -> None:
+    """Copy a captured secrets.yaml with data/stringData stripped.
+
+    Fail closed: unparsable input produces a placeholder, never raw bytes.
+    """
+    try:
+        doc = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
+        for item in doc.get("items") or []:
+            item.pop("data", None)
+            item.pop("stringData", None)
+            annotations = (item.get("metadata") or {}).get("annotations") or {}
+            annotations.pop("kubectl.kubernetes.io/last-applied-configuration", None)
+        dst.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    except yaml.YAMLError:
+        dst.write_text(
+            "# redacted: secrets.yaml could not be parsed; content withheld (SEC-01)\n",
+            encoding="utf-8",
+        )
+
+
 def _copy_artifact_bundle(
     scenario_id: str,
     artifact_dir: Path,
@@ -246,7 +267,8 @@ def _copy_artifact_bundle(
 
     1. Copies the source file from ``artifact_dir/<rel_path>`` to
        ``run_out_dir/<scenario_id>/artifacts/<rel_path>`` (byte-identical via
-       ``shutil.copy2``).
+       ``shutil.copy2``, except ``manifests/**/secrets.yaml``, which is written
+       with Secret data stripped by ``_redact_secret_manifest``).
     2. Returns a new dict whose values are relative hrefs suitable for use in
        the rendered HTML, e.g. ``"<scenario_id>/artifacts/scenario.yaml"``.
 
@@ -291,7 +313,10 @@ def _copy_artifact_bundle(
             src = artifact_dir / rel_path
             dst = scenario_art_dir / rel_path
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(src), str(dst))
+            if Path(rel_path).name == "secrets.yaml":
+                _redact_secret_manifest(src, dst)
+            else:
+                shutil.copy2(str(src), str(dst))
             manifest_hrefs.append(f"{scenario_id}/artifacts/{rel_path}")
         rel_hrefs["manifests"] = sorted(manifest_hrefs)
 
@@ -391,8 +416,9 @@ def _read_capped_text(
 def _file_codeblock(scenario_id: str, artifact_dir: Path, rel: str) -> CodeBlock:
     """Build a :class:`CodeBlock` for a single artifact file.
 
-    Content is read from the authoritative source ``artifact_dir/<rel>`` while the
-    href points at the copied file in the dist tree (``<scenario_id>/artifacts/<rel>``).
+    Content is read from ``artifact_dir/<rel>`` — the dist copy, so embedded text
+    matches the published file — and the href points at that same copied file
+    (``<scenario_id>/artifacts/<rel>``).
     """
     src = artifact_dir / rel
     content, truncated, total_lines = _read_capped_text(src)
@@ -417,9 +443,10 @@ def _build_artifact_blocks(
     """Build embedded codeblocks for every captured artifact.
 
     *src_links* are the bundle-relative locators (as produced by
-    ``_collect_artifact_links``), so this must be called BEFORE
-    ``_copy_artifact_bundle`` rewrites them into dist hrefs.  Files are read in
-    sorted order for deterministic output.
+    ``_collect_artifact_links``) and *artifact_dir* is the scenario's dist
+    artifacts dir, so this must be called AFTER ``_copy_artifact_bundle``: the
+    embedded text is then the redacted copy, never a raw source (SEC-01).
+    Files are read in sorted order for deterministic output.
     """
     ab = ArtifactBlocks()
     if "scenario" in src_links:
@@ -613,14 +640,17 @@ def render_run(run: Run, out_dir: Path) -> Path:
     # M11: copy artifact files into dist tree and replace artifact_links with
     # relative hrefs (relative to run_dir/index.html).  Scenarios without an
     # artifact_dir (legacy runs or UNTESTED) are left with an empty dict.
-    # Also build inline codeblocks (embedded file content) keyed by scenario id.
+    # Inline codeblocks (embedded file content) are built from the dist copies,
+    # never the raw bundle, so they inherit secrets.yaml redaction.
     artifact_blocks: dict[str, ArtifactBlocks] = {}
     error_blocks: dict[str, ErrorBlock] = {}
     for s in run.scenarios:
         if s.artifact_dir is not None and s.artifact_links:
             src_links = s.artifact_links  # bundle-relative locators
-            artifact_blocks[s.id] = _build_artifact_blocks(s.id, s.artifact_dir, src_links)
             s.artifact_links = _copy_artifact_bundle(s.id, s.artifact_dir, src_links, run_dir)
+            artifact_blocks[s.id] = _build_artifact_blocks(
+                s.id, run_dir / s.id / "artifacts", src_links
+            )
         if s.status == "FAIL":
             error_blocks[s.id] = _build_error_block(s, run_dir)
 

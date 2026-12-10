@@ -564,6 +564,19 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
     case "$_sprov" in
       gke|eks|aks)
         echo "==> [$_RUN_IDX/$COUNT] $_sid: provider '$_sprov' is authored-only — recording AUTHORED, not executing."
+        # Per-scenario evidence where aggregate.sh scans, so it sees AUTHORED
+        # rather than UNTESTED. fail_msg is the free-text field aggregate and
+        # collect.py read as the row's note.
+        _auth_dir="$RUN_DIR/scenario-${_sid}-$(date +%Y%m%d-%H%M%S)"
+        mkdir -p "$_auth_dir"
+        {
+          echo "scenario_id: $_sid"
+          echo "provider: $_sprov"
+          echo "status: AUTHORED"
+          echo "fail_msg: \"authored-only provider $_sprov; not executed\""
+          echo "asserts: []"
+        } > "$_auth_dir/result.yaml.tmp.$$"
+        mv -f "$_auth_dir/result.yaml.tmp.$$" "$_auth_dir/result.yaml"
         _scen_status="AUTHORED"
         _RUN_SKIP=$((_RUN_SKIP + 1))
         _SCENARIO_RESULTS+=("${_sid}=AUTHORED")
@@ -618,11 +631,13 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
 
     echo "==> RESULT: $_sid → $_scen_status (exit=$_scen_exit)"
 
-    # Track results
+    # Track results. AUTHORED is not accepted here: authored-only cloud
+    # scenarios were recorded above and never reach this point, so AUTHORED
+    # from an executed scenario's result.yaml is a failure.
     case "$_scen_status" in
-      PASS)          _RUN_PASS=$((_RUN_PASS + 1)) ;;
-      SKIP|AUTHORED) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
-      *)             _RUN_FAIL=$((_RUN_FAIL + 1)) ;;   # FAIL, INTERRUPTED, unknown
+      PASS) _RUN_PASS=$((_RUN_PASS + 1)) ;;
+      SKIP) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
+      *)    _RUN_FAIL=$((_RUN_FAIL + 1)) ;;   # FAIL, INTERRUPTED, AUTHORED, unknown
     esac
 
     _SCENARIO_RESULTS+=("${_sid}=${_scen_status}")

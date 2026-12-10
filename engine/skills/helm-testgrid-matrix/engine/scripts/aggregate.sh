@@ -26,8 +26,9 @@ Environment:
   REPORTS_DIR   Override reports root (default: auto-detected)
   PROJECT_DIR   Consumer chart repo (for computing default REPORTS_DIR)
   CTS_AGGREGATE_STRICT           1 (default): exit 1 on any failing scenario
-                                 (FAIL/PARTIAL/INTERRUPTED/UNTESTED/unknown)
-                                 not tagged expected-fail. 0: report only.
+                                 (FAIL/PARTIAL/INTERRUPTED/UNTESTED/unknown, or
+                                 AUTHORED on a non-cloud provider) not tagged
+                                 expected-fail. 0: report only.
   CTS_AGGREGATE_STRICT_UNTESTED  1 (default): UNTESTED scenarios fail strict
                                  mode. 0: allow them (deliberate subset reruns).
 EOF
@@ -299,11 +300,20 @@ EXPECTED_FAIL=$(
   ' "$SNAPSHOT" 2>/dev/null | sort -u
 )
 
-# Failing statuses: anything that is not PASS, SKIP, AUTHORED, or (when
+# AUTHORED is legitimate only for a scenario the snapshot puts on an
+# authored-only cloud provider (gke/eks/aks); any other AUTHORED row fails.
+CLOUD_IDS=""
+if [ -f "$SNAPSHOT" ]; then
+  CLOUD_IDS=$(yq '.scenarios[] | select(.cluster.provider == "gke" or .cluster.provider == "eks" or .cluster.provider == "aks") | .id' "$SNAPSHOT")
+fi
+
+# Failing statuses: anything that is not PASS, SKIP, cloud AUTHORED, or (when
 # opted out) UNTESTED. Unknown strings fail — never false-green.
 STRICT_UNTESTED="${CTS_AGGREGATE_STRICT_UNTESTED:-1}"
-_FAILED=$(awk -F'\t' -v su="$STRICT_UNTESTED" '
-  $2=="PASS" || $2=="SKIP" || $2=="AUTHORED" { next }
+_FAILED=$(CLOUD_IDS="$CLOUD_IDS" awk -F'\t' -v su="$STRICT_UNTESTED" '
+  BEGIN { n = split(ENVIRON["CLOUD_IDS"], c, "\n"); for (i = 1; i <= n; i++) cloud[c[i]] = 1 }
+  $2=="PASS" || $2=="SKIP" { next }
+  $2=="AUTHORED" && ($1 in cloud) { next }
   $2=="UNTESTED" && su=="0" { next }
   { print $1 }' "$ROWS" | sort -u)
 
@@ -322,7 +332,7 @@ fi
 
 if [ -n "$UNEXPECTED" ]; then
   n=$(printf '%s\n' "$UNEXPECTED" | grep -c .)
-  echo "==> $n unexpected failing scenario(s) (FAIL/PARTIAL/INTERRUPTED/UNTESTED/unknown), not expected-fail-tagged:" >&2
+  echo "==> $n unexpected failing scenario(s) (FAIL/PARTIAL/INTERRUPTED/UNTESTED/unknown, or AUTHORED on a non-cloud provider), not expected-fail-tagged:" >&2
   printf '%s\n' "$UNEXPECTED" | sed 's/^/      /' >&2
   if [ "$STRICT_UNTESTED" != "0" ] && [ -n "$un" ]; then
     echo "==> hint: set CTS_AGGREGATE_STRICT_UNTESTED=0 to allow UNTESTED scenarios in a deliberate subset rerun" >&2

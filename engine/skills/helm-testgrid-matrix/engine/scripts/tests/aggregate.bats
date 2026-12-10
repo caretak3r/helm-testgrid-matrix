@@ -293,6 +293,34 @@ YAML
   echo "$output" | grep -q 'ERROR: unparseable .*scenarios-snapshot.yaml'
 }
 
+@test "aggregate.sh AUTHORED passes only for a cloud-provider scenario in the snapshot" {
+  cat > "$RUN_DIR/scenarios-snapshot.yaml" <<'YAML'
+scenarios:
+  - id: scenario-gke
+    cluster:
+      provider: gke
+  - id: scenario-kind
+    cluster:
+      provider: kind
+YAML
+  cat > "$RUN_DIR/agent-1/result.yaml" <<'YAML'
+agent: 1
+results:
+  - scenario_id: scenario-gke
+    status: AUTHORED
+  - scenario_id: scenario-kind
+    status: AUTHORED
+YAML
+
+  REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  [ "$status" -eq 1 ]
+  failed=$(echo "$output" | awk '/unexpected failing scenario/ {f=1; next} /^==>/ {f=0} f')
+  echo "failed=$failed" >&2
+  [ "$failed" = "      scenario-kind" ]
+}
+
 # ---------------------------------------------------------------------------
 # Source-grep: aggregate.sh uses proper CSV quoting mechanism
 # ---------------------------------------------------------------------------

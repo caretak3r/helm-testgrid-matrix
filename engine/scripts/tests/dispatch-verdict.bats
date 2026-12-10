@@ -3,7 +3,9 @@
 #   (a) no per-scenario result.yaml is FAIL, never PASS from an exit code
 #   (b) INTERRUPTED is counted in fail:, not skip:
 #   (c) gke/eks/aks scenarios (CTS_INCLUDE_CLOUD_NATIVE=1) are recorded
-#       AUTHORED without executing run-scenario.sh or composing a cluster
+#       AUTHORED, run-level and per scenario, without executing
+#       run-scenario.sh or composing a cluster; aggregate.sh then passes them
+#       as AUTHORED. AUTHORED from an executed (non-cloud) scenario fails.
 #   (d) SIGTERM mid-run writes a parseable run-level result.yaml with the
 #       in-flight scenario as INTERRUPTED, atomically (no tmp file left)
 #
@@ -120,7 +122,7 @@ if [ "${CTS_TEST_NO_RESULT:-0}" != "1" ]; then
   mkdir -p "$RESULT_DIR"
   cat > "$RESULT_DIR/result.yaml" <<YAML
 run_id: fake
-id: ${SCENARIO_ID}
+scenario_id: ${SCENARIO_ID}
 status: ${CTS_TEST_WRITE_STATUS:-PASS}
 fail_stage: ""
 fail_msg: ""
@@ -270,6 +272,52 @@ _setup_all() {
   [ "$(grep -c . "$KIND_DELETIONS")" -eq 1 ]
   grep -qx 'helm-testgrid-matrix-verdict-cloud-2' "$KIND_DELETIONS"
   [ "$(grep -c -- '-1$' "$KIND_DELETIONS")" -eq 0 ]
+
+  # Per-scenario evidence where aggregate.sh looks, written atomically.
+  authored=$(find "$RUN_DIR" -path "$RUN_DIR/scenario-fake-gke-*/result.yaml")
+  [ "$(printf '%s\n' "$authored" | grep -c .)" -eq 1 ]
+  [ "$(yq '.scenario_id' "$authored")" = "fake-gke" ]
+  [ "$(yq '.status' "$authored")" = "AUTHORED" ]
+  [ "$(yq '.fail_msg' "$authored")" = "authored-only provider gke; not executed" ]
+  [ "$(find "$RUN_DIR" -name 'result.yaml.tmp.*' | wc -l | tr -d ' ')" -eq 0 ]
+}
+
+@test "cloud AUTHORED + kind PASS run aggregates green; AUTHORED is never counted as PASS" {
+  _setup_all 1
+  _write_fake_scenario "fake-0-gke" "fake-gke" gke
+
+  export CTS_INCLUDE_CLOUD_NATIVE=1
+  _run_dispatch "run-verdict-cloud-agg"
+  unset CTS_INCLUDE_CLOUD_NATIVE
+  [ "$status" -eq 0 ]
+
+  REPORTS_DIR="$REPORTS_DIR" run bash "$SCRIPTS_DIR/aggregate.sh" "run-verdict-cloud-agg"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  [ "$status" -eq 0 ]
+
+  rows=$(python3 -c "
+import csv
+with open('$RUN_DIR/scenario-matrix.csv', newline='') as f:
+    print(' '.join(sorted(r['scenario_id'] + '=' + r['status'] for r in csv.DictReader(f))))
+")
+  echo "rows=$rows" >&2
+  [ "$rows" = "fake-gke=AUTHORED fake-scenario-1=PASS" ]
+  grep -qx -- '- AUTHORED: 1' "$RUN_DIR/lessons-learned.md"
+  grep -qx -- '- PASS: 1' "$RUN_DIR/lessons-learned.md"
+}
+
+@test "AUTHORED from an executed (kind) scenario's result.yaml counts in fail:" {
+  _setup_all 1
+
+  export CTS_TEST_WRITE_STATUS=AUTHORED
+  _run_dispatch "run-verdict-fake-authored"
+  unset CTS_TEST_WRITE_STATUS
+
+  [ "$status" -eq 0 ]
+  [ "$(yq '.scenarios[0].status' "$RUN_DIR/result.yaml")" = "AUTHORED" ]
+  [ "$(yq '.fail' "$RUN_DIR/result.yaml")" = "1" ]
+  [ "$(yq '.skip' "$RUN_DIR/result.yaml")" = "0" ]
 }
 
 # ---------------------------------------------------------------------------

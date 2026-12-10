@@ -59,10 +59,31 @@ Two patterns:
 
 ## When to fail the CI job
 
-Default: any `FAIL` or `PARTIAL` scenario fails the workflow. `aggregate.sh`
-enforces this — it writes the CSV and dashboard, then exits non-zero if any
-scenario failed. The shipped `github-pr.yml` / `github-nightly.yml` templates
-end on `aggregate.sh`, so a failing scenario fails the job with no extra wiring.
+`aggregate.sh` is the gate. It writes the CSV and dashboard, then exits
+non-zero if any scenario not tagged `expected-fail` has a failing result. The
+shipped `github-pr.yml` / `github-nightly.yml` templates end on `aggregate.sh`,
+so a failing scenario fails the job with no extra wiring.
+
+These fail the job:
+
+- `FAIL`, `PARTIAL`, `INTERRUPTED`.
+- An unreadable result: a `result.yaml` that does not parse becomes a `FAIL`
+  row with `fail_stage: result-parse`. An unparseable
+  `scenarios-snapshot.yaml` stops `aggregate.sh` with an error.
+- `UNTESTED`: a scenario in the snapshot with no result, unless
+  `CTS_AGGREGATE_STRICT_UNTESTED=0`.
+- `AUTHORED` on a scenario whose snapshot provider is not `gke`, `eks` or `aks`.
+- Any other or empty status.
+
+These pass:
+
+- `PASS`, `SKIP`.
+- `AUTHORED` on a `gke`, `eks` or `aks` scenario. These are authored only and
+  never executed; `dispatch-swarm.sh --run` records them without a cluster.
+
+`dispatch-swarm.sh --run` itself exits 0 when scenarios fail. Its run-level
+`result.yaml` counts them in `fail:`, and a scenario that leaves no
+`result.yaml` is recorded `FAIL`, never `PASS`.
 
 To exempt a transitional scenario you haven't fixed yet, tag it `expected-fail`
 in its scenario YAML:
@@ -71,6 +92,12 @@ in its scenario YAML:
 tags: [pr-subset, expected-fail]
 ```
 
-A `FAIL` on an `expected-fail` scenario is reported but does not fail the job;
-any other `FAIL`/`PARTIAL` still does. To see every result without failing the
-job (report-only), set `CTS_AGGREGATE_STRICT=0` in the aggregate step's env.
+A failing result on an `expected-fail` scenario is reported but does not fail
+the job; every other failing result still does.
+
+Two environment switches on the aggregate step relax the gate:
+
+- `CTS_AGGREGATE_STRICT=0`: report only. Every result is shown and the job
+  never fails.
+- `CTS_AGGREGATE_STRICT_UNTESTED=0`: for a deliberate subset rerun. `UNTESTED`
+  scenarios are still listed but do not fail the job.

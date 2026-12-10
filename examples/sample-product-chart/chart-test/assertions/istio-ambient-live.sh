@@ -285,16 +285,17 @@ echo "  ✓ Target pod ${NS}/${PRODUCT_POD} IP ${PRODUCT_IP} is in ztunnel confi
 
 target_mtls_total() {
   local metrics_file="$1"
-  awk -v namespace="$NS" -v service="$PRODUCT_SERVICE" \
+  # `ns`, not `namespace`: gawk 5 reserves namespace and aborts with a fatal error.
+  awk -v ns="$NS" -v service="$PRODUCT_SERVICE" \
     -v service_fqdn="$PRODUCT_SVC" -v workload="$PRODUCT_WORKLOAD" '
       /^istio_tcp_connections_opened_total\{/ &&
       index($0, "reporter=\"source\"") &&
       index($0, "connection_security_policy=\"mutual_tls\"") &&
       index($0, "destination_service=\"" service_fqdn "\"") &&
       index($0, "destination_service_name=\"" service "\"") &&
-      index($0, "destination_service_namespace=\"" namespace "\"") &&
+      index($0, "destination_service_namespace=\"" ns "\"") &&
       index($0, "destination_workload=\"" workload "\"") &&
-      index($0, "destination_workload_namespace=\"" namespace "\"") {
+      index($0, "destination_workload_namespace=\"" ns "\"") {
         total += $NF
       }
       END { printf "%.0f\n", total + 0 }

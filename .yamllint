@@ -4,6 +4,15 @@
 # structural errors that indicate a broken file.
 extends: default
 
+# Never lint: generated run artifacts, Go-templated chart YAML (not valid
+# YAML before rendering), the vendored engine mirror (lint the canonical
+# source; bundle-drift proves the copy matches), and virtualenvs.
+ignore: |
+  **/reports/
+  **/chart/templates/
+  engine/skills/helm-testgrid-matrix/engine/
+  **/.venv/
+
 rules:
   # Scenario YAMLs often have short lines with helm value keys.
   line-length:
@@ -38,8 +47,12 @@ rules:
     min-spaces-inside: 0
     max-spaces-inside: 1
 
-  # Colons: default is fine.
-  colons: enable
+  # Colons/commas: allow alignment padding (the suites table in
+  # helm-testgrid-matrix.yaml and the shipped CI templates align values).
+  colons:
+    max-spaces-after: -1
+  commas:
+    max-spaces-after: -1
 
   # Indentation: 2-space standard.
   indentation:

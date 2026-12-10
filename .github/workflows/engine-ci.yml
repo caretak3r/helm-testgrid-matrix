@@ -167,3 +167,23 @@ jobs:
       # drifts, the shipped skill serves stale code. --check diffs without writing.
       - name: Check vendored engine is in sync
         run: engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh --check
+
+  yamllint:
+    name: yamllint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install yamllint
+        run: pipx install yamllint
+      # Explicit target list, on purpose:
+      # - chart/templates/** is Go-templated YAML and must never be linted;
+      # - engine/skills/helm-testgrid-matrix/engine/** is the vendored copy —
+      #   lint the canonical source, bundle-drift proves the copy matches.
+      - name: Run yamllint
+        run: |
+          yamllint --version
+          yamllint -c .yamllint \
+            .github/workflows \
+            engine/templates/ci \
+            examples/sample-product-chart/helm-testgrid-matrix.yaml \
+            examples/sample-product-chart/chart-test/scenarios

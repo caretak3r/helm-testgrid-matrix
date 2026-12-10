@@ -1,0 +1,13 @@
+apiVersion: v2
+name: nginx-gateway-fabric
+description: >-
+  Catalog API product chart that publishes its HTTP API through NGINX Gateway
+  Fabric with Gateway API HTTPRoute (and optionally its own Gateway).
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+kubeVersion: ">= 1.32.0-0"
+keywords: [gateway-api, nginx-gateway-fabric, httproute]
+annotations:
+  helm-testgrid-matrix/integration: nginx-gateway-fabric
+  helm-testgrid-matrix/gateway-api-bundle-version: v1.7.0

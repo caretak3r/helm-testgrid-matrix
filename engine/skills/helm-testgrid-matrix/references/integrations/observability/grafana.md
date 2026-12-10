@@ -40,8 +40,9 @@ Detection signals:
 | dashboard JSON under `dashboards/` read with `.Files.Get` | chart tree |
 | `kind: GrafanaDashboard` (`grafana.integreatly.org`) | Grafana Operator. Not this primer; the operator path is a separate entry |
 
-The scanner (`scripts/introspect-chart.sh`) does not emit a signal for a
-label-only contract yet. See Known gotchas.
+The scanner (`scripts/introspect-chart.sh`) emits the `grafana-dashboard`
+signal when a non-comment line in `templates/` or `values.yaml` names the
+`grafana_dashboard` label.
 
 ## How
 
@@ -146,10 +147,6 @@ Hermetic test: `engine/scripts/tests/grafana-probe.bats`.
   them the dashboard lands in `General`.
 - **The sidecar loads asynchronously.** The dashboard can appear seconds after
   the product install. Poll; do not check once.
-- **Scanner gap.** `introspect-chart.sh` emits signals only from `kind:`
-  values, so a label-only contract has no signal, and
-  `engine/scripts/tests/chart-scan.bats` (primer/signal parity) needs a new
-  `grafana-dashboard` signal in `references/signals.yaml`.
 - **License.** Grafana is AGPL-3.0. That is acceptable for a CI fixture, but
   note it in a licensing review.
 

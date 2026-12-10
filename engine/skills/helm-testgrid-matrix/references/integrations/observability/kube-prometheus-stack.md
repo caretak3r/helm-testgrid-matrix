@@ -242,10 +242,6 @@ piece of evidence.
 - **Exporter image** — `nginx-prometheus-exporter` is not on
   `public.ecr.aws`. The product uses `ghcr.io/nginx/nginx-prometheus-exporter:1.5.1`.
 
-- **Signals map** — `references/signals.yaml` has no `prometheus-operator`
-  signal yet, so `engine/scripts/tests/chart-scan.bats` reports this primer as
-  unmapped until the scanner owner adds it.
-
 ## References
 
 - [kube-prometheus-stack on Artifact Hub](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack)

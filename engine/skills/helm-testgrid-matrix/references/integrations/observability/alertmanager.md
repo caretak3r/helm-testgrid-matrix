@@ -42,9 +42,9 @@ chart can:
 | `kind: AlertmanagerConfig` in `templates/` | literal kind | The product defines alert routing |
 | Values keys such as `alerting.enabled`, `prometheusRule.enabled`, `ruleLabels`, `additionalLabels` | values.yaml | The integration is behind a toggle; the scenario must turn it on |
 
-The scanner has no signal for these kinds today. The proposed signal is
-`prometheus-operator` (kind is one of `ServiceMonitor`, `PodMonitor`,
-`PrometheusRule`, `Probe`, `ScrapeConfig`, `AlertmanagerConfig`).
+The scanner emits the `alerting` signal for these two kinds. A chart with
+only `ServiceMonitor`/`PodMonitor` emits `prometheus-operator`, which does
+not select this primer.
 
 ## How
 

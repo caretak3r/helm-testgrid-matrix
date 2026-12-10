@@ -30,8 +30,7 @@ no Vault and no network egress.
 ## Detection signals
 
 The chart integrates with ESO when the rendered chart has one of these
-signals. The engine scanner does not detect them yet; the proposed signal
-name is `external-secrets`.
+signals. The scanner emits the `external-secrets` signal for these kinds.
 
 - `kind: ExternalSecret`
 - `kind: SecretStore` or `kind: ClusterSecretStore`

@@ -41,6 +41,8 @@ asserts:
   # The default selector is instance=<product release>, which matches no kps
   # pod. The operator-managed pods carry instance=kps-prometheus and
   # instance=kps-alertmanager, so check each kps instance by exact selector.
+  # The operator creates those pods after the preinstall wait, and `timeout` is
+  # only a ceiling, so `retries` makes the check wait for them (max ~3m).
   - type: pods-ready
     namespace: monitoring
     timeout: 5m
@@ -48,10 +50,12 @@ asserts:
   - type: pods-ready
     namespace: monitoring
     timeout: 5m
+    retries: 10
     selector: app.kubernetes.io/instance=kps-prometheus
   - type: pods-ready
     namespace: monitoring
     timeout: 5m
+    retries: 10
     selector: app.kubernetes.io/instance=kps-alertmanager
   - type: pods-ready
     namespace: sample

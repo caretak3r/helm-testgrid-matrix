@@ -60,10 +60,13 @@ asserts:
   # Preinstall namespaces need explicit selectors: the default selector is
   # the product release (app.kubernetes.io/instance=sample).
   # Prometheus pod (prometheus + config-reloader + thanos-sidecar), operator-managed.
+  # The operator creates it after the preinstall wait, and `timeout` is only a
+  # ceiling, so `retries` makes the check wait for the pod (backoff, max ~3m).
   - type: pods-ready
     namespace: monitoring
     selector: app.kubernetes.io/name=prometheus,operator.prometheus.io/name=kps-prometheus
     timeout: 5m
+    retries: 10
   - type: pods-ready
     namespace: thanos
     selector: app.kubernetes.io/instance=thanos,app.kubernetes.io/component=query

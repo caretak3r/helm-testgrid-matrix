@@ -53,7 +53,7 @@ render_helm_template() {
 
 check_rendered_scheme() {
   local doc_count=0
-  doc_count=$(yq '.kind // ""' "$rendered_file" 2>/dev/null | grep -cv '^$\|^null$\|^---$')
+  doc_count=$(count_rendered_docs "$rendered_file")
   if [ "$doc_count" -eq 0 ]; then
     echo "FAIL: no documents found in rendered output" >&2
     return 1

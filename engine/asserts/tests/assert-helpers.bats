@@ -745,3 +745,34 @@ EOF
   local override_line; override_line=$(grep -n "/abs/override-values.yaml" "$HELM_ARGS_FILE" | cut -d: -f1)
   [ "$base_line" -lt "$override_line" ]
 }
+
+# ═══════════════════════════════════════════════════════════════════════
+# count_rendered_docs: fail closed on a yq that mishandles select(di == N)
+# ═══════════════════════════════════════════════════════════════════════
+
+@test "count_rendered_docs: counts non-empty documents" {
+  printf -- '---\nkind: Service\n---\nkind: Deployment\n' > "$TEST_TMPDIR/r.yaml"
+  run bash -c "source '$HELPERS_LIB'; count_rendered_docs '$TEST_TMPDIR/r.yaml'"
+  [ $status -eq 0 ]
+  [ "$output" = "2" ]
+}
+
+@test "count_rendered_docs: yq 4.44.3 reports 0 documents and FAILs naming the minimum" {
+  mkdir -p "$TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho "yq (https://github.com/mikefarah/yq/) version v4.44.3"\n' > "$TEST_TMPDIR/bin/yq"
+  chmod +x "$TEST_TMPDIR/bin/yq"
+  printf -- 'kind: Deployment\n' > "$TEST_TMPDIR/r.yaml"
+  run bash -c "PATH='$TEST_TMPDIR/bin':\$PATH; source '$HELPERS_LIB'; count_rendered_docs '$TEST_TMPDIR/r.yaml'"
+  [ $status -eq 0 ]
+  [[ "$output" == *"FAIL: yq >= 4.45.3 is required (found: 4.44.3)"* ]]
+  [[ "$output" == *$'\n0' ]]
+}
+
+@test "count_rendered_docs: unparseable yq version fails closed" {
+  mkdir -p "$TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho garbage\n' > "$TEST_TMPDIR/bin/yq"
+  chmod +x "$TEST_TMPDIR/bin/yq"
+  run bash -c "PATH='$TEST_TMPDIR/bin':\$PATH; source '$HELPERS_LIB'; count_rendered_docs /dev/null"
+  [[ "$output" == *"found: unknown"* ]]
+  [[ "$output" == *$'\n0' ]]
+}

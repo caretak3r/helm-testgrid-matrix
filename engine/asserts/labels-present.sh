@@ -65,10 +65,10 @@ kind_matches_filter() {
 }
 
 check_rendered_labels() {
-  local fail_count=0 doc_count=0
+  local fail_count=0 doc_count=0 matched=0
 
   # Count documents: yq outputs one kind per doc, with '---' separators
-  doc_count=$(yq '.kind // ""' "$rendered_file" 2>/dev/null | grep -cv '^$\|^null$\|^---$')
+  doc_count=$(count_rendered_docs "$rendered_file")
 
   if [ "$doc_count" -eq 0 ]; then
     echo "FAIL: no documents found in rendered output" >&2
@@ -92,6 +92,7 @@ check_rendered_labels() {
       di=$((di + 1))
       continue
     fi
+    matched=$((matched + 1))
 
     while IFS= read -r lkey; do
       local expected_val
@@ -124,6 +125,11 @@ check_rendered_labels() {
 
     di=$((di + 1))
   done
+
+  if [ "$matched" -eq 0 ]; then
+    echo "FAIL: no rendered object matched the kinds filter ($KINDS_JSON); nothing was checked" >&2
+    return 1
+  fi
 
   if [ "$fail_count" -gt 0 ]; then
     echo "FAIL: $fail_count label check(s) failed across $doc_count rendered objects" >&2

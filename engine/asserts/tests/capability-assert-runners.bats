@@ -1810,3 +1810,53 @@ EOF
 @test "priority-class-present.sh is executable" {
   [ -x "$ASSERTS_DIR/priority-class-present.sh" ]
 }
+
+@test "labels-present: FAIL when the kinds filter matches no rendered object" {
+  local s="$TEST_TMPDIR/labels-present-nokind.yaml"
+  cat > "$s" <<'YAML'
+id: labels-present-nokind
+name: labels-present kinds filter matches nothing
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: labels-present
+    namespace: sample
+    source: rendered
+    labels:
+      anything: value
+    kinds:
+      - Ingress
+YAML
+  run_assert "labels-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"no rendered object matched the kinds filter"* ]]
+}
+
+@test "annotations-present: FAIL when the kinds filter matches no rendered object" {
+  local s="$TEST_TMPDIR/annotations-present-nokind.yaml"
+  cat > "$s" <<'YAML'
+id: annotations-present-nokind
+name: annotations-present kinds filter matches nothing
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: annotations-present
+    namespace: sample
+    source: rendered
+    annotations:
+      anything: value
+    kinds:
+      - Ingress
+YAML
+  run_assert "annotations-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"no rendered object matched the kinds filter"* ]]
+}

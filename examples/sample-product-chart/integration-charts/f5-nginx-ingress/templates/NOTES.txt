@@ -1,0 +1,7 @@
+Storefront {{ .Chart.AppVersion }} is installed as {{ include "storefront.fullname" . }}.
+{{- if .Values.ingress.enabled }}
+It is exposed through IngressClass "{{ .Values.ingress.className }}" (F5 NGINX Ingress Controller):
+  http://{{ .Values.ingress.host }}{{ .Values.ingress.path }}  ->  {{ .Values.ingress.rewrite | default .Values.ingress.path }}
+{{- else }}
+The Ingress is disabled. Set ingress.enabled=true to route through the F5 NGINX Ingress Controller.
+{{- end }}

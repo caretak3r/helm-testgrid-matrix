@@ -1,0 +1,8 @@
+---
+# Product values for observability-thanos-query-live: turn on the
+# ServiceMonitor and label it for the kps release selector.
+metrics:
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: kps

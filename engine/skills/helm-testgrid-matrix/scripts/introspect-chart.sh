@@ -63,6 +63,20 @@ while IFS= read -r f; do
   fi
 done < <(grep -rlE '^kind:[[:space:]]*["'\'']?Service["'\'']?[[:space:]]*$' "$CHART_DIR/templates" || true)
 
+# Label and annotation contracts that no kind shows. Non-comment lines of
+# templates (helpers too) or values.yaml, where charts often keep the key.
+chart_refs() {
+  grep -rqsE "^[^#]*($1)" "$CHART_DIR/templates" "$CHART_DIR/values.yaml"
+}
+grafana_dashboard=false
+if chart_refs 'grafana_dashboard([^_[:alnum:]]|$)'; then
+  grafana_dashboard=true
+fi
+external_dns=false
+if chart_refs 'external-dns\.alpha\.kubernetes\.io/'; then
+  external_dns=true
+fi
+
 # Per-template analysis
 pod_kinds=()
 templates_buf="["
@@ -134,6 +148,8 @@ signals_json=$(jq -n \
   --argjson tls "$tls_refs" \
   --argjson ct "$claim_templates" \
   --argjson lb "$lb_service" \
+  --argjson gd "$grafana_dashboard" \
+  --argjson ed "$external_dns" \
   '[
     ("ingress"            | select($k | index("Ingress"))),
     ("gateway-api"        | select($k | any(test("^(Gateway|(HTTP|GRPC|TLS|TCP|UDP)Route)$")))),
@@ -141,7 +157,12 @@ signals_json=$(jq -n \
     ("persistent-storage" | select($ct or ($k | index("PersistentVolumeClaim")))),
     ("load-balancer"      | select($lb)),
     ("workload"           | select($pk | length > 0)),
-    ("tls"                | select($tls))
+    ("tls"                | select($tls)),
+    ("prometheus-operator" | select($k | any(test("^(ServiceMonitor|PodMonitor|PrometheusRule|Probe|ScrapeConfig)$")))),
+    ("alerting"           | select($k | any(test("^(PrometheusRule|AlertmanagerConfig)$")))),
+    ("grafana-dashboard"  | select($gd)),
+    ("external-dns"       | select($ed or ($k | index("DNSEndpoint")))),
+    ("external-secrets"   | select($k | any(test("^(ExternalSecret|ClusterExternalSecret|SecretStore|ClusterSecretStore|PushSecret)$"))))
   ]')
 
 jq -n \

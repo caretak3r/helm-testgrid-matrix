@@ -1,0 +1,51 @@
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/docker/library/busybox
+  tag: "1.36"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# Secret that holds the upstream API token. The pod reads it as an env var and
+# as a mounted file. When externalSecrets.enabled is true, ESO creates this
+# Secret; otherwise it must already exist (set existingSecret).
+apiToken:
+  existingSecret: ""
+  secretKey: api-token
+  mountPath: /etc/ledger/secrets
+
+externalSecrets:
+  enabled: false
+  # external-secrets.io/v1beta1 is not served from ESO v2.x on.
+  apiVersion: external-secrets.io/v1
+  refreshInterval: 1m
+  # Name of the Secret that ESO creates. Default: <fullname>-api-token.
+  targetName: ""
+  remoteRef:
+    key: /ledger/api-token
+  secretStore:
+    # create=true renders a namespaced SecretStore with the fake provider.
+    # create=false points the ExternalSecret at an existing store.
+    create: true
+    kind: SecretStore
+    name: ""
+    # Fake provider data (ESO built-in "fake" provider). Test use only.
+    fake:
+      data: []

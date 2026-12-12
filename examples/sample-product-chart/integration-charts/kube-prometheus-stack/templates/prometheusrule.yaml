@@ -1,0 +1,21 @@
+{{- if and .Values.monitoring.enabled .Values.monitoring.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "storefront.fullname" . }}
+  labels:
+    {{- include "storefront.monitoringLabels" . | nindent 4 }}
+spec:
+  groups:
+    - name: {{ include "storefront.fullname" . }}.rules
+      rules:
+        - record: storefront:nginx_connections_active:sum
+          expr: sum by (namespace) (nginx_connections_active{namespace={{ .Release.Namespace | quote }}})
+        - alert: StorefrontNginxDown
+          expr: nginx_up{namespace={{ .Release.Namespace | quote }}} == 0
+          for: {{ .Values.monitoring.prometheusRule.downFor }}
+          labels:
+            severity: critical
+          annotations:
+            summary: "Storefront nginx {{ "{{ $labels.pod }}" }} cannot serve stub_status"
+{{- end }}

@@ -1,0 +1,12 @@
+apiVersion: v2
+name: storefront
+description: >-
+  Small storefront product (nginx web + worker, each with an nginx-prometheus-exporter
+  sidecar). It integrates with kube-prometheus-stack through the Prometheus Operator
+  contract: ServiceMonitor, PodMonitor and PrometheusRule (monitoring.coreos.com/v1).
+type: application
+version: 0.1.0
+appVersion: "1.27"
+keywords: [prometheus, servicemonitor, podmonitor, prometheusrule]
+annotations:
+  helm-testgrid-matrix/integration: kube-prometheus-stack

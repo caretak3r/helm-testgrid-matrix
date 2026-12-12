@@ -57,10 +57,10 @@ teardown() {
 
 # ── Suite resolution with --run (dry-run, no cluster) ──────────────────
 
-@test "dispatch-swarm.sh --run --dry-run resolves 18 curated-live scenarios" {
+@test "dispatch-swarm.sh --run --dry-run resolves 25 curated-live scenarios" {
   run bash "$DISPATCH" "$PROJECT_DIR" curated-live 1 test-dry-run --dry-run --run
   [ "$status" -eq 0 ]
-  echo "$output" | grep -q "matched 18 scenario"
+  echo "$output" | grep -q "matched 25 scenario"
 }
 
 @test "cloud-authored scenarios are excluded from curated-live dispatch even with --run" {

@@ -1,0 +1,83 @@
+---
+id: observability-thanos-query-live
+name: "Thanos — Live Query over the Prometheus Sidecar"
+description: >-
+  Installs kube-prometheus-stack with the Thanos sidecar on Prometheus and the
+  kps-thanos-discovery StoreAPI Service, then Thanos Query from the
+  thanos-community chart (Query only, no object storage). Deploys the
+  orders-api product chart with its ServiceMonitor enabled. thanos-live.sh
+  proves: (1) Thanos Query lists the Prometheus sidecar as a StoreAPI
+  endpoint, (2) Thanos Query /api/v1/query with dedup returns >=1 product
+  `version` series that carries namespace=sample, the product labels
+  product_example_com_tier=backend and product_example_com_team=payments,
+  and the Prometheus external label cluster=helm-testgrid-matrix, with the
+  prometheus_replica label removed by dedup.
+labels: {customer: any, profile: observability}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    # Step 1: Prometheus Operator + CRDs + Prometheus with the Thanos sidecar.
+    - kind: helm
+      chart: prometheus-community/kube-prometheus-stack
+      version: 94.7.1
+      release: kps
+      namespace: monitoring
+      repo:
+        name: prometheus-community
+        url: "https://prometheus-community.github.io/helm-charts"
+      values: chart-test/fixtures/observability/thanos-kps-values.yaml
+      wait: pods-ready
+      wait_timeout: 8m
+    # Step 2: Thanos Query (renders a PrometheusRule, so kps CRDs come first).
+    - kind: helm
+      chart: thanos-community/thanos
+      version: 0.54.1
+      release: thanos
+      namespace: thanos
+      repo:
+        name: thanos-community
+        url: "https://thanos-community.github.io/helm-charts"
+      values: chart-test/fixtures/observability/thanos-query-values.yaml
+      wait: pods-ready
+      wait_timeout: 5m
+  helm_timeout: 5m
+product:
+  chart: integration-charts/thanos
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/observability/thanos-product-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: kps
+    namespace: monitoring
+  - type: helm-status-deployed
+    release: thanos
+    namespace: thanos
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  # Preinstall namespaces need explicit selectors: the default selector is
+  # the product release (app.kubernetes.io/instance=sample).
+  # Prometheus pod (prometheus + config-reloader + thanos-sidecar), operator-managed.
+  # The operator creates it after the preinstall wait, and `timeout` is only a
+  # ceiling, so `retries` makes the check wait for the pod (backoff, max ~3m).
+  - type: pods-ready
+    namespace: monitoring
+    selector: app.kubernetes.io/name=prometheus,operator.prometheus.io/name=kps-prometheus
+    timeout: 5m
+    retries: 10
+  - type: pods-ready
+    namespace: thanos
+    selector: app.kubernetes.io/instance=thanos,app.kubernetes.io/component=query
+    timeout: 5m
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: smoke-script
+    path: chart-test/assertions/thanos-live.sh
+tags: [nightly, curated-live]
+mechanisms: ['addon:kube-prometheus-stack', 'addon:thanos', 'crd:servicemonitor']
+category: observability
+integration: thanos
+tier: live

@@ -1,0 +1,50 @@
+---
+id: observability-kube-prometheus-stack-live
+name: "kube-prometheus-stack — Live ServiceMonitor / PodMonitor / PrometheusRule"
+description: >-
+  Installs kube-prometheus-stack 94.6.0 (Prometheus Operator v0.95.2) with its default
+  release-label selectors, then deploys the storefront product chart with monitoring.enabled
+  and monitoring.labels.release=kps. The probe reads the Prometheus HTTP API through the
+  API-server service proxy and proves: (1) the product ServiceMonitor target and the product
+  PodMonitor target are health "up" for the product's own pods, (2) nginx_up from the product
+  exporters is 1, (3) the product PrometheusRule group is loaded with health "ok" and its
+  recording rule returns a series.
+labels: {customer: any, profile: observability}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: helm
+      chart: prometheus-community/kube-prometheus-stack
+      version: 94.6.0
+      release: kps
+      namespace: monitoring
+      repo:
+        name: prometheus-community
+        url: "https://prometheus-community.github.io/helm-charts"
+      values: chart-test/fixtures/observability/kube-prometheus-stack-values.yaml
+      wait: pods-ready
+      wait_timeout: 10m
+  helm_timeout: 10m
+product:
+  chart: integration-charts/kube-prometheus-stack
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/observability/kube-prometheus-stack-product-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: kps
+    namespace: monitoring
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: smoke-script
+    path: chart-test/assertions/kube-prometheus-stack-live.sh
+tags: [nightly, curated-live]
+mechanisms: ['addon:kube-prometheus-stack', 'feature:prometheus-operator']
+category: observability
+integration: kube-prometheus-stack
+tier: live

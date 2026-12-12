@@ -1,0 +1,36 @@
+{
+  "uid": {{ .Values.grafana.dashboards.uid | toJson }},
+  "title": {{ .Values.grafana.dashboards.title | toJson }},
+  "tags": ["sample-product", {{ .Release.Name | toJson }}],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Ready replicas",
+      "gridPos": {"h": 6, "w": 8, "x": 0, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": {{ printf "kube_deployment_status_replicas_ready{namespace=%q,deployment=%q}" $.Release.Namespace (include "sample-grafana-product.fullname" $) | toJson }}
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP requests per second",
+      "gridPos": {"h": 8, "w": 16, "x": 8, "y": 0},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": {{ printf "sum(rate(nginx_http_requests_total{namespace=%q}[5m]))" $.Release.Namespace | toJson }}
+        }
+      ]
+    }
+  ]
+}

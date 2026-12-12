@@ -1,0 +1,136 @@
+# Authoritative BIND 9 fixture for the external-dns RFC2136 scenario.
+# Zone htm.test accepts dynamic updates signed with the TSIG key "externaldns-key".
+#
+# The TSIG secret below is a TEST-ONLY, kind-only fixture value (base64 of a
+# readable ASCII phrase). It protects nothing outside a throwaway kind cluster.
+# The same value is in external-dns-tsig.yaml.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: bind-config
+  namespace: dns-fixture
+  labels:
+    app.kubernetes.io/name: bind
+    app.kubernetes.io/part-of: helm-testgrid-matrix
+type: Opaque
+stringData:
+  named.conf: |
+    key "externaldns-key" {
+      algorithm hmac-sha256;
+      secret "aGVsbS10ZXN0Z3JpZC1tYXRyaXgta2luZC1vbmx5LXRzaWctZml4dHVyZS1rZXk=";
+    };
+    options {
+      directory "/var/cache/bind";
+      pid-file none;
+      session-keyfile "/var/cache/bind/session.key";
+      listen-on port 5353 { any; };
+      listen-on-v6 { none; };
+      recursion no;
+      allow-query { any; };
+      allow-transfer { none; };
+      dnssec-validation no;
+    };
+    zone "htm.test" {
+      type primary;
+      file "/var/cache/bind/db.htm.test";
+      allow-update { key "externaldns-key"; };
+      allow-transfer { key "externaldns-key"; };
+    };
+  db.htm.test: |
+    $TTL 60
+    @   IN SOA ns1.htm.test. hostmaster.htm.test. ( 1 60 60 3600 60 )
+    @   IN NS  ns1.htm.test.
+    ns1 IN A   127.0.0.1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bind
+  namespace: dns-fixture
+  labels:
+    app.kubernetes.io/name: bind
+    app.kubernetes.io/part-of: helm-testgrid-matrix
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bind
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bind
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 584792
+        runAsGroup: 584792
+        fsGroup: 584792
+      initContainers:
+        # The bind9 rock has no shell. named needs the zone file in a writable
+        # directory (it writes the .jnl journal next to it), so copy it there.
+        - name: seed-zone
+          image: registry.k8s.io/e2e-test-images/jessie-dnsutils:1.7
+          command: ["cp", "/etc/bind-fixture/db.htm.test", "/var/cache/bind/db.htm.test"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/bind-fixture
+              readOnly: true
+            - name: cache
+              mountPath: /var/cache/bind
+      containers:
+        - name: named
+          image: ubuntu/bind9:9.20-26.04_stable
+          # -n 2 caps worker threads: named sizes memory per node CPU and is
+          # OOMKilled at the 128Mi limit on a many-core kind node otherwise.
+          command: ["/usr/sbin/named", "-g", "-n", "2", "-c", "/etc/bind-fixture/named.conf"]
+          ports:
+            - name: dns-udp
+              containerPort: 5353
+              protocol: UDP
+            - name: dns-tcp
+              containerPort: 5353
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: dns-tcp
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/bind-fixture
+              readOnly: true
+            - name: cache
+              mountPath: /var/cache/bind
+      volumes:
+        - name: config
+          secret:
+            secretName: bind-config
+        - name: cache
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bind
+  namespace: dns-fixture
+  labels:
+    app.kubernetes.io/name: bind
+    app.kubernetes.io/part-of: helm-testgrid-matrix
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: bind
+  ports:
+    - name: dns-udp
+      port: 53
+      targetPort: dns-udp
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: dns-tcp
+      protocol: TCP

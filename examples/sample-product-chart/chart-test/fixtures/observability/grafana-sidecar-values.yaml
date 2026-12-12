@@ -1,0 +1,31 @@
+---
+# grafana-community/grafana 14.8.0 values for the dashboard sidecar scenario.
+# The sidecar watches every namespace for ConfigMaps labelled
+# grafana_dashboard=1 and writes each *.json key into Grafana's provisioning
+# directory. The admin password is chart-generated (Secret grafana,
+# key admin-password); the probe reads it and never prints it.
+testFramework:
+  enabled: false
+persistence:
+  enabled: false
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+sidecar:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  dashboards:
+    enabled: true
+    label: grafana_dashboard
+    labelValue: "1"
+    searchNamespace: ALL
+    folderAnnotation: grafana_folder
+    provider:
+      foldersFromFilesStructure: true

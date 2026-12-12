@@ -9,6 +9,7 @@
 signals:
   ingress:                # chart has an Ingress template
     - ingress-controllers/nginx-ingress
+    - ingress-controllers/f5-nginx-ingress
     - ingress-controllers/kong
     - ingress-controllers/traefik
     - ingress-controllers/contour
@@ -22,6 +23,7 @@ signals:
     - gateway-api/envoy-gateway
     - gateway-api/istio-gateway-api
     - gateway-api/contour-gateway-api
+    - gateway-api/nginx-gateway-fabric
     - networking/ingress-lb/aws-load-balancer-controller
     - networking/ingress-lb/gcp-lb
   network-policy:         # NetworkPolicy template
@@ -50,6 +52,17 @@ signals:
     - certificates/cert-manager
     - certificates/manual-tls-secret
     - certificates/mounted-tls-certs
+  prometheus-operator:    # ServiceMonitor, PodMonitor, PrometheusRule, Probe or ScrapeConfig template
+    - observability/kube-prometheus-stack
+    - observability/thanos
+  alerting:               # PrometheusRule or AlertmanagerConfig template
+    - observability/alertmanager
+  grafana-dashboard:      # grafana_dashboard label in templates or values.yaml
+    - observability/grafana
+  external-dns:           # external-dns.alpha.kubernetes.io/* annotation or DNSEndpoint template
+    - networking/external-dns
+  external-secrets:       # ExternalSecret, SecretStore or PushSecret template (cluster kinds too)
+    - security/external-secrets
 
 # These primers need a real cloud. They cannot run on kind, so the plan marks
 # them tier=authored-only and a scan must never report them as proven.

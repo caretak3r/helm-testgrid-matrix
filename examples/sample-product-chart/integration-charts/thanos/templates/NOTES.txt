@@ -1,0 +1,6 @@
+{{ include "orders-api.fullname" . }} serves Prometheus metrics on port {{ .Values.service.port }}{{ .Values.metrics.serviceMonitor.path }}.
+{{- if .Values.metrics.serviceMonitor.enabled }}
+ServiceMonitor {{ include "orders-api.fullname" . }} is rendered. Series carry the Service labels: {{ join ", " .Values.metrics.serviceMonitor.targetLabels }}.
+{{- else }}
+Set metrics.serviceMonitor.enabled=true to render a ServiceMonitor.
+{{- end }}

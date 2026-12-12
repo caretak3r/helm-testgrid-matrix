@@ -1,0 +1,30 @@
+{{- if and .Values.gateway.enabled .Values.gateway.create }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ include "catalog-api.gatewayName" . }}
+  labels:
+    {{- include "catalog-api.labels" . | nindent 4 }}
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  {{- with .Values.gateway.infrastructure }}
+  {{- if or .labels .annotations }}
+  infrastructure:
+    {{- with .labels }}
+    labels:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- with .annotations }}
+    annotations:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+  {{- end }}
+  {{- end }}
+  listeners:
+    - name: {{ .Values.gateway.parentRef.sectionName }}
+      protocol: HTTP
+      port: {{ int .Values.gateway.listenerPort }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+{{- end }}

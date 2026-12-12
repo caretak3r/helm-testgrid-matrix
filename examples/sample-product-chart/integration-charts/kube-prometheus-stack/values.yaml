@@ -1,0 +1,54 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: public.ecr.aws/nginx/nginx
+  tag: 1.27-alpine
+  pullPolicy: IfNotPresent
+
+exporter:
+  image:
+    repository: ghcr.io/nginx/nginx-prometheus-exporter
+    tag: 1.5.1
+    pullPolicy: IfNotPresent
+  port: 9113
+
+web:
+  replicaCount: 1
+  port: 8080
+
+worker:
+  # The worker has no Service. Prometheus can scrape it only through the PodMonitor.
+  enabled: true
+  replicaCount: 1
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  nginx:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {memory: 64Mi}
+  exporter:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {memory: 64Mi}
+
+# Prometheus Operator integration. Off by default: the CRDs must exist before this
+# chart installs with monitoring.enabled=true.
+monitoring:
+  enabled: false
+  # Labels added to the ServiceMonitor, PodMonitor and PrometheusRule. kube-prometheus-stack
+  # selects only objects labelled `release: <kps release name>` by default
+  # (*SelectorNilUsesHelmValues=true). Set that label here.
+  labels: {}
+  interval: 15s
+  scrapeTimeout: 10s
+  serviceMonitor:
+    enabled: true
+  podMonitor:
+    enabled: true
+  prometheusRule:
+    enabled: true
+    # Minutes an instance can be down before StorefrontNginxDown fires.
+    downFor: 2m

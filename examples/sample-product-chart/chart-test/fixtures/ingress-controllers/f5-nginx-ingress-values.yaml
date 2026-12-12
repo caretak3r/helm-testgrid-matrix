@@ -1,0 +1,17 @@
+---
+# Preinstall values for nginx-stable/nginx-ingress 2.9.2 (F5 NGINX Ingress Controller 5.8.2).
+# Defaults kept on purpose: IngressClass "nginx" (controller nginx.org/ingress-controller),
+# snippets disabled, custom resources enabled. Only kind-specific changes below.
+controller:
+  replicaCount: 1
+  ingressClass:
+    name: nginx
+    create: true
+    setAsDefaultIngress: false
+  service:
+    # kind has no cloud LB; the probe reaches the controller via its ClusterIP Service.
+    type: ClusterIP
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi

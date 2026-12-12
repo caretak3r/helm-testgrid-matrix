@@ -1,0 +1,12 @@
+apiVersion: v2
+name: status-page
+description: >-
+  Small status-page web product used by helm-testgrid-matrix to prove the
+  ExternalDNS integration contract (Service hostname annotations and an
+  optional DNSEndpoint custom resource).
+type: application
+version: 0.1.0
+appVersion: "1.27"
+keywords:
+  - external-dns
+  - helm-testgrid-matrix

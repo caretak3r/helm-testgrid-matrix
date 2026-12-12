@@ -1,0 +1,64 @@
+---
+id: networking-external-dns-live
+name: "ExternalDNS — Live RFC2136 publish of the product Service hostname"
+description: >-
+  Installs an authoritative BIND 9 fixture (zone htm.test, TSIG-signed dynamic updates) and
+  external-dns 1.24.0 with the rfc2136 provider and the service source. Deploys the status-page
+  integration chart with externalDNS.enabled=true, so its Service carries
+  external-dns.alpha.kubernetes.io/hostname=web.htm.test. The probe proves the annotation is on
+  the live Service, that an in-cluster DNS query to the BIND fixture returns exactly the Service
+  ClusterIP within a bounded wait, and that external-dns wrote its TXT ownership record.
+labels: {customer: any, profile: dns}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: raw_manifest
+      path: chart-test/fixtures/networking/external-dns-bind.yaml
+      namespace: dns-fixture
+    - kind: raw_manifest
+      path: chart-test/fixtures/networking/external-dns-tsig.yaml
+      namespace: external-dns
+    - kind: helm
+      chart: external-dns/external-dns
+      version: 1.24.0
+      release: external-dns
+      namespace: external-dns
+      repo:
+        name: external-dns
+        url: "https://kubernetes-sigs.github.io/external-dns/"
+      values: chart-test/fixtures/networking/external-dns-values.yaml
+      wait: pods-ready
+      wait_timeout: 5m
+product:
+  chart: integration-charts/external-dns
+  release: sample
+  namespace: sample
+  set:
+    externalDNS.enabled: true
+    externalDNS.hostname: "web.htm.test"
+asserts:
+  - type: helm-status-deployed
+    release: external-dns
+    namespace: external-dns
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: dns-fixture
+    timeout: 5m
+    selector: app.kubernetes.io/name=bind
+  - type: pods-ready
+    namespace: external-dns
+    timeout: 5m
+    selector: app.kubernetes.io/instance=external-dns
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: smoke-script
+    path: chart-test/assertions/external-dns-live.sh
+tags: [nightly]
+mechanisms: ['addon:external-dns']
+category: networking
+integration: external-dns
+tier: live

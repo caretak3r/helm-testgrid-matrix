@@ -1,0 +1,48 @@
+# Catalog API: a small HTTP product. The API answers on api.pathPrefix with
+# api.responseStatus and a body of api.responseBody plus the value of the
+# X-Routed-By request header (set by the HTTPRoute filter when gateway is on).
+
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/nginx/nginx
+  tag: "1.27-alpine"
+  pullPolicy: IfNotPresent
+
+api:
+  pathPrefix: /api
+  responseStatus: 200
+  responseBody: "catalog-api ok"
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# NGINX Gateway Fabric integration (Gateway API v1.7.0, standard channel).
+# Requires the Gateway API CRDs and an NGF controller in the cluster.
+gateway:
+  enabled: false
+  # Hostname the HTTPRoute matches. Requests with another Host get 404 from NGF.
+  hostname: catalog.example.test
+  # Value NGF injects as the X-Routed-By request header (RequestHeaderModifier).
+  routedBy: nginx-gateway-fabric
+  # Gateway the HTTPRoute attaches to. Ignored when create=true.
+  parentRef:
+    name: ""
+    namespace: ""
+    sectionName: http
+  # Create a Gateway for this release instead of attaching to a shared one.
+  create: false
+  className: nginx
+  listenerPort: 80
+  # Propagated by NGF to the data-plane Deployment/Service it provisions.
+  infrastructure:
+    labels: {}
+    annotations: {}

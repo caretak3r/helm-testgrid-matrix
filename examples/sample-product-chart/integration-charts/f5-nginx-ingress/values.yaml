@@ -1,0 +1,37 @@
+# -- Overrides the name used for every object. Defaults to the release name.
+fullnameOverride: ""
+
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/nginx/nginx
+  tag: "1.29-alpine"
+  pullPolicy: IfNotPresent
+
+# -- Port the storefront container listens on.
+containerPort: 8080
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# Integration with the F5 NGINX Ingress Controller (nginx.org chart).
+ingress:
+  # -- Render the Ingress. Off by default so the product installs on clusters without the controller.
+  enabled: false
+  # -- IngressClass of the F5 NGINX Ingress Controller (chart value controller.ingressClass.name).
+  className: nginx
+  host: storefront.example.test
+  # -- Public path prefix. Use a trailing slash so the rewrite maps /shop/x to /x.
+  path: /shop/
+  # -- Upstream path that replaces the prefix (nginx.org/rewrites). Empty disables the rewrite.
+  rewrite: /
+  # -- Extra annotations. Use the nginx.org/* dialect; nginx.ingress.kubernetes.io/* is ignored by this controller.
+  annotations: {}

@@ -3,7 +3,7 @@
 Validates:
   - VAL-CLI-012: list integrations enumerates (category, integration) tuples
   - VAL-CLI-013: list variants --integration filters by integration name
-  - VAL-CLI-024: list integrations emits exactly 6 categories on production tree
+  - VAL-CLI-024: list integrations emits exactly 10 categories on production tree
 """
 
 from __future__ import annotations
@@ -16,6 +16,19 @@ from typer.testing import CliRunner
 from helm_testgrid_matrix.main import app
 
 runner = CliRunner()
+
+PRODUCTION_CATEGORIES = {
+    "certificates",
+    "cloud-native",
+    "cni",
+    "gateway-api",
+    "ingress-controllers",
+    "networking",
+    "observability",
+    "policy",
+    "security",
+    "service-mesh",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -158,17 +171,17 @@ class TestListIntegrations:
             assert lines[2] == "service-mesh\tlinkerd"
 
     # -----------------------------------------------------------------------
-    # VAL-CLI-024: Production tree emits exactly 7 categories
+    # VAL-CLI-024: Production tree emits exactly 10 categories
     # -----------------------------------------------------------------------
 
-    def test_production_tree_emits_seven_categories(self) -> None:
-        """list integrations against production tree emits exactly 7 categories."""
+    def test_production_tree_emits_ten_categories(self) -> None:
+        """list integrations against production tree emits exactly 10 categories."""
         result = runner.invoke(app, ["list", "integrations"])
         assert result.exit_code == 0, f"exit_code={result.exit_code}, stderr={result.stderr}"
 
         output = result.stdout.strip()
         lines = output.split("\n")
-        assert len(lines) >= 7, f"Expected at least 7 lines, got {len(lines)}: {lines}"
+        assert len(lines) >= 10, f"Expected at least 10 lines, got {len(lines)}: {lines}"
 
         # Extract unique categories
         categories = set()
@@ -177,17 +190,8 @@ class TestListIntegrations:
             if len(parts) >= 1:
                 categories.add(parts[0])
 
-        expected = {
-            "certificates",
-            "ingress-controllers",
-            "gateway-api",
-            "service-mesh",
-            "policy",
-            "cni",
-            "cloud-native",
-        }
-        assert categories == expected, (
-            f"Expected exactly {sorted(expected)}, got {sorted(categories)}"
+        assert categories == PRODUCTION_CATEGORIES, (
+            f"Expected exactly {sorted(PRODUCTION_CATEGORIES)}, got {sorted(categories)}"
         )
 
     def test_production_tree_sorted_output(self) -> None:
@@ -209,15 +213,7 @@ class TestListIntegrations:
             parts = line.split("\t")
             assert len(parts) == 2, f"Line should have category and integration: {line}"
             cat = parts[0]
-            assert cat in {
-                "certificates",
-                "ingress-controllers",
-                "gateway-api",
-                "service-mesh",
-                "policy",
-                "cni",
-                "cloud-native",
-            }, f"Unexpected category: {cat}"
+            assert cat in PRODUCTION_CATEGORIES, f"Unexpected category: {cat}"
 
 
 # ---------------------------------------------------------------------------

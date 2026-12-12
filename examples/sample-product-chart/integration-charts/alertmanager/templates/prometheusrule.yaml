@@ -1,0 +1,28 @@
+{{- if and .Values.alerting.enabled .Values.alerting.heartbeat.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "incident-bridge.fullname" . }}
+  labels:
+    {{- include "incident-bridge.labels" . | nindent 4 }}
+    {{- with .Values.alerting.ruleLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "incident-bridge.fullname" . }}.heartbeat
+      rules:
+        - alert: {{ .Values.alerting.heartbeat.alertName }}
+          # Always fires. It proves the rule -> Prometheus -> Alertmanager ->
+          # webhook path end to end.
+          expr: vector(1)
+          labels:
+            severity: {{ .Values.alerting.heartbeat.severity | quote }}
+            product: {{ .Values.alerting.productLabel | quote }}
+            # vector(1) has no labels. The operator scopes AlertmanagerConfig
+            # routes with a namespace matcher, so the alert must carry it.
+            namespace: {{ .Release.Namespace | quote }}
+          annotations:
+            summary: "{{ .Values.alerting.productLabel }} heartbeat (always firing)"
+            description: "Heartbeat alert for release {{ .Release.Name }}; it proves alert delivery to the bridge webhook."
+{{- end }}

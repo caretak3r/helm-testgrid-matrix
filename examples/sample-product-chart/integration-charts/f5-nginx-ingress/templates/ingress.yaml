@@ -1,0 +1,31 @@
+{{- if .Values.ingress.enabled }}
+{{- $fullname := include "storefront.fullname" . }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "storefront.labels" . | nindent 4 }}
+  {{- if or .Values.ingress.rewrite .Values.ingress.annotations }}
+  annotations:
+    {{- with .Values.ingress.rewrite }}
+    nginx.org/rewrites: {{ printf "serviceName=%s rewrite=%s" $fullname . | quote }}
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+spec:
+  ingressClassName: {{ required "ingress.className is required" .Values.ingress.className }}
+  rules:
+    - host: {{ required "ingress.host is required" .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: {{ .Values.ingress.path }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}
+                port:
+                  name: http
+{{- end }}

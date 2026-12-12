@@ -14,7 +14,7 @@ setup() {
   DISPATCH="$ENGINE_DIR/dispatch-swarm.sh"
 }
 
-# ---------- VAL-E2E-001: curated-live suite exists and resolves to exactly 18 members ----------
+# ---------- VAL-E2E-001: curated-live suite exists and resolves to exactly 25 members ----------
 
 @test "curated-live suite is defined in helm-testgrid-matrix.yaml" {
   yq -e '.suites."curated-live"' "$CONFIG"
@@ -25,18 +25,18 @@ setup() {
   echo "$filter" | jq -e 'index("curated-live") != null'
 }
 
-@test "curated-live suite resolves to exactly 18 scenarios via dispatch --dry-run" {
+@test "curated-live suite resolves to exactly 25 scenarios via dispatch --dry-run" {
   run bash "$DISPATCH" "$PROJECT_DIR" curated-live 1 test-dry --dry-run
   [ "$status" -eq 0 ]
   # Extract the "matched N scenario(s)" line
-  echo "$output" | grep -q "curated-live.*matched 18 scenario"
+  echo "$output" | grep -q "curated-live.*matched 25 scenario"
 }
 
-@test "curated-live suite resolves all 12 agreed integration scenarios" {
+@test "curated-live suite resolves all 19 agreed integration scenarios" {
   run bash "$DISPATCH" "$PROJECT_DIR" curated-live 1 test-dry --dry-run
   [ "$status" -eq 0 ]
 
-  # The 12 integration scenario IDs
+  # The 19 integration scenario IDs
   local integration_ids=(
     tls-cert-manager-self-signed
     tls-manual-secret
@@ -50,6 +50,13 @@ setup() {
     networking-kong-ingress
     networking-metallb-loadbalancer
     gateway-api-istio-gateway-api-basic
+    observability-kube-prometheus-stack-live
+    observability-alertmanager-live
+    observability-grafana-dashboard-live
+    observability-thanos-query-live
+    gateway-api-nginx-gateway-fabric-live
+    ingress-controllers-f5-nginx-ingress-live
+    security-external-secrets-live
   )
 
   for id in "${integration_ids[@]}"; do
@@ -112,6 +119,13 @@ setup() {
     "$SCEN_DIR/networking/networking-kong-ingress.yaml"
     "$SCEN_DIR/networking/networking-metallb-loadbalancer.yaml"
     "$SCEN_DIR/gateway-api/gateway-api-istio-gateway-api-basic.yaml"
+    "$SCEN_DIR/observability/observability-kube-prometheus-stack-live.yaml"
+    "$SCEN_DIR/observability/observability-alertmanager-live.yaml"
+    "$SCEN_DIR/observability/observability-grafana-dashboard-live.yaml"
+    "$SCEN_DIR/observability/observability-thanos-query-live.yaml"
+    "$SCEN_DIR/gateway-api/gateway-api-nginx-gateway-fabric-live.yaml"
+    "$SCEN_DIR/ingress-controllers/ingress-controllers-f5-nginx-ingress-live.yaml"
+    "$SCEN_DIR/security/security-external-secrets-live.yaml"
   )
 
   for f in "${integration_files[@]}"; do
@@ -193,6 +207,13 @@ setup() {
     "$SCEN_DIR/capability/rbac-on.yaml"
     "$SCEN_DIR/networking/ingress-controllers-contour-basic-httpproxy.yaml"
     "$SCEN_DIR/policy/policy-opa-gatekeeper-required-labels.yaml"
+    "$SCEN_DIR/observability/observability-kube-prometheus-stack-live.yaml"
+    "$SCEN_DIR/observability/observability-alertmanager-live.yaml"
+    "$SCEN_DIR/observability/observability-grafana-dashboard-live.yaml"
+    "$SCEN_DIR/observability/observability-thanos-query-live.yaml"
+    "$SCEN_DIR/gateway-api/gateway-api-nginx-gateway-fabric-live.yaml"
+    "$SCEN_DIR/ingress-controllers/ingress-controllers-f5-nginx-ingress-live.yaml"
+    "$SCEN_DIR/security/security-external-secrets-live.yaml"
   )
 
   for f in "${all_files[@]}"; do

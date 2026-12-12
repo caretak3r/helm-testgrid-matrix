@@ -1,0 +1,7 @@
+---
+# Turn on the storefront Prometheus Operator integration and add the label that the
+# kube-prometheus-stack default selectors require (release: <kps release name>).
+monitoring:
+  enabled: true
+  labels:
+    release: kps

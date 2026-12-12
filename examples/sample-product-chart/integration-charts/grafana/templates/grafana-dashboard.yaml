@@ -1,0 +1,23 @@
+{{- with .Values.grafana.dashboards }}
+{{- if .enabled }}
+{{- if not .uid }}{{ fail "grafana.dashboards.uid is required when grafana.dashboards.enabled=true" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sample-grafana-product.fullname" $ }}-dashboard
+  namespace: {{ .namespace | default $.Release.Namespace }}
+  labels:
+    {{- include "sample-grafana-product.labels" $ | nindent 4 }}
+    {{ .label }}: {{ .labelValue | quote }}
+    {{- with .extraLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .folder }}
+  annotations:
+    grafana_folder: {{ . | quote }}
+  {{- end }}
+data:
+  sample-product-overview.json: |-
+    {{- tpl ($.Files.Get "dashboards/sample-product-overview.json") $ | nindent 4 }}
+{{- end }}
+{{- end }}

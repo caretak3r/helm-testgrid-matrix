@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "storefront.fullname" . }}
+  labels:
+    {{- include "storefront.labels" . | nindent 4 }}
+data:
+  default.conf: |
+    server {
+      listen {{ .Values.containerPort }};
+      location = /healthz {
+        default_type text/plain;
+        return 200 "ok\n";
+      }
+      location / {
+        default_type text/plain;
+        return 200 "storefront uri=$request_uri\n";
+      }
+    }

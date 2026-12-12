@@ -1,0 +1,8 @@
+{{ include "sample-grafana-product.fullname" . }} is installed in namespace {{ .Release.Namespace }}.
+{{- if .Values.grafana.dashboards.enabled }}
+
+Grafana dashboard "{{ .Values.grafana.dashboards.title }}" (uid {{ .Values.grafana.dashboards.uid }})
+ships in ConfigMap {{ include "sample-grafana-product.fullname" . }}-dashboard with label
+{{ .Values.grafana.dashboards.label }}={{ .Values.grafana.dashboards.labelValue }}.
+The Grafana sidecar must watch namespace {{ .Values.grafana.dashboards.namespace | default .Release.Namespace }}.
+{{- end }}

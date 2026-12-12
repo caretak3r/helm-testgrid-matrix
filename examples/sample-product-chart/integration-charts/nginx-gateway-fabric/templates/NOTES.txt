@@ -1,0 +1,6 @@
+Catalog API {{ include "catalog-api.fullname" . }} is installed.
+{{- if .Values.gateway.enabled }}
+HTTPRoute host {{ .Values.gateway.hostname }} path {{ .Values.api.pathPrefix }} attaches to Gateway {{ include "catalog-api.gatewayName" . }}.
+{{- else }}
+Gateway API publishing is off. Set gateway.enabled=true to attach an HTTPRoute to NGINX Gateway Fabric.
+{{- end }}

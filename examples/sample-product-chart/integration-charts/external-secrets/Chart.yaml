@@ -1,0 +1,12 @@
+apiVersion: v2
+name: ledger-api
+description: >-
+  Small ledger API that reads its upstream API token from a Kubernetes Secret.
+  With externalSecrets.enabled it ships a SecretStore and an ExternalSecret so
+  External Secrets Operator creates that Secret.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords: [external-secrets, secrets]
+annotations:
+  helm-testgrid-matrix/integration: external-secrets

@@ -42,7 +42,8 @@ tier_of() {
   [ "$status" -eq 0 ]
   [ "$(jq -c '.signals' <<<"$output")" = '["ingress"]' ]
   jq -e '[.integrations[].primer] as $p
-    | all("ingress-controllers/nginx-ingress", "ingress-controllers/kong",
+    | all("ingress-controllers/nginx-ingress", "ingress-controllers/f5-nginx-ingress",
+          "ingress-controllers/kong",
           "networking/ingress-lb/aws-load-balancer-controller",
           "networking/ingress-lb/azure-lb"; IN($p[]))' <<<"$output"
 }
@@ -100,6 +101,122 @@ EOF
     '["ingress","gateway-api","network-policy","persistent-storage","load-balancer","workload","tls"]' ]
   [ "$(jq -c '[.integrations[] | select(.primer == "networking/ingress-lb/aws-load-balancer-controller") | .signals]' <<<"$output")" = \
     '[["ingress","gateway-api","load-balancer"]]' ]
+  [ "$(jq -c '[.integrations[] | select(.primer == "gateway-api/nginx-gateway-fabric") | .signals]' <<<"$output")" = \
+    '[["gateway-api"]]' ]
+}
+
+@test "operator scrape kinds map to the prometheus primers, not alertmanager" {
+  cat > "$CHART/templates/monitor.yaml" <<'EOF'
+{{- if .Values.metrics.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+{{- end }}
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["prometheus-operator"]' ]
+  [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = \
+    '["observability/kube-prometheus-stack","observability/thanos"]' ]
+}
+
+@test "alert rules and routes map to alertmanager" {
+  cat > "$CHART/templates/alerts.yaml" <<'EOF'
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["prometheus-operator","alerting"]' ]
+  [ "$(jq -c '[.integrations[] | select(.primer == "observability/alertmanager") | .signals]' <<<"$output")" = \
+    '[["alerting"]]' ]
+  [ "$(tier_of observability/alertmanager)" = "live" ]
+}
+
+@test "a grafana_dashboard label keyed from values maps to the grafana primer" {
+  printf 'dashboards:\n  label: grafana_dashboard\n' > "$CHART/values.yaml"
+  cat > "$CHART/templates/dashboard.yaml" <<'EOF'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    {{ .Values.dashboards.label }}: "1"
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["grafana-dashboard"]' ]
+  [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = '["observability/grafana"]' ]
+}
+
+@test "an external-dns annotation in a helper, or a DNSEndpoint, maps to external-dns" {
+  cat > "$CHART/templates/_helpers.tpl" <<'EOF'
+{{- define "demo.dnsAnnotations" -}}
+external-dns.alpha.kubernetes.io/hostname: {{ .Values.dns.hostname | quote }}
+{{- end }}
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["external-dns"]' ]
+  [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = '["networking/external-dns"]' ]
+
+  rm "$CHART/templates/_helpers.tpl"
+  printf 'apiVersion: externaldns.k8s.io/v1alpha1\nkind: DNSEndpoint\n' > "$CHART/templates/dns.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["external-dns"]' ]
+}
+
+@test "ExternalSecret and SecretStore map to the external-secrets primer" {
+  cat > "$CHART/templates/secrets.yaml" <<'EOF'
+{{- if .Values.externalSecrets.enabled }}
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+{{- end }}
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["external-secrets"]' ]
+  [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = '["security/external-secrets"]' ]
+}
+
+@test "near-miss evidence triggers none of the add-on signals" {
+  # Annotation scraping is not the operator, grafana_folder is not the sidecar
+  # label, and commented-out values are not a contract.
+  cat > "$CHART/values.yaml" <<'EOF'
+service:
+  annotations: {}
+  # external-dns.alpha.kubernetes.io/hostname: demo.example.com
+# dashboards.label: grafana_dashboard
+EOF
+  cat > "$CHART/templates/app.yaml" <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+spec:
+  template:
+    metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  annotations:
+    grafana_folder: Demo
+---
+apiVersion: v1
+kind: Secret
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["workload"]' ]
 }
 
 @test "signals.yaml and the primer tree name the same primers" {

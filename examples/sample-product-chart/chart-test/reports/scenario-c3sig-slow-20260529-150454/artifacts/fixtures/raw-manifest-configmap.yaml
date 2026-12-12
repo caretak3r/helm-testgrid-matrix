@@ -1,7 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: cts-raw-test
-  namespace: cts-raw
-data:
-  key: value

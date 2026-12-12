@@ -1,8 +1,0 @@
-Release "sample" does not exist. Installing it now.
-NAME: sample
-LAST DEPLOYED: Mon Jun  8 10:40:13 2026
-NAMESPACE: sample
-STATUS: deployed
-REVISION: 1
-DESCRIPTION: Install complete
-TEST SUITE: None

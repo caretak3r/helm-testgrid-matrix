@@ -1,7 +1,0 @@
-{
-  "recommendation_id": "rec-f2d4f9885aae",
-  "fix_prompt": "# Fix Recommendation: labels-on\n\n**Scenario:** `labels-on`\n**Category:** schema-missing\n**Failure type:** cluster-up\n**Affected objects:** all chart objects\n\n## Failure Detail\n\nFailure message: see /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-bats-f17-3-no-cloud-48006/scenario-labels-on-20260603-011932/artifacts/logs/cluster-up.log\n\n## Suggested Fix\n\nReview the scenario values and chart schema for `labels-on`. Add missing values.yaml entries or chart template defaults in `examples/sample-product-chart/chart/`.\n\n**Chart path:** `examples/sample-product-chart/chart`\n**Only modify files under `examples/sample-product-chart/chart/`.**\n",
-  "scenario_path": "labels-on",
-  "chart_path": "chart",
-  "created_at": "2026-06-10T14:19:39.044828+00:00"
-}

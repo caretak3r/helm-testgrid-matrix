@@ -1,7 +1,0 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/mounted-tls-projected-volume.sh (RELEASE=sample NAMESPACE=sample)
-==> Verifying projected volume TLS Secret exists
-OK: TLS Secret exists
-==> Verifying pod has a projected volume with secret source
-PASS: projected volume 'tls kube-api-access-wrxmw' found
-==> Verifying projected volume has secret source
-FAIL: projected volume has no secret source

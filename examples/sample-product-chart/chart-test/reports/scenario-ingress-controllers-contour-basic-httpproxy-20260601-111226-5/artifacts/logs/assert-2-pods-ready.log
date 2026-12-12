@@ -1,7 +1,0 @@
-kubectl --context kind-chart-test-swarm-bench-24 -n projectcontour wait --for=condition=Ready pods --timeout=3m --all
-pod/contour-contour-5847f7c7f9-k8hkw condition met
-pod/contour-envoy-gvzn2 condition met
-PASS: pods Ready in ns/projectcontour
-NAME                               READY   STATUS    RESTARTS   AGE
-contour-contour-5847f7c7f9-k8hkw   1/1     Running   0          26s
-contour-envoy-gvzn2                2/2     Running   0          26s

@@ -1,7 +1,0 @@
-{
-  "recommendation_id": "rec-65c6d6a35e23",
-  "fix_prompt": "# Fix Recommendation: labels-on\n\n**Scenario:** `labels-on`\n**Category:** schema-missing\n**Failure type:** product-install\n**Affected objects:** all chart objects\n\n## Failure Detail\n\nFailure message: helm install failed; see /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-bats-f17-3-containers-34814/scenario-labels-on-20260603-011404/artifacts/logs/product-install.log\n\n## Suggested Fix\n\nReview the scenario values and chart schema for `labels-on`. Add missing values.yaml entries or chart template defaults in `examples/sample-product-chart/chart/`.\n\n**Chart path:** `examples/sample-product-chart/chart`\n**Only modify files under `examples/sample-product-chart/chart/`.**\n",
-  "scenario_path": "labels-on",
-  "chart_path": "chart",
-  "created_at": "2026-06-10T14:19:39.044828+00:00"
-}

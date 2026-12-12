@@ -1,3 +1,0 @@
-==> Cloud-native provider 'aks' — authored only; skipping cluster operations.
-    This repo does not run cloud-native scenarios. Apply the scenario to your own
-    aks cluster following the primer instructions.

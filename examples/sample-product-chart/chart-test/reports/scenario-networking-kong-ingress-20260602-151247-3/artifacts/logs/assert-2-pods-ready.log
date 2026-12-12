@@ -1,7 +1,0 @@
-kubectl --context kind-chart-test-swarm-default -n kong wait --for=condition=Ready pods --timeout=5m --all
-pod/kong-controller-84db4dc787-62x6n condition met
-pod/kong-gateway-86698f6995-mzcpr condition met
-PASS: pods Ready in ns/kong
-NAME                               READY   STATUS    RESTARTS   AGE
-kong-controller-84db4dc787-62x6n   1/1     Running   0          24s
-kong-gateway-86698f6995-mzcpr      1/1     Running   0          24s

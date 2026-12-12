@@ -1,8 +1,0 @@
-{
-  "helm": "v4.1.4+g05fa379",
-  "kubectl": "v1.36.1",
-  "kind": "0.31.0",
-  "minikube": "v1.38.1",
-  "k8s_server": "v1.30.0",
-  "gateway_api_crds": "v1.2.0"
-}

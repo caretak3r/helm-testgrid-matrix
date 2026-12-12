@@ -1,2 +1,0 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/annotations-absent.sh (RELEASE=sample NAMESPACE=sample)
-PASS: all 3 rendered objects are free of the configured custom annotation key

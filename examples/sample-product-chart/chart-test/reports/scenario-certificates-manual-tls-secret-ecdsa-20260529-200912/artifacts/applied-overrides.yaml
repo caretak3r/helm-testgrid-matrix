@@ -1,4 +1,0 @@
-helm_values:
-  {replicaCount: 1, image: {repository: nginx, tag: "1.27-alpine"}, service: {type: ClusterIP, port: 80}, tls: {enabled: false, secretName: "", servicePort: 443}, tls.enabled: "true", tls.secretName: manual-tls-ecdsa, tls.servicePort: "443"}
-raw_manifest_refs:
-  - chart-test/fixtures/certificates/manual-tls/manual-tls-ecdsa-secret.yaml

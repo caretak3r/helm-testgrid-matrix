@@ -1,5 +1,0 @@
-kubectl --context kind-chart-test-swarm-default -n envoy-gateway-system wait --for=condition=Ready pods --timeout=5m -l app.kubernetes.io/name=gateway-helm
-pod/envoy-gateway-56b969757f-6f57z condition met
-PASS: pods Ready in ns/envoy-gateway-system (selector=app.kubernetes.io/name=gateway-helm)
-NAME                             READY   STATUS    RESTARTS   AGE
-envoy-gateway-56b969757f-6f57z   1/1     Running   0          14s

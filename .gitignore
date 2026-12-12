@@ -4,13 +4,30 @@
 *.db
 .beads-credential-key
 
-# Test artifact run dirs (run-stub.sh output) — never commit these
+# Runtime output roots — never tracked. `make clean` deletes reports/
+# wholesale, and `testgrid build` rewrites recommendations.json + fixes/
+# on every run.
+/reports/
+engine/testgrid/dist/
 engine/testgrid/reports/run-test-*
-reports/run-test-*
 
-# Run dirs the bats suite writes into the sample project. Narrow on purpose:
-# the rest of reports/ holds tracked catalog fixtures.
-examples/sample-product-chart/chart-test/reports/run-bats-*
+# Published-dashboard source (Makefile PUBLISH_REPORTS). Only the curated
+# evidence runs below are tracked; everything else this dir accumulates is
+# runtime/test output. Adding a NEW evidence run is a deliberate act:
+# `git add -f <run-dir>` and extend this allowlist (see bead
+# chart-test-swarm-2m3 for the longer-term data-branch design).
+examples/sample-product-chart/chart-test/reports/*
+!examples/sample-product-chart/chart-test/reports/run-20260531-230537/
+!examples/sample-product-chart/chart-test/reports/run-20260601-090930-39876/
+!examples/sample-product-chart/chart-test/reports/run-20260601-095025-12109/
+!examples/sample-product-chart/chart-test/reports/run-20260601-095045-12589/
+!examples/sample-product-chart/chart-test/reports/run-20260601-095403-17465/
+!examples/sample-product-chart/chart-test/reports/run-20260601-204541/
+!examples/sample-product-chart/chart-test/reports/run-cni-cilium-live/
+!examples/sample-product-chart/chart-test/reports/run-curated-live-20260602-234624-95262/
+!examples/sample-product-chart/chart-test/reports/run-f11-2-real-20260601-222435/
+!examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/
+!examples/sample-product-chart/chart-test/reports/sealed-clean-1/
 
 # Python bytecode from running the testgrid suite
 __pycache__/

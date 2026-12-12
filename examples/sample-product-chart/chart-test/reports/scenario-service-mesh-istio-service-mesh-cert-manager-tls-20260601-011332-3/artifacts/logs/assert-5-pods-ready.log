@@ -1,9 +1,0 @@
-kubectl --context kind-chart-test-swarm-utmesh4 -n cert-manager wait --for=condition=Ready pods --timeout=5m --all
-pod/cert-manager-c69c859c4-qnjrr condition met
-pod/cert-manager-cainjector-d6d64f75f-klgq9 condition met
-pod/cert-manager-webhook-566849c7fc-knv8w condition met
-PASS: pods Ready in ns/cert-manager
-NAME                                      READY   STATUS    RESTARTS   AGE
-cert-manager-c69c859c4-qnjrr              1/1     Running   0          30s
-cert-manager-cainjector-d6d64f75f-klgq9   1/1     Running   0          30s
-cert-manager-webhook-566849c7fc-knv8w     1/1     Running   0          30s

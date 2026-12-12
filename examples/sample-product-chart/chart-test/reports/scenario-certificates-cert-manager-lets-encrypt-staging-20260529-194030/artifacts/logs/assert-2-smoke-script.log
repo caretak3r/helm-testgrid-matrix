@@ -1,3 +1,0 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cert-manager-letsencrypt-staging.sh (RELEASE=sample NAMESPACE=sample)
-==> Verifying Let's Encrypt staging ClusterIssuer is Ready
-error: timed out waiting for the condition on clusterissuers/chart-test-swarm-letsencrypt-staging

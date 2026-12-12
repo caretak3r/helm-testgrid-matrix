@@ -161,7 +161,7 @@ jobs:
 
       - name: Install yq
         run: |
-          curl -fsSLo yq https://github.com/mikefarah/yq/releases/download/v4.44.2/yq_linux_amd64
+          curl -fsSLo yq https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64
           sudo install -m 0755 yq /usr/local/bin/yq
 
       - name: Install uv

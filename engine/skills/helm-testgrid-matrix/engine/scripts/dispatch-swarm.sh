@@ -510,12 +510,22 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
     fi
   }
 
-  # Trap for cleanup on interrupt during execution
-  _exec_interrupted=0
+  # Trap for cleanup on interrupt during execution. Records the in-flight
+  # scenario as INTERRUPTED (failing) and writes the run-level result.yaml
+  # before exiting, so a killed run never looks green.
   _exec_cleanup() {
     echo "" >&2
     echo "==> SIGINT/SIGTERM received during execution — cleaning up" >&2
-    _exec_interrupted=1
+    if [ -n "${_sid:-}" ]; then
+      case " ${_SCENARIO_RESULTS[*]-} " in
+        *" ${_sid}="*) ;;  # already recorded by the loop
+        *)
+          _SCENARIO_RESULTS+=("${_sid}=INTERRUPTED")
+          _RUN_FAIL=$((_RUN_FAIL + 1))
+          ;;
+      esac
+    fi
+    _write_run_result_yaml
     _cleanup_created_clusters
     exit 1
   }
@@ -525,7 +535,8 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
   # Called after every scenario so the dashboard sees live progress mid-run.
   # The format is byte-compatible with the prior final-only write so collect.py
   # parses it unchanged.  total: always reflects COUNT (the full planned count)
-  # so the dashboard can display "X of COUNT done".
+  # so the dashboard can display "X of COUNT done". Written to a tmp file and
+  # renamed so the --watch poller never reads a half-written file.
   _write_run_result_yaml() {
     {
       echo "run_id: $_dispatch_run_id"
@@ -542,12 +553,37 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
         echo "  - id: $_e_id"
         echo "    status: $_e_status"
       done
-    } > "$RUN_DIR/result.yaml"
+    } > "$RUN_DIR/result.yaml.tmp.$$"
+    mv -f "$RUN_DIR/result.yaml.tmp.$$" "$RUN_DIR/result.yaml"
   }
 
   for f in "${MATCHED[@]}"; do
     _RUN_IDX=$((_RUN_IDX + 1))
     _sid=$(yq '.id' "$f")
+    _sprov=$(yq '.cluster.provider' "$f")
+    case "$_sprov" in
+      gke|eks|aks)
+        echo "==> [$_RUN_IDX/$COUNT] $_sid: provider '$_sprov' is authored-only — recording AUTHORED, not executing."
+        # Per-scenario evidence where aggregate.sh scans, so it sees AUTHORED
+        # rather than UNTESTED. fail_msg is the free-text field aggregate and
+        # collect.py read as the row's note.
+        _auth_dir="$RUN_DIR/scenario-${_sid}-$(date +%Y%m%d-%H%M%S)"
+        mkdir -p "$_auth_dir"
+        {
+          echo "scenario_id: $_sid"
+          echo "provider: $_sprov"
+          echo "status: AUTHORED"
+          echo "fail_msg: \"authored-only provider $_sprov; not executed\""
+          echo "asserts: []"
+        } > "$_auth_dir/result.yaml.tmp.$$"
+        mv -f "$_auth_dir/result.yaml.tmp.$$" "$_auth_dir/result.yaml"
+        _scen_status="AUTHORED"
+        _RUN_SKIP=$((_RUN_SKIP + 1))
+        _SCENARIO_RESULTS+=("${_sid}=AUTHORED")
+        _write_run_result_yaml
+        continue
+        ;;
+    esac
     # RUN_ID-slug-scoped cluster name: unique across concurrent dispatches and
     # still well under the 64-char hostname limit (slug capped at 24 chars;
     # kind appends -control-plane to the cluster name for the node hostname).
@@ -588,18 +624,20 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
       if [ -z "$_scen_status" ]; then
         _scen_status="FAIL"
       fi
-    elif [ "$_scen_exit" -eq 0 ]; then
-      _scen_status="PASS"
+    else
+      echo "==> ERROR: no result.yaml found for scenario '$_sid' (exit=$_scen_exit) — recording FAIL (no evidence, never PASS)" >&2
+      _scen_status="FAIL"
     fi
 
     echo "==> RESULT: $_sid → $_scen_status (exit=$_scen_exit)"
 
-    # Track results
+    # Track results. AUTHORED is not accepted here: authored-only cloud
+    # scenarios were recorded above and never reach this point, so AUTHORED
+    # from an executed scenario's result.yaml is a failure.
     case "$_scen_status" in
-      PASS)     _RUN_PASS=$((_RUN_PASS + 1)) ;;
-      FAIL)     _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
-      SKIP|INTERRUPTED) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
-      *)        _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
+      PASS) _RUN_PASS=$((_RUN_PASS + 1)) ;;
+      SKIP) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
+      *)    _RUN_FAIL=$((_RUN_FAIL + 1)) ;;   # FAIL, INTERRUPTED, AUTHORED, unknown
     esac
 
     _SCENARIO_RESULTS+=("${_sid}=${_scen_status}")
@@ -614,17 +652,12 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
       PROVIDER=kind CLUSTER_NAME="$_cluster_name" bash "$SCRIPT_DIR/cluster-down.sh" 2>/dev/null || true
       kind delete cluster --name "$_cluster_name" 2>/dev/null || true
     fi
-
-    # Check for interruption
-    if [ "${_exec_interrupted:-0}" = "1" ]; then
-      break
-    fi
   done
 
   # ---- Write final run-level result.yaml ──────────────────────────────────
-  # The mid-loop calls to _write_run_result_yaml already wrote partial snapshots;
-  # this final call ensures the completed run's result.yaml is up to date even
-  # if the loop exited early (e.g., due to _exec_interrupted).
+  # Normal completion only: the mid-loop calls already wrote live snapshots,
+  # and an interrupted run gets its final write from _exec_cleanup (the trap
+  # exits before reaching this line).
   _write_run_result_yaml
 
   echo ""

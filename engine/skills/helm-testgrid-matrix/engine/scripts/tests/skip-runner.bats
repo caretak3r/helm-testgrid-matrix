@@ -263,10 +263,9 @@ simulate_scenario() {
   local _RUN_PASS=0 _RUN_FAIL=0 _RUN_SKIP=0
 
   case "$_status" in
-    PASS)     _RUN_PASS=$((_RUN_PASS + 1)) ;;
-    FAIL)     _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
-    SKIP|INTERRUPTED) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
-    *)        _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
+    PASS) _RUN_PASS=$((_RUN_PASS + 1)) ;;
+    SKIP) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
+    *)    _RUN_FAIL=$((_RUN_FAIL + 1)) ;;   # FAIL, INTERRUPTED, AUTHORED, unknown
   esac
 
   [ "$_RUN_SKIP" -eq 1 ]
@@ -280,16 +279,15 @@ simulate_scenario() {
 
   for _status in "${_statuses[@]}"; do
     case "$_status" in
-      PASS)     _RUN_PASS=$((_RUN_PASS + 1)) ;;
-      FAIL)     _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
-      SKIP|INTERRUPTED) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
-      *)        _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
+      PASS) _RUN_PASS=$((_RUN_PASS + 1)) ;;
+      SKIP) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
+      *)    _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
     esac
   done
 
   [ "$_RUN_PASS" -eq 2 ]
-  [ "$_RUN_FAIL" -eq 1 ]
-  [ "$_RUN_SKIP" -eq 3 ]   # 2 SKIP + 1 INTERRUPTED
+  [ "$_RUN_FAIL" -eq 2 ]   # 1 FAIL + 1 INTERRUPTED
+  [ "$_RUN_SKIP" -eq 2 ]
 }
 
 # ══════════════════════════════════════════════════════════════════════
@@ -329,10 +327,9 @@ simulate_scenario() {
   for _status in "${_statuses[@]}"; do
     _TOTAL=$((_TOTAL + 1))
     case "$_status" in
-      PASS)     _RUN_PASS=$((_RUN_PASS + 1)) ;;
-      FAIL)     _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
-      SKIP|INTERRUPTED) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
-      *)        _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
+      PASS) _RUN_PASS=$((_RUN_PASS + 1)) ;;
+      SKIP) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
+      *)    _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
     esac
   done
 
@@ -341,25 +338,24 @@ simulate_scenario() {
   [ "$_sum" -eq "$_TOTAL" ]
   # Specific counts
   [ "$_RUN_PASS" -eq 3 ]
-  [ "$_RUN_FAIL" -eq 1 ]
-  [ "$_RUN_SKIP" -eq 3 ]  # 2 SKIP + 1 INTERRUPTED
+  [ "$_RUN_FAIL" -eq 2 ]  # 1 FAIL + 1 INTERRUPTED
+  [ "$_RUN_SKIP" -eq 2 ]
 }
 
-@test "VAL-CONTRACT-029b: INTERRUPTED is non-pass and non-fail (same branch as SKIP)" {
+@test "VAL-CONTRACT-029b: INTERRUPTED is failing (counted in fail, not skip)" {
   local _status="INTERRUPTED"
   local _RUN_PASS=0 _RUN_FAIL=0 _RUN_SKIP=0
 
   case "$_status" in
-    PASS)     _RUN_PASS=$((_RUN_PASS + 1)) ;;
-    FAIL)     _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
-    SKIP|INTERRUPTED) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
-    *)        _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
+    PASS) _RUN_PASS=$((_RUN_PASS + 1)) ;;
+    SKIP) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
+    *)    _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
   esac
 
-  # INTERRUPTED does NOT count as pass or fail
+  # A killed or interrupted scenario must never look green
   [ "$_RUN_PASS" -eq 0 ]
-  [ "$_RUN_FAIL" -eq 0 ]
-  [ "$_RUN_SKIP" -eq 1 ]
+  [ "$_RUN_FAIL" -eq 1 ]
+  [ "$_RUN_SKIP" -eq 0 ]
 }
 
 @test "VAL-CONTRACT-029c: no scenario double-counted" {
@@ -368,10 +364,9 @@ simulate_scenario() {
 
   for _status in "${_statuses[@]}"; do
     case "$_status" in
-      PASS)     _RUN_PASS=$((_RUN_PASS + 1)) ;;
-      FAIL)     _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
-      SKIP|INTERRUPTED) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
-      *)        _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
+      PASS) _RUN_PASS=$((_RUN_PASS + 1)) ;;
+      SKIP) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
+      *)    _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
     esac
   done
 
@@ -379,8 +374,8 @@ simulate_scenario() {
   local _total=$((_RUN_PASS + _RUN_FAIL + _RUN_SKIP))
   [ "$_total" -eq 4 ]
   [ "$_RUN_PASS" -eq 1 ]
-  [ "$_RUN_FAIL" -eq 1 ]
-  [ "$_RUN_SKIP" -eq 2 ]
+  [ "$_RUN_FAIL" -eq 2 ]
+  [ "$_RUN_SKIP" -eq 1 ]
 }
 
 # ══════════════════════════════════════════════════════════════════════
@@ -397,7 +392,7 @@ simulate_scenario() {
   local _status="SKIP"
   local _RUN_SKIP=0
   case "$_status" in
-    SKIP|INTERRUPTED) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
+    SKIP) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
   esac
   [ "$_RUN_SKIP" -eq 1 ]
 }
@@ -419,10 +414,9 @@ simulate_scenario() {
   local _status="$overall"
   local _RUN_PASS=0 _RUN_FAIL=0 _RUN_SKIP=0
   case "$_status" in
-    PASS)     _RUN_PASS=$((_RUN_PASS + 1)) ;;
-    FAIL)     _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
-    SKIP|INTERRUPTED) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
-    *)        _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
+    PASS) _RUN_PASS=$((_RUN_PASS + 1)) ;;
+    SKIP) _RUN_SKIP=$((_RUN_SKIP + 1)) ;;
+    *)    _RUN_FAIL=$((_RUN_FAIL + 1)) ;;
   esac
   [ "$_RUN_PASS" -eq 1 ]
   [ "$_RUN_FAIL" -eq 0 ]

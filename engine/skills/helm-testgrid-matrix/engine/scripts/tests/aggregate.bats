@@ -4,6 +4,8 @@
 # Covers:
 #   VAL-ENGINE-034: CSV round-trip for commas, newlines, quotes in notes
 #   Empty all_results produces header-only CSV without set -e abort
+#   Plan 012: strict gate fails closed (UNTESTED/PARTIAL/INTERRUPTED/unparseable),
+#   CSV re-parsed via the csv module (no phantom rows), UNTESTED rows need no PyYAML
 
 setup() {
   TESTS_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
@@ -103,7 +105,9 @@ else:
 }
 
 # ---------------------------------------------------------------------------
-# Empty all_results produces valid CSV header only (no set -e abort)
+# Empty all_results produces valid CSV header only (no set -e abort).
+# The snapshot's scenario is UNTESTED, which fails strict mode by default
+# (plan 012: a never-executed suite must not exit 0).
 # ---------------------------------------------------------------------------
 @test "aggregate.sh empty all_results produces header-only CSV" {
 
@@ -119,7 +123,7 @@ YAML
   echo "exit=$status" >&2
   echo "output=$output" >&2
 
-  [ "$status" -eq 0 ]
+  [ "$status" -ne 0 ]
 
   CSV="$RUN_DIR/scenario-matrix.csv"
   [ -f "$CSV" ]
@@ -129,6 +133,192 @@ YAML
   header=$(head -1 "$CSV" | tr -d '\r')
   echo "header=$header" >&2
   [[ "$header" == "scenario_id,status,agent,asserts_passed,asserts_total,fail_stage,notes" ]]
+}
+
+# ---------------------------------------------------------------------------
+# Plan 012: the strict gate fails closed on every non-green status
+# ---------------------------------------------------------------------------
+@test "aggregate.sh CTS_AGGREGATE_STRICT_UNTESTED=0 allows UNTESTED and still lists it" {
+  write_snapshot "scenario-u"
+  cat > "$RUN_DIR/agent-1/result.yaml" <<'YAML'
+agent: 1
+results: []
+YAML
+
+  CTS_AGGREGATE_STRICT_UNTESTED=0 REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -qE '^ +scenario-u$'
+}
+
+@test "aggregate.sh strict default: PARTIAL exits non-zero" {
+  write_snapshot "scenario-partial"
+  cat > "$RUN_DIR/agent-1/result.yaml" <<'YAML'
+agent: 1
+results:
+  - scenario_id: scenario-partial
+    status: PARTIAL
+YAML
+
+  REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  [ "$status" -eq 1 ]
+}
+
+@test "aggregate.sh strict default: INTERRUPTED exits non-zero" {
+  write_snapshot "scenario-int"
+  cat > "$RUN_DIR/agent-1/result.yaml" <<'YAML'
+agent: 1
+results:
+  - scenario_id: scenario-int
+    status: INTERRUPTED
+YAML
+
+  REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  [ "$status" -eq 1 ]
+}
+
+@test "aggregate.sh unparseable result.yaml becomes a FAIL row (fail_stage result-parse)" {
+  write_snapshot "scenario-bad"
+  rmdir "$RUN_DIR/agent-1"
+  bad="$RUN_DIR/scenario-bad-20260101-000000/result.yaml"
+  mkdir -p "$(dirname "$bad")"
+  printf 'scenario_id: scenario-bad\nstatus: FAIL\nfail_stage: asserts\nnotes: first line\n\tcontinued with a tab\n' > "$bad"
+  # The fixture must really be unparseable, or this test proves nothing.
+  run yq '.' "$bad"
+  [ "$status" -ne 0 ]
+
+  REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  [ "$status" -eq 1 ]
+  echo "$output" | grep -q 'unparseable result.yaml → FAIL row'
+
+  row=$(python3 -c "
+import csv
+with open('$RUN_DIR/scenario-matrix.csv', newline='') as f:
+    for r in csv.DictReader(f):
+        if r['scenario_id'] == 'scenario-bad':
+            print(r['status'] + ',' + r['fail_stage'])
+")
+  echo "row=$row" >&2
+  [ "$row" = "FAIL,result-parse" ]
+}
+
+@test "aggregate.sh multi-line notes create no phantom rows in lessons or the strict list" {
+  write_snapshot "scenario-a"
+  # Note continuation lines that look like CSV rows ("retry,FAIL,...") must
+  # stay inside the notes field.
+  cat > "$RUN_DIR/agent-1/result.yaml" <<'YAML'
+agent: 1
+results:
+  - scenario_id: scenario-a
+    status: FAIL
+    fail_msg: "FAIL: pod x, container y; got HTTP 500\nretry,FAIL,again\nresponse body: \"not ok\""
+    fail_stage: preinstall
+    asserts:
+      - type: pods-ready
+        status: FAIL
+YAML
+
+  REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  [ "$status" -eq 1 ]
+
+  LESSONS="$RUN_DIR/lessons-learned.md"
+  cat "$LESSONS" >&2
+  [ "$(grep -c '^- \*\*' "$LESSONS")" -eq 1 ]
+  [ "$(grep -c '^- \*\*scenario-a\*\* (FAIL, agent 1, 0/1 asserts) — FAIL: pod x' "$LESSONS")" -eq 1 ]
+  [ "$(grep -c '^- FAIL: 1$' "$LESSONS")" -eq 1 ]
+
+  failed=$(echo "$output" | awk '/unexpected failing scenario/ {f=1; next} /^==>/ {f=0} f')
+  echo "failed=$failed" >&2
+  [ "$failed" = "      scenario-a" ]
+}
+
+@test "aggregate.sh emits UNTESTED rows with no PyYAML importable" {
+  cat > "$RUN_DIR/scenarios-snapshot.yaml" <<'YAML'
+scenarios:
+  - id: scenario-ran
+  - id: scenario-u
+YAML
+  cat > "$RUN_DIR/agent-1/result.yaml" <<'YAML'
+agent: 1
+results:
+  - scenario_id: scenario-ran
+    status: PASS
+YAML
+
+  # Shadow any installed PyYAML: `import yaml` must fail for every python.
+  mkdir -p "$WORK_DIR/noyaml"
+  echo 'raise ImportError("yaml blocked by aggregate.bats")' > "$WORK_DIR/noyaml/yaml.py"
+  PYTHONPATH="$WORK_DIR/noyaml" run python3 -c 'import yaml'
+  [ "$status" -ne 0 ]
+
+  PYTHONPATH="$WORK_DIR/noyaml" REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  # UNTESTED fails strict mode by default
+  [ "$status" -eq 1 ]
+
+  rows=$(python3 -c "
+import csv
+with open('$RUN_DIR/scenario-matrix.csv', newline='') as f:
+    print(' '.join(r['scenario_id'] + '=' + r['status'] for r in csv.DictReader(f)))
+")
+  echo "rows=$rows" >&2
+  [ "$rows" = "scenario-ran=PASS scenario-u=UNTESTED" ]
+}
+
+@test "aggregate.sh unparseable scenarios-snapshot.yaml fails instead of dropping UNTESTED rows" {
+  printf 'scenarios:\n  - id: scenario-a\n\tbad\n' > "$RUN_DIR/scenarios-snapshot.yaml"
+  run yq '.' "$RUN_DIR/scenarios-snapshot.yaml"
+  [ "$status" -ne 0 ]
+  cat > "$RUN_DIR/agent-1/result.yaml" <<'YAML'
+agent: 1
+results:
+  - scenario_id: scenario-a
+    status: PASS
+YAML
+
+  REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  [ "$status" -eq 1 ]
+  echo "$output" | grep -q 'ERROR: unparseable .*scenarios-snapshot.yaml'
+}
+
+@test "aggregate.sh AUTHORED passes only for a cloud-provider scenario in the snapshot" {
+  cat > "$RUN_DIR/scenarios-snapshot.yaml" <<'YAML'
+scenarios:
+  - id: scenario-gke
+    cluster:
+      provider: gke
+  - id: scenario-kind
+    cluster:
+      provider: kind
+YAML
+  cat > "$RUN_DIR/agent-1/result.yaml" <<'YAML'
+agent: 1
+results:
+  - scenario_id: scenario-gke
+    status: AUTHORED
+  - scenario_id: scenario-kind
+    status: AUTHORED
+YAML
+
+  REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "exit=$status" >&2
+  echo "output=$output" >&2
+  [ "$status" -eq 1 ]
+  failed=$(echo "$output" | awk '/unexpected failing scenario/ {f=1; next} /^==>/ {f=0} f')
+  echo "failed=$failed" >&2
+  [ "$failed" = "      scenario-kind" ]
 }
 
 # ---------------------------------------------------------------------------

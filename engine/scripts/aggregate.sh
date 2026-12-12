@@ -25,6 +25,12 @@ Arguments:
 Environment:
   REPORTS_DIR   Override reports root (default: auto-detected)
   PROJECT_DIR   Consumer chart repo (for computing default REPORTS_DIR)
+  CTS_AGGREGATE_STRICT           1 (default): exit 1 on any failing scenario
+                                 (FAIL/PARTIAL/INTERRUPTED/UNTESTED/unknown, or
+                                 AUTHORED on a non-cloud provider) not tagged
+                                 expected-fail. 0: report only.
+  CTS_AGGREGATE_STRICT_UNTESTED  1 (default): UNTESTED scenarios fail strict
+                                 mode. 0: allow them (deliberate subset reruns).
 EOF
   exit 0
 }
@@ -37,6 +43,7 @@ RUN_ID="${1:?usage: aggregate.sh <run-id>}"
 command -v yq >/dev/null 2>&1 || { echo "ERROR: yq required" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "ERROR: jq required" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1 || { echo "ERROR: python required for CSV round-trip" >&2; exit 1; }
+_PY="$(command -v python3 || command -v python)"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -57,13 +64,15 @@ SNAPSHOT="$RUN_DIR/scenarios-snapshot.yaml"
 CSV="$RUN_DIR/scenario-matrix.csv"
 LESSONS="$RUN_DIR/lessons-learned.md"
 
-# All scenario IDs from the snapshot (the source of truth for what *should* have run)
+# All scenario IDs from the snapshot (the source of truth for what *should* have
+# run). yq is the only reader, so an unreadable snapshot must stop the run rather
+# than silently drop every UNTESTED row.
 EXPECTED_IDS=()
 if [ -f "$SNAPSHOT" ]; then
-  EXPECTED_IDS=()
+  _snap_ids=$(yq '.scenarios[].id' "$SNAPSHOT") || { echo "ERROR: unparseable $SNAPSHOT" >&2; exit 1; }
   while IFS= read -r sid; do
-    EXPECTED_IDS+=("$sid")
-  done < <(yq '.scenarios[].id' "$SNAPSHOT")
+    if [ -n "$sid" ]; then EXPECTED_IDS+=("$sid"); fi
+  done <<< "$_snap_ids"
 fi
 
 # Collect results into a single JSON stream:
@@ -73,12 +82,21 @@ fi
 # result.yaml, one scenario per file). Collect both so CI — which has no agents —
 # is not silently empty.
 TMP="$(mktemp)"
-trap 'rm -f "$TMP"' EXIT
+ROWS="$(mktemp)"
+trap 'rm -f "$TMP" "$ROWS"' EXIT
 : > "$TMP"
 
 for rfile in "$RUN_DIR"/agent-*/result.yaml "$RUN_DIR"/scenario-*/result.yaml; do
   [ -f "$rfile" ] || continue
   _dname=$(basename "$(dirname "$rfile")")
+  if ! yq '.' "$rfile" >/dev/null 2>&1; then
+    _bad_id=$(grep -E '^scenario_id:' "$rfile" 2>/dev/null | head -1 | sed 's/^scenario_id:[[:space:]]*//' || true)
+    [ -n "$_bad_id" ] || _bad_id="$_dname"
+    echo "WARN: unparseable result.yaml → FAIL row: $rfile" >&2
+    jq -cn --arg sid "$_bad_id" --arg rf "$rfile" \
+      '{scenario_id:$sid, status:"FAIL", agent:0, asserts_passed:0, asserts_total:0, fail_stage:"result-parse", notes:("unparseable result.yaml: " + $rf)}' >> "$TMP"
+    continue
+  fi
   case "$_dname" in
     agent-*) agent_n="${_dname#agent-}" ;;   # swarm: agent index
     *)       agent_n=0 ;;                     # direct --run execution: no agent
@@ -116,19 +134,11 @@ done
 # CSV — use Python csv module for proper round-trip of commas/newlines/quotes
 # (VAL-ENGINE-034: assertion notes with commas, newlines, and quotes must survive CSV round-trip)
 {
-  python3 -c '
+  "$_PY" -c '
 import csv, json, sys, os
 
-# Read snapshot for expected IDs (best-effort — may need PyYAML)
-expected_ids = []
-try:
-    with open("'"$SNAPSHOT"'") as f:
-        import yaml
-        snap = yaml.safe_load(f)
-        for s in snap.get("scenarios", []):
-            expected_ids.append(s["id"])
-except Exception:
-    pass
+# Expected IDs come from the yq read of the snapshot above (stdlib only: no PyYAML).
+expected_ids = sys.argv[1:]
 
 # Read all agent results (one compact JSON object per line)
 all_results = []
@@ -186,7 +196,7 @@ for r in all_results:
             notes
         ])
         seen_orphans.add(sid)
-' 2>/dev/null || {
+' "${EXPECTED_IDS[@]+"${EXPECTED_IDS[@]}"}" || {
     # Fallback: use jq @csv if python fails
     echo "scenario_id,status,agent,asserts_passed,asserts_total,fail_stage,notes"
     # Guard: only slurp TMP if it has content, otherwise jq produces no output
@@ -211,8 +221,21 @@ for r in all_results:
   }
 } > "$CSV"
 
+# One re-parse of the CSV through the csv module that wrote it: a TSV with
+# notes (the only free-text field, always last) flattened to one line.
+"$_PY" -c '
+import csv, sys
+with open(sys.argv[1], newline="") as f:
+    r = csv.reader(f)
+    next(r, None)
+    for row in r:
+        if len(row) < 7: continue
+        notes = row[6].replace("\t", " ").replace("\n", " ¶ ")
+        print("\t".join([row[0], row[1], row[2], row[3], row[4], row[5], notes]))
+' "$CSV" > "$ROWS"
+
 # Status counts — use sort+uniq for Bash 3.2 compatibility
-STATUS_COUNTS=$(awk -F, 'NR>1 && $2!="" {print $2}' "$CSV" | sort | uniq -c | awk '{print $2": "$1}' | sort)
+STATUS_COUNTS=$(awk -F'\t' '$2!="" {print $2}' "$ROWS" | sort | uniq -c | awk '{print $2": "$1}' | sort)
 
 # lessons-learned.md
 {
@@ -228,7 +251,7 @@ STATUS_COUNTS=$(awk -F, 'NR>1 && $2!="" {print $2}' "$CSV" | sort | uniq -c | aw
   echo ""
 
   # Untested
-  un=$(awk -F, 'NR>1 && $2=="UNTESTED" {print $1}' "$CSV")
+  un=$(awk -F'\t' '$2=="UNTESTED" {print $1}' "$ROWS")
   if [ -n "$un" ]; then
     echo "## Scenarios not exercised this run"
     echo ""
@@ -236,15 +259,14 @@ STATUS_COUNTS=$(awk -F, 'NR>1 && $2!="" {print $2}' "$CSV" | sort | uniq -c | aw
     echo ""
   fi
 
-  # Failures
-  fails=$(awk -F, 'NR>1 && ($2=="FAIL" || $2=="PARTIAL") {print}' "$CSV")
+  # Failures (formatted in awk: bash `read` collapses empty tab-separated fields)
+  fails=$(awk -F'\t' '($2=="FAIL" || $2=="PARTIAL" || $2=="INTERRUPTED") {print}' "$ROWS")
   if [ -n "$fails" ]; then
     echo "## Failures / partials"
     echo ""
-    echo "$fails" | while IFS=, read -r sid status agent ap at _fs notes; do
-      printf -- "- **%s** (%s, agent %s, %s/%s asserts) — %s\n" \
-        "$sid" "$status" "$agent" "$ap" "$at" "${notes//\"/}"
-    done
+    printf '%s\n' "$fails" | awk -F'\t' '{
+      printf "- **%s** (%s, agent %s, %s/%s asserts) — %s\n", $1, $2, $3, $4, $5, $7
+    }'
     echo ""
   fi
 
@@ -263,7 +285,7 @@ bash "$SCRIPT_DIR/build-dashboard.sh" "$RUN_ID" || true
 echo "==> Aggregate complete: $RUN_DIR/"
 
 # ---- Strict exit policy ----
-# Contract (docs/ci-integration.md): a FAIL/PARTIAL scenario fails the workflow.
+# Contract (docs/ci-integration.md): a failing scenario fails the workflow.
 # A scenario tagged 'expected-fail' (or 'expected: fail') in the snapshot is
 # exempt. Report-only mode: CTS_AGGREGATE_STRICT=0 (always exit 0). Default strict.
 STRICT="${CTS_AGGREGATE_STRICT:-1}"
@@ -278,9 +300,22 @@ EXPECTED_FAIL=$(
   ' "$SNAPSHOT" 2>/dev/null | sort -u
 )
 
-# FAIL/PARTIAL scenario IDs: status column (2) is a fixed enum, never quoted, so
-# a comma-split on the first two fields is safe even with pathological notes.
-_FAILED=$(awk -F, 'NR>1 && ($2=="FAIL" || $2=="PARTIAL") {print $1}' "$CSV" | sort -u)
+# AUTHORED is legitimate only for a scenario the snapshot puts on an
+# authored-only cloud provider (gke/eks/aks); any other AUTHORED row fails.
+CLOUD_IDS=""
+if [ -f "$SNAPSHOT" ]; then
+  CLOUD_IDS=$(yq '.scenarios[] | select(.cluster.provider == "gke" or .cluster.provider == "eks" or .cluster.provider == "aks") | .id' "$SNAPSHOT")
+fi
+
+# Failing statuses: anything that is not PASS, SKIP, cloud AUTHORED, or (when
+# opted out) UNTESTED. Unknown strings fail — never false-green.
+STRICT_UNTESTED="${CTS_AGGREGATE_STRICT_UNTESTED:-1}"
+_FAILED=$(CLOUD_IDS="$CLOUD_IDS" awk -F'\t' -v su="$STRICT_UNTESTED" '
+  BEGIN { n = split(ENVIRON["CLOUD_IDS"], c, "\n"); for (i = 1; i <= n; i++) cloud[c[i]] = 1 }
+  $2=="PASS" || $2=="SKIP" { next }
+  $2=="AUTHORED" && ($1 in cloud) { next }
+  $2=="UNTESTED" && su=="0" { next }
+  { print $1 }' "$ROWS" | sort -u)
 
 # Drop any that are expected-fail-tagged.
 if [ -n "$EXPECTED_FAIL" ]; then
@@ -289,10 +324,19 @@ else
   UNEXPECTED="$_FAILED"
 fi
 
+# $un (UNTESTED ids) was computed for lessons-learned.md above.
+if [ "$STRICT_UNTESTED" = "0" ] && [ -n "$un" ]; then
+  echo "==> UNTESTED allowed (CTS_AGGREGATE_STRICT_UNTESTED=0):" >&2
+  printf '%s\n' "$un" | sed 's/^/      /' >&2
+fi
+
 if [ -n "$UNEXPECTED" ]; then
   n=$(printf '%s\n' "$UNEXPECTED" | grep -c .)
-  echo "==> $n unexpected FAIL/PARTIAL (not expected-fail-tagged):" >&2
+  echo "==> $n unexpected failing scenario(s) (FAIL/PARTIAL/INTERRUPTED/UNTESTED/unknown, or AUTHORED on a non-cloud provider), not expected-fail-tagged:" >&2
   printf '%s\n' "$UNEXPECTED" | sed 's/^/      /' >&2
+  if [ "$STRICT_UNTESTED" != "0" ] && [ -n "$un" ]; then
+    echo "==> hint: set CTS_AGGREGATE_STRICT_UNTESTED=0 to allow UNTESTED scenarios in a deliberate subset rerun" >&2
+  fi
   if [ "$STRICT" != "0" ]; then
     echo "==> aggregate: strict mode — failing the job (set CTS_AGGREGATE_STRICT=0 to report-only)" >&2
     exit 1

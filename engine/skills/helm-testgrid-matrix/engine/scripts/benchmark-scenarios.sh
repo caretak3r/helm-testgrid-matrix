@@ -59,6 +59,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROOT_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 
+# Shared cluster-name guard and run-id slug helper
+. "$SCRIPT_DIR/lib/prefix-check.sh"
+
 DEFAULT_SCENARIOS_DIR="$ROOT_DIR/examples/sample-product-chart/chart-test/scenarios"
 DEFAULT_OUTPUT_CSV="$ROOT_DIR/reports/benchmarks/results.csv"
 
@@ -81,9 +84,13 @@ for cmd in yq jq kubectl helm kind docker date; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: required tool not found: $cmd" >&2; exit 1; }
 done
 
-# Check for /usr/bin/time (BSD time on macOS)
-if ! command -v /usr/bin/time >/dev/null 2>&1; then
-  echo "ERROR: /usr/bin/time not found" >&2
+# Peak-memory flag for /usr/bin/time: BSD (macOS) -l, GNU -v
+if /usr/bin/time -l true >/dev/null 2>&1; then
+  _TIME_FLAG="-l"; _TIME_FLAVOR="bsd"
+elif /usr/bin/time -v true >/dev/null 2>&1; then
+  _TIME_FLAG="-v"; _TIME_FLAVOR="gnu"
+else
+  echo "ERROR: /usr/bin/time supports neither -l (BSD) nor -v (GNU); cannot capture peak memory" >&2
   exit 1
 fi
 
@@ -119,33 +126,45 @@ if [ ! -s "$OUTPUT_CSV" ]; then
   echo "timestamp,scenario,status,duration_s,peak_memory_mb,artifacts_path" > "$OUTPUT_CSV"
 fi
 
-# ---- Pre-cleanup: sweep stale clusters from SIGKILL-interrupted prior runs ----
-echo "==> Pre-cleanup: checking for stale benchmark clusters..."
-STALE_CLUSTERS=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true)
-if [ -n "$STALE_CLUSTERS" ]; then
-  echo "==> Found stale benchmark clusters, cleaning up..."
-  for stale in $STALE_CLUSTERS; do
-    echo "==> Removing stale cluster: $stale"
-    kind delete cluster --name "$stale" 2>/dev/null || true
-  done
-fi
+# ---- Stale clusters: detect only; another invocation may still own them ----
+_stale=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true)
+[ -z "$_stale" ] || {
+  echo "WARN: stale bench clusters detected (not touching them):" >&2
+  echo "$_stale" | sed 's/^/      /' >&2
+  echo "      Clean up with: engine/scripts/orphan-audit.sh --fix" >&2
+}
 
 # ---- Benchmark each scenario ----
 PASS_COUNT=0
 FAIL_COUNT=0
 INDEX=0
 
+_BENCH_SLUG="$(cts_run_id_slug "$(date +%Y%m%d-%H%M%S)-$$")"
+_BENCH_SLUG="${_BENCH_SLUG: -17}"; _BENCH_SLUG="${_BENCH_SLUG#-}"
+# 21 (prefix) + 6 (bench-) + ≤17 (slug) + 1 + ≤3 (index) + 14
+# (-control-plane) ≤ 62 — within the 63-char hostname budget.
+_BENCH_CREATED=()  # exact cluster names created by THIS invocation
+
+# Delete ONLY the clusters this invocation recorded. Never pattern-match:
+# a concurrent benchmark's or a developer's clusters must survive this run.
+_cleanup_bench_created() {
+  for leftover in "${_BENCH_CREATED[@]-}"; do
+    [ -n "$leftover" ] || continue
+    if kind get clusters 2>/dev/null | grep -qx "$leftover"; then
+      echo "==> Removing this invocation's leftover cluster: $leftover" >&2
+      kind delete cluster --name "$leftover" 2>/dev/null || true
+    fi
+  done
+}
+
 # Trap for cleanup on interrupt
 _bench_interrupted=0
 # shellcheck disable=SC2329  # invoked via trap below
 cleanup_on_interrupt() {
   echo "" >&2
-  echo "==> SIGINT/SIGTERM received — cleaning up benchmark clusters" >&2
+  echo "==> SIGINT/SIGTERM received — cleaning up this invocation's benchmark clusters" >&2
   _bench_interrupted=1
-  for leftover in $(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true); do
-    echo "==> Removing leftover cluster: $leftover" >&2
-    kind delete cluster --name "$leftover" 2>/dev/null || true
-  done
+  _cleanup_bench_created
   exit 1
 }
 trap cleanup_on_interrupt INT TERM
@@ -162,15 +181,22 @@ cleanup_bench_cluster() {
   fi
 }
 
-# Parse peak memory (bytes) from /usr/bin/time -l output
+# Parse peak memory (bytes) from /usr/bin/time output.
+# BSD -l reports bytes; GNU -v reports kbytes.
 parse_peak_memory_bytes() {
   local time_log="$1"
   local bytes
-  bytes=$(grep 'maximum resident set size' "$time_log" 2>/dev/null | awk '{print $1}' || echo "0")
+  if [ "${_TIME_FLAVOR:-}" = "gnu" ]; then
+    bytes=$(grep 'Maximum resident set size (kbytes):' "$time_log" 2>/dev/null | awk '{print $NF}' || echo "0")
+  else
+    bytes=$(grep 'maximum resident set size' "$time_log" 2>/dev/null | awk '{print $1}' || echo "0")
+  fi
   # Strip any non-digit characters and convert to number
   bytes=$(echo "$bytes" | tr -cd '0-9')
   if [ -z "$bytes" ] || [ "$bytes" = "0" ]; then
     echo "0"
+  elif [ "${_TIME_FLAVOR:-}" = "gnu" ]; then
+    echo $((bytes * 1024))
   else
     echo "$bytes"
   fi
@@ -186,8 +212,10 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
     SCEN_ID="unknown-${INDEX}"
   fi
 
-  # Generate a unique cluster name with the benchmark prefix
-  CLUSTER_NAME="helm-testgrid-matrix-bench-${INDEX}"
+  # Invocation-scoped name: concurrent benchmarks never collide
+  CLUSTER_NAME="helm-testgrid-matrix-bench-${_BENCH_SLUG}-${INDEX}"
+  cts_check_cluster_name "$CLUSTER_NAME" || exit 1
+  _BENCH_CREATED+=("$CLUSTER_NAME")   # record BEFORE creating (crash-safe)
 
   echo ""
   echo "============================================================"
@@ -200,13 +228,13 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
   # Use python3 for sub-second precision (macOS date lacks %N)
   START_TS=$(python3 -c 'import time; print(time.time())')
 
-  # Run the scenario using /usr/bin/time -l for memory capture.
+  # Run the scenario under /usr/bin/time for peak-memory capture.
   # -o writes resource usage to TIME_LOG; child stdout+stderr go to SCENARIO_LOG.
   TIME_LOG=$(mktemp)
   SCENARIO_LOG=$(mktemp)
 
   RUN_EXIT=0
-  /usr/bin/time -l -o "$TIME_LOG" \
+  /usr/bin/time "$_TIME_FLAG" -o "$TIME_LOG" \
     env CLUSTER_NAME="$CLUSTER_NAME" \
         PROVIDER=kind \
         KEEP_CLUSTER=0 \
@@ -217,7 +245,7 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
   END_TS=$(python3 -c 'import time; print(time.time())')
   DURATION=$(python3 -c "print(f'{float(${END_TS}) - float(${START_TS}):.1f}')")
 
-  # Parse peak memory from /usr/bin/time -l output
+  # Parse peak memory from /usr/bin/time output
   PEAK_MEMORY_BYTES=$(parse_peak_memory_bytes "$TIME_LOG")
   if [ "$PEAK_MEMORY_BYTES" -gt 0 ]; then
     PEAK_MEMORY_MB=$((PEAK_MEMORY_BYTES / 1024 / 1024))
@@ -231,16 +259,15 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
     ARTIFACTS_PATH=$(grep -E '^==> Report dir:' "$SCENARIO_LOG" 2>/dev/null | head -1 | sed 's/^==> Report dir: //' || echo "")
   fi
 
-  # Determine status from result.yaml
+  # Status comes from result.yaml evidence only, never from the exit code
   STATUS="FAIL"
   if [ -n "$ARTIFACTS_PATH" ] && [ -f "$ARTIFACTS_PATH/result.yaml" ]; then
     RESULT_STATUS=$(yq '.status' "$ARTIFACTS_PATH/result.yaml" 2>/dev/null || echo "FAIL")
     if [ -n "$RESULT_STATUS" ] && [ "$RESULT_STATUS" != "null" ]; then
       STATUS="$RESULT_STATUS"
     fi
-  elif [ "$RUN_EXIT" -eq 0 ]; then
-    # run-scenario.sh exits 0 on PASS
-    STATUS="PASS"
+  else
+    echo "==> WARN: no result.yaml evidence for '$SCEN_ID' (exit=$RUN_EXIT) — recording FAIL" >&2
   fi
 
   # Fallback: if we couldn't determine artifacts path
@@ -248,12 +275,13 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
     ARTIFACTS_PATH="N/A"
   fi
 
-  # Append row to CSV (properly quoted for fields with commas/special chars)
-  python3 -c "
+  # Append row to CSV. Fields go in as argv: scenario-derived strings never
+  # become Python source.
+  python3 -c '
 import csv, sys
-writer = csv.writer(sys.stdout, quoting=csv.QUOTE_MINIMAL)
-writer.writerow(['${TIMESTAMP//\'/\'\\\'\'}' ,'${SCEN_ID//\'/\'\\\'\'}' ,'${STATUS//\'/\'\\\'\'}' ,'${DURATION//\'/\'\\\'\'}' ,'${PEAK_MEMORY_MB//\'/\'\\\'\'}' ,'${ARTIFACTS_PATH//\'/\'\\\'\'}'])
-" >> "$OUTPUT_CSV"
+w = csv.writer(sys.stdout, quoting=csv.QUOTE_MINIMAL)
+w.writerow(sys.argv[1:7])
+' "$TIMESTAMP" "$SCEN_ID" "$STATUS" "$DURATION" "$PEAK_MEMORY_MB" "$ARTIFACTS_PATH" >> "$OUTPUT_CSV"
 
   # Track counts
   if [ "$STATUS" = "PASS" ]; then
@@ -284,12 +312,9 @@ echo "==>   FAIL: $FAIL_COUNT"
 echo "==>   CSV:  $OUTPUT_CSV"
 echo "============================================================"
 
-# ---- Final cleanup: ensure no benchmark clusters remain ----
+# ---- Final cleanup: remove any cluster this invocation left behind ----
 echo "==> Final cluster cleanup..."
-for leftover in $(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-bench-' || true); do
-  echo "==> Removing leftover cluster: $leftover"
-  kind delete cluster --name "$leftover" 2>/dev/null || true
-done
+_cleanup_bench_created
 
 # Verify no helm-testgrid-matrix-* containers remain (warn but don't fail)
 BENCH_CONTAINERS=$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^helm-testgrid-matrix-' || true)

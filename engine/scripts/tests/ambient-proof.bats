@@ -16,8 +16,11 @@ setup() {
   export AMBIENT_TEST_CASE=valid
   export PATH="$FAKE_BIN:$PATH"
 
+  # Whole-second retry backoffs are skipped to keep the suite fast; sub-second
+  # polls really elapse so readiness budgets keep their meaning.
   cat > "$FAKE_BIN/sleep" <<'EOF'
 #!/usr/bin/env bash
+case "${1:-}" in 0.*) exec /bin/sleep "$1" ;; esac
 exit 0
 EOF
 
@@ -34,6 +37,10 @@ shift 2
 args=" $* "
 
 if [[ "$args" == *" port-forward "* ]]; then
+  # Real kubectl prints these only after the tunnel is up. 1.5s outlasts the
+  # probe's 50 readiness polls when sleep is a no-op, but sits well inside its
+  # real 5s budget — so this fails deterministically if waits stop elapsing.
+  /bin/sleep 1.5
   echo "Forwarding from 127.0.0.1:41000 -> 15000"
   echo "Forwarding from 127.0.0.1:41020 -> 15020"
   trap 'exit 0' TERM INT HUP

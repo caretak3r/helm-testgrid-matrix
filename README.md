@@ -12,12 +12,12 @@ product chart can plug in.
 
 ```
 consumer chart repo                 helm-testgrid-matrix engine
-└── chart-test/                     └── engine/
-    ├── helm-testgrid-matrix.yaml  ──▶      ├── scripts/    (cluster lifecycle, scenario runner, dispatch, dashboard, benchmark)
+├── helm-testgrid-matrix.yaml  ──▶  └── engine/
+└── chart-test/                         ├── scripts/    (cluster lifecycle, scenario runner, dispatch, dashboard, benchmark)
     ├── scenarios/*.yaml                ├── asserts/    (60+ assertion scripts)
     ├── fixtures/*.yaml                 ├── templates/  (scenario schema, agent-brief, CI)
     └── assertions/*.sh                 ├── skills/     (integration primers + /helm-swarm-test)
-                                         └── testgrid/   (dashboard, catalog, support matrix)
+                                        └── testgrid/   (dashboard, catalog, support matrix)
 ```
 
 A **scenario** is one YAML file declaring: cluster shape + preinstalled
@@ -347,9 +347,25 @@ command.
 
 ```bash
 make verify                                  # preflight: kind/k3d, kubectl, helm, yq
-make scenario SCENARIO=examples/sample-product-chart/chart-test/scenarios/minimal.yaml
+make scenario SCENARIO=examples/sample-product-chart/chart-test/scenarios/capability/minimal.yaml
 make swarm SUITE=pr-subset PROJECT=examples/sample-product-chart
 ```
+
+## Migrating from chart-test-swarm
+
+The project was renamed from `chart-test-swarm` to `helm-testgrid-matrix`.
+Four things changed:
+
+- **Config:** `chart-test-swarm.yaml` → `helm-testgrid-matrix.yaml`. Run
+  `mv chart-test-swarm.yaml helm-testgrid-matrix.yaml` at your chart repo
+  root; dispatch prints this hint when it finds only the old file.
+- **CLI entry point:** `chart-test-swarm` → `helm-testgrid-matrix`
+  (`engine/testgrid/pyproject.toml` `[project.scripts]`).
+- **Cluster/container prefix:** `chart-test-swarm-*` → `helm-testgrid-matrix-*`.
+  `engine/scripts/orphan-audit.sh` reports leftover old-prefix clusters; run
+  `engine/scripts/orphan-audit.sh --fix` once after upgrading.
+- **CI templates:** re-copy from `engine/templates/ci/` and reset
+  `ENGINE_REPO`/`ENGINE_REF` (see `docs/ci-integration.md`).
 
 ## CLI usage
 

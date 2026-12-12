@@ -7,13 +7,20 @@ on:
     - cron: '17 3 * * *'   # 03:17 UTC daily
   workflow_dispatch:
 
+permissions:
+  contents: write  # peaceiris pushes the gh-pages branch with GITHUB_TOKEN
+
 jobs:
   swarm:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       ENGINE_REPO: yourorg/helm-testgrid-matrix
-      ENGINE_REF:  v0.1.0
+      # REQUIRED before first run. No releases exist yet (tracked:
+      # chart-test-swarm-ayf.1) — pin a FULL commit SHA of the engine
+      # repo/mirror you use (e.g. `git ls-remote <engine-repo> main`),
+      # and switch to a release tag once releases ship.
+      ENGINE_REF:  REPLACE_WITH_ENGINE_COMMIT_SHA
       # One explicit reports root, shared by dispatch/aggregate/dashboard, the
       # gh-pages publish, and the upload step. Absolute for working-directory safety.
       REPORTS_DIR: ${{ github.workspace }}/reports
@@ -31,17 +38,21 @@ jobs:
           ref:        ${{ env.ENGINE_REF  }}
           path: engine
 
-      - name: Install kind + yq + jq + helm
+      - uses: azure/setup-helm@v4
+
+      - name: Install kind + yq + jq
         run: |
-          curl -Lo /usr/local/bin/kind https://kind.sigs.k8s.io/dl/v0.23.0/kind-linux-amd64 && chmod +x /usr/local/bin/kind
-          curl -L  https://github.com/mikefarah/yq/releases/download/v4.44.2/yq_linux_amd64 -o /usr/local/bin/yq && chmod +x /usr/local/bin/yq
-          curl -sSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          curl -Lo /usr/local/bin/kind https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64 && chmod +x /usr/local/bin/kind
+          curl -L  https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64 -o /usr/local/bin/yq && chmod +x /usr/local/bin/yq
 
       - uses: astral-sh/setup-uv@v5
 
       - name: Preflight
         working-directory: engine
         run: make verify
+
+      - name: Compute run id
+        run: echo "RUN_ID=run-$(date +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"
 
       - name: Run swarm (nightly-full)
         working-directory: engine
@@ -50,18 +61,16 @@ jobs:
           SUITE:      nightly-full
           NUM_AGENTS: 4
         run: |
-          RUN_ID="run-$(date +%Y%m%d-%H%M%S)"
           # --run executes every matched scenario on fresh kind clusters and writes
           # per-scenario result.yaml under $REPORTS_DIR/$RUN_ID/. No LLM agents in CI.
           bash engine/scripts/dispatch-swarm.sh "$PROJECT" "$SUITE" "$NUM_AGENTS" "$RUN_ID" --run
           # Roll results into scenario-matrix.csv + dashboard. Strict by default:
           # any FAIL/PARTIAL not tagged 'expected-fail' exits non-zero and fails the job.
           bash engine/scripts/aggregate.sh "$RUN_ID"
-          echo "RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
 
       - name: Publish dashboard to gh-pages
         if: success()
-        uses: peaceiris/actions-gh-pages@v4
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453  # v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir:  reports/dist

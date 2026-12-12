@@ -103,7 +103,14 @@ export CLUSTER_NAME
 
 PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd)"
 CONFIG="$PROJECT_DIR/helm-testgrid-matrix.yaml"
-[ -f "$CONFIG" ] || { echo "ERROR: no helm-testgrid-matrix.yaml at $CONFIG" >&2; exit 1; }
+[ -f "$CONFIG" ] || {
+  echo "ERROR: no helm-testgrid-matrix.yaml at $CONFIG" >&2
+  if [ -f "$PROJECT_DIR/chart-test-swarm.yaml" ]; then
+    echo "HINT: found legacy chart-test-swarm.yaml — the project was renamed." >&2
+    echo "      Fix: mv '$PROJECT_DIR/chart-test-swarm.yaml' '$PROJECT_DIR/helm-testgrid-matrix.yaml'" >&2
+  fi
+  exit 1
+}
 [ -f "$TEMPLATE" ] || { echo "ERROR: missing brief template at $TEMPLATE" >&2; exit 1; }
 
 PROJECT_NAME=$(yq '.project.name // "unknown"' "$CONFIG")

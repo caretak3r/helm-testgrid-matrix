@@ -374,3 +374,30 @@ YAML
     return 1
   }
 }
+
+# ---------------------------------------------------------------------------
+# Rename migration: a legacy chart-test-swarm.yaml earns a hint, never acceptance
+# ---------------------------------------------------------------------------
+
+@test "dispatch: missing config with legacy chart-test-swarm.yaml prints rename hint" {
+  PROJ="$WORK_DIR/legacy-project"
+  mkdir -p "$PROJ/chart-test/scenarios"
+  printf 'schema_version: 1\nproject: { name: legacy }\n' > "$PROJ/chart-test-swarm.yaml"
+  export REPORTS_DIR="$WORK_DIR/reports"
+
+  run bash "$SCRIPT" "$PROJ" pr-subset 1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no helm-testgrid-matrix.yaml"* ]]
+  [[ "$output" == *"mv "* ]]
+}
+
+@test "dispatch: missing config without a legacy file prints no rename hint" {
+  PROJ="$WORK_DIR/no-config-project"
+  mkdir -p "$PROJ/chart-test/scenarios"
+  export REPORTS_DIR="$WORK_DIR/reports"
+
+  run bash "$SCRIPT" "$PROJ" pr-subset 1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no helm-testgrid-matrix.yaml"* ]]
+  [ "$(echo "$output" | grep -c 'legacy')" -eq 0 ]
+}

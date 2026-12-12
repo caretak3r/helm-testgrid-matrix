@@ -132,6 +132,11 @@ This job shows how to run the check command before a staging deploy:
 jobs:
   pre-staging-check:
     runs-on: ubuntu-latest
+    env:
+      ENGINE_REPO: yourorg/helm-testgrid-matrix
+      # REQUIRED: a full engine commit SHA until releases ship
+      # (see ci-integration.md "Wiring it up").
+      ENGINE_REF:  REPLACE_WITH_ENGINE_COMMIT_SHA
     steps:
       - name: Checkout chart repo
         uses: actions/checkout@v4
@@ -139,13 +144,13 @@ jobs:
       - name: Checkout helm-testgrid-matrix engine
         uses: actions/checkout@v4
         with:
-          repository: yourorg/helm-testgrid-matrix
-          ref: main  # pin a commit SHA for repeatable runs
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ env.ENGINE_REF }}
           path: testgrid-engine
 
       - name: Install kind
         run: |
-          curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.23.0/kind-linux-amd64
+          curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64
           sudo install -m 0755 kind /usr/local/bin/kind
 
       - name: Install kubectl
@@ -156,7 +161,7 @@ jobs:
 
       - name: Install yq
         run: |
-          curl -fsSLo yq https://github.com/mikefarah/yq/releases/download/v4.44.2/yq_linux_amd64
+          curl -fsSLo yq https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64
           sudo install -m 0755 yq /usr/local/bin/yq
 
       - name: Install uv

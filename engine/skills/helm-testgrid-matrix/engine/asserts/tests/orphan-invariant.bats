@@ -26,3 +26,23 @@ fi
   [[ "$output" == *"Usage"* ]]
   [[ "$output" == *"orphan-audit.sh"* ]]
 }
+
+@test "orphan-audit reports legacy chart-test-swarm- prefix clusters" {
+  # Hermetic: PATH stubs shadow the real kind/minikube/docker.
+  FAKE_BIN="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$FAKE_BIN"
+  cat > "$FAKE_BIN/kind" <<'EOF'
+#!/usr/bin/env bash
+[ "${1:-}" = get ] && printf 'chart-test-swarm-old-1\nsomeone-elses-cluster\n'
+exit 0
+EOF
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE_BIN/minikube"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKE_BIN/docker"
+  chmod +x "$FAKE_BIN/kind" "$FAKE_BIN/minikube" "$FAKE_BIN/docker"
+
+  PATH="$FAKE_BIN:$PATH" run $BASH_CMD "$SCRIPTS_DIR/orphan-audit.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"chart-test-swarm-old-1"* ]]
+  [[ "$output" == *"legacy chart-test-swarm prefix"* ]]
+  [[ "$output" != *"someone-elses-cluster"* ]]
+}

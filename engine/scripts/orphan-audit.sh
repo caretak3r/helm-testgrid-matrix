@@ -18,7 +18,8 @@ usage() {
 Usage: $(basename "$0") [OPTIONS]
 
 Orphan-cleanup audit: confirm zero helm-testgrid-matrix-* kind/minikube
-clusters and zero helm-testgrid-matrix-* docker containers.
+clusters and zero helm-testgrid-matrix-* docker containers. Pre-rename
+chart-test-swarm-* residue counts as an orphan too.
 
 Options:
   --fix    Attempt to tear down any orphans found (default: report only)
@@ -42,6 +43,14 @@ done
 
 ORPHANS_FOUND=0
 
+# Pre-rename (chart-test-swarm-*) residue is this project's orphan too; name it.
+_label() {
+  case "$1" in
+    chart-test-swarm-*) echo "$1 (legacy chart-test-swarm prefix — pre-rename residue)" ;;
+    *) echo "$1" ;;
+  esac
+}
+
 # ---- Kind clusters (VAL-CROSS-016, VAL-ENGINE-023) ----
 echo "==> Auditing kind clusters..."
 ORPHAN_KIND_CLUSTERS=()
@@ -49,13 +58,13 @@ if command -v kind >/dev/null 2>&1; then
   while IFS= read -r name; do
     [ -z "$name" ] && continue
     ORPHAN_KIND_CLUSTERS+=("$name")
-  done < <(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
+  done < <(kind get clusters 2>/dev/null | grep -e '^helm-testgrid-matrix-' -e '^chart-test-swarm-' || true)
 fi
 
 if [ ${#ORPHAN_KIND_CLUSTERS[@]} -gt 0 ]; then
   echo "  ORPHAN: ${#ORPHAN_KIND_CLUSTERS[@]} helm-testgrid-matrix-* kind cluster(s) found:" >&2
   for c in "${ORPHAN_KIND_CLUSTERS[@]}"; do
-    echo "    - $c" >&2
+    echo "    - $(_label "$c")" >&2
   done
   ORPHANS_FOUND=1
 
@@ -76,13 +85,13 @@ if command -v minikube >/dev/null 2>&1; then
   while IFS= read -r name; do
     [ -z "$name" ] && continue
     ORPHAN_MINIKUBE_PROFILES+=("$name")
-  done < <(minikube profile list -o json 2>/dev/null | jq -r '.valid[]?.Name // empty' 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
+  done < <(minikube profile list -o json 2>/dev/null | jq -r '.valid[]?.Name // empty' 2>/dev/null | grep -e '^helm-testgrid-matrix-' -e '^chart-test-swarm-' || true)
 fi
 
 if [ ${#ORPHAN_MINIKUBE_PROFILES[@]} -gt 0 ]; then
   echo "  ORPHAN: ${#ORPHAN_MINIKUBE_PROFILES[@]} helm-testgrid-matrix-* minikube profile(s) found:" >&2
   for p in "${ORPHAN_MINIKUBE_PROFILES[@]}"; do
-    echo "    - $p" >&2
+    echo "    - $(_label "$p")" >&2
   done
   ORPHANS_FOUND=1
 
@@ -103,13 +112,13 @@ if command -v docker >/dev/null 2>&1; then
   while IFS= read -r name; do
     [ -z "$name" ] && continue
     ORPHAN_CONTAINERS+=("$name")
-  done < <(docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
+  done < <(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -e '^helm-testgrid-matrix-' -e '^chart-test-swarm-' || true)
 fi
 
 if [ ${#ORPHAN_CONTAINERS[@]} -gt 0 ]; then
   echo "  ORPHAN: ${#ORPHAN_CONTAINERS[@]} helm-testgrid-matrix-* docker container(s) found:" >&2
   for c in "${ORPHAN_CONTAINERS[@]}"; do
-    echo "    - $c" >&2
+    echo "    - $(_label "$c")" >&2
   done
   ORPHANS_FOUND=1
 

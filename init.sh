@@ -37,13 +37,13 @@ else
   log "WARN: $TESTGRID_DIR/pyproject.toml not yet present (F1.5 will create it)"
 fi
 
-log "ensuring helm-testgrid-matrix- residue is clean before mission start..."
-residual_kind=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
+log "ensuring helm-testgrid-matrix- (and legacy chart-test-swarm-) residue is clean before mission start..."
+residual_kind=$(kind get clusters 2>/dev/null | grep -e '^helm-testgrid-matrix-' -e '^chart-test-swarm-' || true)
 if [ -n "$residual_kind" ]; then
   log "WARN: residual kind clusters found:\n$residual_kind"
   log "  tear down manually with: kind delete cluster --name <name>"
 fi
-residual_mk=$(minikube profile list -o json 2>/dev/null | jq -r '.valid[]?.Name' | grep '^helm-testgrid-matrix-' || true)
+residual_mk=$(minikube profile list -o json 2>/dev/null | jq -r '.valid[]?.Name' | grep -e '^helm-testgrid-matrix-' -e '^chart-test-swarm-' || true)
 if [ -n "$residual_mk" ]; then
   log "WARN: residual minikube profiles found:\n$residual_mk"
   log "  tear down manually with: minikube delete -p <name>"

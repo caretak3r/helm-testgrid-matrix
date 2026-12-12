@@ -145,12 +145,16 @@ check_rendered_scheme() {
 }
 
 check_live_scheme() {
-  local http_violations=0 http_found=0
+  local http_violations=0 http_found=0 objects_examined=0
 
-  # Check Service — release-scoped
+  # Check Service — release-scoped. kubectl stderr lands in the assert log.
   local svc_yaml
-  svc_yaml=$(kubectl "${kubectl_args[@]}" get svc -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml 2>/dev/null || echo "items: []")
+  if ! svc_yaml=$(kubectl "${kubectl_args[@]}" get svc -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml); then
+    echo "FAIL: live query failed: kubectl get svc -n $NS" >&2
+    return 1
+  fi
   local svc_count; svc_count=$(printf '%s' "$svc_yaml" | yq '.items | length' 2>/dev/null || echo "0")
+  objects_examined=$((objects_examined + svc_count))
   local i=0
   while [ "$i" -lt "$svc_count" ]; do
     local sname; sname=$(printf '%s' "$svc_yaml" | yq ".items[$i].metadata.name // \"\"" 2>/dev/null || echo "")
@@ -164,8 +168,12 @@ check_live_scheme() {
 
   # Check Deployment container ports — release-scoped
   local dep_yaml
-  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml 2>/dev/null || echo "items: []")
+  if ! dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml); then
+    echo "FAIL: live query failed: kubectl get deploy -n $NS" >&2
+    return 1
+  fi
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
+  objects_examined=$((objects_examined + dep_count))
   i=0
   while [ "$i" -lt "$dep_count" ]; do
     local dname; dname=$(printf '%s' "$dep_yaml" | yq ".items[$i].metadata.name // \"\"" 2>/dev/null || echo "")
@@ -179,8 +187,12 @@ check_live_scheme() {
 
   # Check Ingress — release-scoped
   local ing_yaml
-  ing_yaml=$(kubectl "${kubectl_args[@]}" get ingress -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml 2>/dev/null || echo "items: []")
+  if ! ing_yaml=$(kubectl "${kubectl_args[@]}" get ingress -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml); then
+    echo "FAIL: live query failed: kubectl get ingress -n $NS" >&2
+    return 1
+  fi
   local ing_count; ing_count=$(printf '%s' "$ing_yaml" | yq '.items | length' 2>/dev/null || echo "0")
+  objects_examined=$((objects_examined + ing_count))
   i=0
   while [ "$i" -lt "$ing_count" ]; do
     local iname; iname=$(printf '%s' "$ing_yaml" | yq ".items[$i].metadata.name // \"\"" 2>/dev/null || echo "")
@@ -194,6 +206,10 @@ check_live_scheme() {
 
   if [ "$SCHEME" = "https-only" ]; then
     if [ "$http_violations" -gt 0 ]; then echo "FAIL: $http_violations HTTP exposure(s) in live objects" >&2; return 1; fi
+    if [ "$objects_examined" -eq 0 ]; then
+      echo "FAIL: no live objects examined (release '${RELEASE}' in ns/$NS) — cannot prove https-only" >&2
+      return 1
+    fi
     echo "PASS: no HTTP port 80 exposure in live objects (scheme=https-only)"
     return 0
   else

@@ -118,6 +118,39 @@ esac'
   [ $status -eq 0 ]
 }
 
+# API present, but no Ingress object by name or release selector.
+stub_no_ingress_object() {
+  stub_cmd "kubectl" '
+case "$*" in
+  *"api-resources"*) echo "ingresses  Ingress  true  Ingress  networking.k8s.io" ;;
+  *"get ingress"*"-l"*) echo "" ;;
+  *"get ingress"*) exit 1 ;;
+  *) exit 0 ;;
+esac'
+}
+
+@test "ingress-routes-traffic FAILs when an explicit ingress_name is absent" {
+  stub_no_ingress_object
+  local s="$TEST_TMPDIR/irt-explicit-absent.yaml"
+  make_scenario "irt-explicit-absent" "test-release.test-ns.svc" "ingress-nginx" \
+    "app.kubernetes.io/name=ingress-nginx" "typo-ingress" > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"typo-ingress"* ]]
+}
+
+@test "ingress-routes-traffic SKIPs object_absent when a defaulted Ingress is absent" {
+  stub_no_ingress_object
+  local s="$TEST_TMPDIR/irt-default-absent.yaml"
+  make_scenario > "$s"
+  yq -i 'del(.asserts[0].ingress_name)' "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: SKIP"* ]]
+  [[ "$output" == *'ASSERTION_DETAIL: {"reason":"object_absent"'* ]]
+}
+
 @test "ingress-routes-traffic detects Ingress via api-resources (not CRD)" {
   # The assert should use kubectl api-resources, NOT kubectl get crd.
   # Stub both: api-resources succeeds → capability detected.

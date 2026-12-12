@@ -205,6 +205,46 @@ STUBEOF
   chmod +x "$STUB_BIN/kubectl"
 }
 
+# Helper: stub kubectl that fails like an unreachable/forbidden API server.
+stub_kubectl_error() {
+  cat > "$STUB_BIN/kubectl" <<'STUBEOF'
+#!/usr/bin/env bash
+echo "error: You must be logged in to the server (Unauthorized)" >&2
+exit 1
+STUBEOF
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+# Helper: stub kubectl that records its argv to $KUBECTL_ARGS_LOG and returns
+# one labeled+annotated Deployment only for instance-selector queries.
+stub_kubectl_recording() {
+  export KUBECTL_ARGS_LOG="$TEST_TMPDIR/kubectl-args.log"
+  : > "$KUBECTL_ARGS_LOG"
+  cat > "$STUB_BIN/kubectl" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$KUBECTL_ARGS_LOG"
+case " $* " in
+  *" -l app.kubernetes.io/instance="*)
+    cat <<'YAML'
+apiVersion: v1
+kind: List
+items:
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: release-dep
+    labels:
+      team: platform
+    annotations:
+      example.com/owner: platform
+YAML
+    ;;
+  *) echo 'items: []' ;;
+esac
+STUBEOF
+  chmod +x "$STUB_BIN/kubectl"
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # resources-present (live) — release-scoped
 # ═══════════════════════════════════════════════════════════════════════
@@ -330,6 +370,52 @@ EOF
   # Release-scoped Service has port 443 only, no port 80 → FAILs for allow-http
   [ $status -ne 0 ]
   [[ "$output" == *"FAIL"* ]] || [[ "$output" == *"no HTTP"* ]]
+}
+
+@test "scheme-enforced (live) https-only FAILs when no release objects are examined" {
+  stub_kubectl_empty
+
+  local s="$TEST_TMPDIR/scheme-live-https-empty.yaml"
+  cat > "$s" <<EOF
+id: scheme-live-https-empty
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: scheme-enforced
+    namespace: sample
+    source: live
+    scheme: https-only
+EOF
+  run_assert "scheme-enforced.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: no live objects examined"* ]]
+}
+
+@test "scheme-enforced (live) https-only FAILs when kubectl errors" {
+  stub_kubectl_error
+
+  local s="$TEST_TMPDIR/scheme-live-https-error.yaml"
+  cat > "$s" <<EOF
+id: scheme-live-https-error
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: scheme-enforced
+    namespace: sample
+    source: live
+    scheme: https-only
+EOF
+  run_assert "scheme-enforced.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: live query failed"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -659,4 +745,100 @@ EOF
   run_assert "priority-class-present.sh" "$s"
   [ $status -eq 0 ]
   [[ "$output" == *"PASS"* ]]
+}
+
+# ═══════════════════════════════════════════════════════════════════════
+# labels-present / annotations-present (live) — fail closed + release-scoped
+# ═══════════════════════════════════════════════════════════════════════
+
+# write_meta_scenario <path> <assert-type> <field> — live-only scenario
+# expecting team=platform (labels) or example.com/owner=platform (annotations).
+write_meta_scenario() {
+  local path="$1" atype="$2" field="$3" key
+  if [ "$field" = "labels" ]; then key="team"; else key="example.com/owner"; fi
+  cat > "$path" <<EOF
+id: meta-live
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: $atype
+    namespace: sample
+    source: live
+    $field:
+      $key: platform
+EOF
+}
+
+@test "labels-present (live) FAILs when no release objects exist" {
+  stub_kubectl_empty
+  local s="$TEST_TMPDIR/lbl-live-empty.yaml"
+  write_meta_scenario "$s" labels-present labels
+  run_assert "labels-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: no live objects"* ]]
+}
+
+@test "labels-present (live) FAILs when kubectl errors" {
+  stub_kubectl_error
+  local s="$TEST_TMPDIR/lbl-live-error.yaml"
+  write_meta_scenario "$s" labels-present labels
+  run_assert "labels-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: live query failed"* ]]
+}
+
+@test "labels-present (live) queries with the release instance selector" {
+  stub_kubectl_recording
+  local s="$TEST_TMPDIR/lbl-live-scoped.yaml"
+  write_meta_scenario "$s" labels-present labels
+  run_assert "labels-present.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: all 1 live objects"* ]]
+  run grep -c -- "-l app.kubernetes.io/instance=test-release" "$KUBECTL_ARGS_LOG"
+  [ "$output" -eq 1 ]
+}
+
+@test "labels-present (live) falls back to product.release when RELEASE is unset" {
+  stub_kubectl_recording
+  unset RELEASE
+  local s="$TEST_TMPDIR/lbl-live-fallback.yaml"
+  write_meta_scenario "$s" labels-present labels
+  yq -i '.product.release = "fallback-rel"' "$s"
+  run_assert "labels-present.sh" "$s"
+  [ $status -eq 0 ]
+  run grep -c -- "-l app.kubernetes.io/instance=fallback-rel" "$KUBECTL_ARGS_LOG"
+  [ "$output" -eq 1 ]
+}
+
+@test "annotations-present (live) FAILs when no release objects exist" {
+  stub_kubectl_empty
+  local s="$TEST_TMPDIR/ann-live-empty.yaml"
+  write_meta_scenario "$s" annotations-present annotations
+  run_assert "annotations-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: no live objects"* ]]
+}
+
+@test "annotations-present (live) FAILs when kubectl errors" {
+  stub_kubectl_error
+  local s="$TEST_TMPDIR/ann-live-error.yaml"
+  write_meta_scenario "$s" annotations-present annotations
+  run_assert "annotations-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: live query failed"* ]]
+}
+
+@test "annotations-present (live) queries with the release instance selector" {
+  stub_kubectl_recording
+  local s="$TEST_TMPDIR/ann-live-scoped.yaml"
+  write_meta_scenario "$s" annotations-present annotations
+  run_assert "annotations-present.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: all 1 live objects"* ]]
+  run grep -c -- "-l app.kubernetes.io/instance=test-release" "$KUBECTL_ARGS_LOG"
+  [ "$output" -eq 1 ]
 }

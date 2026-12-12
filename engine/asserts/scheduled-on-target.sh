@@ -8,18 +8,24 @@
 # carries the configured target label/taint — proving the scheduler enforced
 # the placement constraints, not just that they were rendered.
 #
-# PASS requires BOTH:
+# PASS requires ALL of:
+#   0. At least one release pod declares a nodeSelector, nodeAffinity term or
+#      toleration on the target_label key (else placement was never
+#      constrained and a uniformly-labeled cluster would pass trivially).
 #   1. Every release-scoped pod is scheduled (no pods Pending).
 #   2. Every release-scoped pod's .spec.nodeName resolves to a node that
 #      carries the configured target_label.
 #
 # FAIL paths:
+#   - No release pod declares a constraint on the target_label key.
+#   - The release pod list cannot be read (kubectl error).
 #   - Scheduling configured but pods landed on a non-target node
 #     (scheduler ignored a soft preferred affinity).
 #   - Scheduling configured but pods are stuck Pending
 #     (target node unschedulable / taint not tolerated).
 #
-# SKIP (non-failing): when no release pods exist or no scheduling config.
+# SKIP (non-failing), with ASSERTION_DETAIL reason object_absent: no release
+#   pods exist (a release-health question, not a platform gap).
 #
 # Env-var parameterized (no hardcoded consumer names):
 #   RELEASE, NAMESPACE, PROJECT_DIR, KUBE_CONTEXT, KUBECONFIG
@@ -28,7 +34,6 @@
 #   namespace    — required, product namespace
 #   target_label — required, label key=value that target nodes MUST carry
 #                   (e.g. "node-role.kubernetes.io/worker=" or "disktype=ssd")
-#   timeout      — optional, timeout for waiting for pods to schedule (default "120s")
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -68,17 +73,36 @@ echo "Release: ${RELEASE}, Namespace: ${NS}"
 
 # ── Get all release pods ──────────────────────────────────────────────────
 RELEASE_SEL="app.kubernetes.io/instance=${RELEASE}"
-POD_INFO=""
-POD_INFO=$(kctl -n "${NS}" get pods -l "${RELEASE_SEL}" -o json 2>/dev/null || echo "")
+if ! POD_INFO=$(kctl -n "${NS}" get pods -l "${RELEASE_SEL}" -o json); then
+  echo "FAIL: live query failed: kubectl get pods -n ${NS} -l ${RELEASE_SEL}" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
 
 pod_count=$(echo "${POD_INFO}" | jq '.items | length' 2>/dev/null || echo "0")
 
 if [ -z "${POD_INFO}" ] || [ "${POD_INFO}" = "{}" ] || [ "${POD_INFO}" = "null" ] || [ "${pod_count}" -eq 0 ]; then
   echo "SKIP: no release-scoped pods found in namespace ${NS} — scheduling enforcement cannot be verified"
   echo "ASSERTION_RESULT: SKIP"
-  echo "{\"reason\":\"platform_capability_absent\",\"detail\":\"No pods with label ${RELEASE_SEL} found in namespace ${NS}\"}" | sed 's/^/ASSERTION_DETAIL: /'
+  echo "{\"reason\":\"object_absent\",\"detail\":\"No pods with label ${RELEASE_SEL} found in namespace ${NS}\"}" | sed 's/^/ASSERTION_DETAIL: /'
   exit 0
 fi
+
+# ── Phase 0: the release must declare a constraint on TARGET_KEY ─────────
+echo ""
+echo "==> Phase 0: Verify release pods declare a scheduling constraint on ${TARGET_KEY}"
+constrained_count=$(echo "${POD_INFO}" | jq --arg key "${TARGET_KEY}" '[.items[] | select(
+    ((.spec.nodeSelector // {}) | has($key))
+    or any((.spec.affinity.nodeAffinity // {}) | .. | objects | .key; . == $key)
+    or any(.spec.tolerations[]?; .key == $key)
+  )] | length' 2>/dev/null || echo "0")
+
+if [ "${constrained_count}" -eq 0 ]; then
+  echo "FAIL: no release pod declares a nodeSelector/affinity/toleration referencing '${TARGET_KEY}' — placement was never constrained, enforcement cannot be proven" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+echo "PASS: ${constrained_count} release pod(s) declare a constraint on ${TARGET_KEY}"
 
 # ── Phase 1: Check no pods are Pending ───────────────────────────────────
 echo ""

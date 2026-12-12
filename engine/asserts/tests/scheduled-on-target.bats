@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # scheduled-on-target.bats — Tests for the L3 behavioral assert
 # scheduled-on-target. Covers FAIL paths (pod on wrong node, pod Pending),
-# SKIP (no pods, no scheduling config), PASS paths, and depth metadata.
+# SKIP (no pods), FAIL when no scheduling constraint is declared, PASS paths,
+# and depth metadata.
 
 REPO_ROOT="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)/../../.."
 ASSERTS_DIR="$REPO_ROOT/engine/asserts"
@@ -73,7 +74,7 @@ SCRIPT
   run_assert "$s"
   [ $status -eq 0 ]
   [[ "$output" == *"ASSERTION_RESULT: SKIP"* ]]
-  [[ "$output" == *"platform_capability_absent"* ]]
+  [[ "$output" == *'ASSERTION_DETAIL: {"reason":"object_absent"'* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -85,7 +86,7 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"get pods -l app.kubernetes.io/instance=test-release"*)
-    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Pending"},"spec":{"nodeName":null}}]}'
+    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Pending"},"spec":{"nodeName":null,"nodeSelector":{"node-role.kubernetes.io/worker":""}}}]}'
     exit 0
     ;;
   *) exit 0 ;;
@@ -109,7 +110,7 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"get pods -l"*)
-    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Running"},"spec":{"nodeName":"worker-1"}}]}'
+    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Running"},"spec":{"nodeName":"worker-1","nodeSelector":{"node-role.kubernetes.io/worker":""}}}]}'
     exit 0
     ;;
   *"get node worker-1"*"-o json"*)
@@ -137,7 +138,7 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"get pods -l"*)
-    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Running"},"spec":{"nodeName":"worker-1"}}]}'
+    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Running"},"spec":{"nodeName":"worker-1","nodeSelector":{"disktype":"ssd"}}}]}'
     exit 0
     ;;
   *"get node worker-1"*"-o json"*)
@@ -165,7 +166,7 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"get pods -l"*)
-    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Running"},"spec":{"nodeName":"worker-1"}},{"metadata":{"name":"test-pod-2"},"status":{"phase":"Running"},"spec":{"nodeName":"worker-2"}}]}'
+    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Running"},"spec":{"nodeName":"worker-1","nodeSelector":{"disktype":"ssd"}}},{"metadata":{"name":"test-pod-2"},"status":{"phase":"Running"},"spec":{"nodeName":"worker-2","nodeSelector":{"disktype":"ssd"}}}]}'
     exit 0
     ;;
   *"get node worker-1"*"-o json"*)
@@ -198,7 +199,7 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"get pods -l"*)
-    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Running"},"spec":{}}]}'
+    echo '{"items":[{"metadata":{"name":"test-pod-1"},"status":{"phase":"Running"},"spec":{"nodeSelector":{"node-role.kubernetes.io/worker":""}}}]}'
     exit 0
     ;;
   *) exit 0 ;;
@@ -222,7 +223,7 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"get pods -l"*)
-    echo '{"items":[{"metadata":{"name":"p1"},"status":{"phase":"Running"},"spec":{"nodeName":"w1"}}]}'
+    echo '{"items":[{"metadata":{"name":"p1"},"status":{"phase":"Running"},"spec":{"nodeName":"w1","nodeSelector":{"disktype":"ssd"}}}]}'
     exit 0
     ;;
   *"get node w1"*"-o json"*)
@@ -246,7 +247,7 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"get pods -l"*)
-    echo '{"items":[{"metadata":{"name":"p1"},"status":{"phase":"Pending"},"spec":{"nodeName":null}}]}'
+    echo '{"items":[{"metadata":{"name":"p1"},"status":{"phase":"Pending"},"spec":{"nodeName":null,"nodeSelector":{"node-role.kubernetes.io/worker":""}}}]}'
     exit 0
     ;;
   *) exit 0 ;;
@@ -285,7 +286,7 @@ SCRIPT
 #!/usr/bin/env bash
 case "$*" in
   *"get pods -l"*)
-    echo '{"items":[{"metadata":{"name":"p1"},"status":{"phase":"Running"},"spec":{"nodeName":"cp-1"}}]}'
+    echo '{"items":[{"metadata":{"name":"p1"},"status":{"phase":"Running"},"spec":{"nodeName":"cp-1","nodeSelector":{"node-role.kubernetes.io/control-plane":""}}}]}'
     exit 0
     ;;
   *"get node cp-1"*"-o json"*)
@@ -303,6 +304,76 @@ SCRIPT
   [ $status -eq 0 ]
   [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
   [[ "$output" == *"on target nodes"* ]]
+}
+
+# ═══════════════════════════════════════════════════════════════════════
+# Phase 0: the release must declare a constraint on the target key
+# ═══════════════════════════════════════════════════════════════════════
+
+# stub_one_pod_on_ssd_node <pod-spec-json> — one Running pod on node w1,
+# which carries disktype=ssd.
+stub_one_pod_on_ssd_node() {
+  export SOT_POD_SPEC="$1"
+  cat > "$STUB_BIN/kubectl" <<'SCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"get pods -l"*)
+    echo "{\"items\":[{\"metadata\":{\"name\":\"p1\"},\"status\":{\"phase\":\"Running\"},\"spec\":${SOT_POD_SPEC}}]}"
+    ;;
+  *"get node w1"*"-o json"*)
+    echo '{"metadata":{"labels":{"disktype":"ssd"}}}'
+    ;;
+esac
+exit 0
+SCRIPT
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+@test "scheduled-on-target FAILs when no pod declares a constraint, even on a matching node" {
+  stub_one_pod_on_ssd_node '{"nodeName":"w1"}'
+  local s="$TEST_TMPDIR/sot-unconstrained.yaml"
+  make_scenario "sot-unconstrained" "disktype=ssd" > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"never constrained"* ]]
+}
+
+@test "scheduled-on-target accepts a toleration-only constraint on the target key" {
+  stub_one_pod_on_ssd_node '{"nodeName":"w1","tolerations":[{"key":"disktype","operator":"Exists","effect":"NoSchedule"}]}'
+  local s="$TEST_TMPDIR/sot-toleration.yaml"
+  make_scenario "sot-toleration" "disktype=ssd" > "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "scheduled-on-target accepts a nodeAffinity constraint on the target key" {
+  stub_one_pod_on_ssd_node '{"nodeName":"w1","affinity":{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchExpressions":[{"key":"disktype","operator":"In","values":["ssd"]}]}]}}}}'
+  local s="$TEST_TMPDIR/sot-affinity.yaml"
+  make_scenario "sot-affinity" "disktype=ssd" > "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "scheduled-on-target ignores an affinity term on a different key" {
+  stub_one_pod_on_ssd_node '{"nodeName":"w1","affinity":{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchExpressions":[{"key":"disktype-v2","operator":"Exists"}]}]}}}}'
+  local s="$TEST_TMPDIR/sot-other-key.yaml"
+  make_scenario "sot-other-key" "disktype=ssd" > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"never constrained"* ]]
+}
+
+@test "scheduled-on-target FAILs when the release pod list cannot be read" {
+  stub_cmd "kubectl" 'echo "error: connection refused" >&2' 1
+  local s="$TEST_TMPDIR/sot-kubectl-error.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"live query failed"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

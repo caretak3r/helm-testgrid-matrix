@@ -463,13 +463,13 @@
           "additionalProperties": false
         },
         {
-          "description": "L3 behavioral assert: proves pods actually land on the targeted node via nodeName verification. SKIPs when no scheduling config or no pods.",
+          "description": "L3 behavioral assert: proves pods actually land on the targeted node via nodeName verification. FAILs unless a release pod declares a nodeSelector, nodeAffinity term or toleration on the target_label key; SKIPs (reason object_absent) when no release pods exist.",
           "properties": {
             "type":         { "const": "scheduled-on-target" },
             "name":         { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$", "description": "Optional short identifier for this assert instance." },
             "namespace":    { "type": "string", "description": "Product namespace." },
             "target_label": { "type": "string", "description": "Label key=value that target nodes MUST carry (e.g. 'node-role.kubernetes.io/worker=')." },
-            "timeout":      { "type": "string", "description": "Per-assert timeout." },
+            "timeout":      { "type": "string", "description": "Deprecated; ignored by the assert. Accepted for backward compatibility." },
             "retries":      { "type": "integer", "minimum": 0, "description": "Retry attempts after initial probe." }
           },
           "required": ["namespace", "target_label"],

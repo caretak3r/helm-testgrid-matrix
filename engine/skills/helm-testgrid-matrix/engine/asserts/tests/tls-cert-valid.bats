@@ -56,10 +56,10 @@ FAKE_KEY_B64="ZmFrZS1rZXktZGF0YS1mb3ItdGVzdGluZwo="
 FAKE_CA_B64="ZmFrZS1jYS1kYXRhLWZvci10ZXN0aW5nCg=="
 
 # ═══════════════════════════════════════════════════════════════════════
-# SKIP: platform capability absent
+# TLS Secret absent: SKIP object_absent when defaulted, FAIL when explicit
 # ═══════════════════════════════════════════════════════════════════════
 
-@test "tls-cert-valid SKIPs when no TLS Secret exists" {
+@test "tls-cert-valid SKIPs object_absent when the defaulted TLS Secret does not exist" {
   cat > "$STUB_BIN/kubectl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -84,9 +84,11 @@ STUB
 
   local s="$TEST_TMPDIR/tcv-skip-nosecret.yaml"
   make_scenario > "$s"
+  yq -i 'del(.asserts[0].tls_secret)' "$s"
   run_assert "$s"
   [ $status -eq 0 ]
   [[ "$output" == *"ASSERTION_RESULT: SKIP"* ]]
+  [[ "$output" == *'ASSERTION_DETAIL: {"reason":"object_absent"'* ]]
 }
 
 @test "tls-cert-valid SKIPs non-failing (exit 0)" {
@@ -111,8 +113,60 @@ STUB
 
   local s="$TEST_TMPDIR/tcv-skip-exit.yaml"
   make_scenario > "$s"
+  yq -i 'del(.asserts[0].tls_secret)' "$s"
   run_assert "$s"
   [ $status -eq 0 ]
+}
+
+@test "tls-cert-valid FAILs when an explicit tls_secret does not exist" {
+  cat > "$STUB_BIN/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *"get secret"*) exit 1 ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$STUB_BIN/kubectl"
+
+  local s="$TEST_TMPDIR/tcv-explicit-nosecret.yaml"
+  make_scenario "tcv-explicit" 443 "typo-tls" > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"typo-tls"* ]]
+}
+
+# Secret exists but carries neither tls.crt nor tls.key.
+stub_secret_without_keys() {
+  cat > "$STUB_BIN/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *"get secret"*"jsonpath"*) echo '{"other":"eA=="}' ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+@test "tls-cert-valid FAILs when an explicit tls_secret lacks tls.crt/tls.key" {
+  stub_secret_without_keys
+  local s="$TEST_TMPDIR/tcv-explicit-nokeys.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"missing tls.crt or tls.key"* ]]
+}
+
+@test "tls-cert-valid SKIPs object_absent when a defaulted tls_secret lacks tls.crt/tls.key" {
+  stub_secret_without_keys
+  local s="$TEST_TMPDIR/tcv-default-nokeys.yaml"
+  make_scenario > "$s"
+  yq -i 'del(.asserts[0].tls_secret)' "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: SKIP"* ]]
+  [[ "$output" == *'ASSERTION_DETAIL: {"reason":"object_absent"'* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

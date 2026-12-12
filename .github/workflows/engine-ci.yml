@@ -34,10 +34,12 @@ jobs:
         with:
           install_only: true
 
+      # yq <= 4.45.2 emits an extra empty doc for `select(di == N) | .x // ""`, so the
+      # rendered-output asserts skip every document and PASS vacuously. Keep >= 4.45.3.
       - name: Install yq
         run: |
           sudo curl -fsSL -o /usr/local/bin/yq \
-            https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+            https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
 
       # Real test dependencies, not conveniences. cloud-authored-dispatch-guards.bats
@@ -73,8 +75,11 @@ jobs:
           rg --version | head -1
           check-jsonschema --version
 
-      - name: Run bats
+      - name: Run bats (engine scripts)
         run: bats -r engine/scripts/tests
+
+      - name: Run bats (assert runners)
+        run: bats -r engine/asserts/tests
 
   pytest:
     name: pytest (testgrid)
@@ -167,3 +172,23 @@ jobs:
       # drifts, the shipped skill serves stale code. --check diffs without writing.
       - name: Check vendored engine is in sync
         run: engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh --check
+
+  yamllint:
+    name: yamllint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install yamllint
+        run: pipx install yamllint
+      # Explicit target list, on purpose:
+      # - chart/templates/** is Go-templated YAML and must never be linted;
+      # - engine/skills/helm-testgrid-matrix/engine/** is the vendored copy —
+      #   lint the canonical source, bundle-drift proves the copy matches.
+      - name: Run yamllint
+        run: |
+          yamllint --version
+          yamllint -c .yamllint \
+            .github/workflows \
+            engine/templates/ci \
+            examples/sample-product-chart/helm-testgrid-matrix.yaml \
+            examples/sample-product-chart/chart-test/scenarios

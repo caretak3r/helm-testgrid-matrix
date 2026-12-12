@@ -20,6 +20,9 @@ on:
     paths:
       - 'engine/templates/ci/**'
       - 'engine/scripts/**'
+      - 'engine/asserts/**'
+      - 'engine/defaults/**'
+      - 'engine/testgrid/src/**'
       - '.github/workflows/template-dogfood.yml'
   workflow_dispatch:
 
@@ -46,10 +49,11 @@ jobs:
         with:
           install_only: true
 
+      # yq <= 4.45.2 makes rendered-output asserts PASS vacuously; keep >= 4.45.3.
       - name: Install yq
         run: |
           sudo curl -fsSL -o /usr/local/bin/yq \
-            https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+            https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
 
       # For the dashboard build at the end of aggregate.sh (template installs

@@ -639,10 +639,13 @@ EOF
 
 @test "config-asserts-b: all 4 types FAIL when no workload objects found" {
   for assert_type in init-containers host-network lifecycle-hooks dns-config; do
-    # Use a chart path that produces no workloads to trigger "no workload objects"
-    local empty_dir="$TEST_TMPDIR/empty-chart"
+    # A valid chart that renders only a ConfigMap: documents exist, workloads don't.
+    # (A chart without Chart.yaml makes helm fail, which tests a different path and
+    # reports "no documents found" under GNU grep.)
+    local empty_dir="$TEST_TMPDIR/no-workload-chart"
     mkdir -p "$empty_dir/templates"
-    echo "" > "$empty_dir/templates/empty.yaml"
+    printf 'apiVersion: v2\nname: no-workload\nversion: 0.1.0\n' > "$empty_dir/Chart.yaml"
+    printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cfg\ndata: {}\n' > "$empty_dir/templates/cm.yaml"
     local s="$TEST_TMPDIR/${assert_type}-empty.yaml"
     cat > "$s" <<EOF
 id: ${assert_type}-empty

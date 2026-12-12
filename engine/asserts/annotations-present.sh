@@ -65,9 +65,9 @@ kind_matches_filter() {
 }
 
 check_rendered_annotations() {
-  local fail_count=0 doc_count=0
+  local fail_count=0 doc_count=0 matched=0
 
-  doc_count=$(yq '.kind // ""' "$rendered_file" 2>/dev/null | grep -cv '^$\|^null$\|^---$')
+  doc_count=$(count_rendered_docs "$rendered_file")
   if [ "$doc_count" -eq 0 ]; then
     echo "FAIL: no documents found in rendered output" >&2
     return 1
@@ -86,6 +86,7 @@ check_rendered_annotations() {
     if ! kind_matches_filter "$kind_val"; then
       di=$((di + 1)); continue
     fi
+    matched=$((matched + 1))
 
     while IFS= read -r akey; do
       local expected_val found=0
@@ -110,6 +111,11 @@ check_rendered_annotations() {
     done < <(ann_keys)
     di=$((di + 1))
   done
+
+  if [ "$matched" -eq 0 ]; then
+    echo "FAIL: no rendered object matched the kinds filter ($KINDS_JSON); nothing was checked" >&2
+    return 1
+  fi
 
   if [ "$fail_count" -gt 0 ]; then
     echo "FAIL: $fail_count annotation check(s) failed across $doc_count rendered objects" >&2

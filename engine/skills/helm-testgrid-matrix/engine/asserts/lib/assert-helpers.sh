@@ -204,3 +204,25 @@ product_values_files() {
     esac
   done < <(yq '.product.values // [] | [.] | flatten | .[]' "$scenario" 2>/dev/null || true)
 }
+
+# ──────────────────────────────────────────────────────────────────────
+# count_rendered_docs  —  Number of non-empty documents in a rendered file.
+#
+# Usage:  n=$(count_rendered_docs <file>)
+#
+# yq <= 4.45.2 emits an extra empty document for `select(di == N) | .x // ""`,
+# so per-document checks skip every document and exit 0 without checking
+# anything. Fail closed: on an older (or unparseable) yq print FAIL to stderr
+# and report 0 documents, which every caller already treats as a failure.
+# ──────────────────────────────────────────────────────────────────────
+YQ_MIN_VERSION="4.45.3"
+count_rendered_docs() {
+  local file="$1" have
+  have=$(yq --version 2>/dev/null | sed -nE 's/.*version v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
+  if [ -z "$have" ] || [ "$(printf '%s\n%s\n' "$YQ_MIN_VERSION" "$have" | sort -V | head -n1)" != "$YQ_MIN_VERSION" ]; then
+    echo "FAIL: yq >= $YQ_MIN_VERSION is required (found: ${have:-unknown}); older yq skips every rendered document and would report a false PASS" >&2
+    echo 0
+    return 0
+  fi
+  yq '.kind // ""' "$file" 2>/dev/null | grep -Evc '^$|^null$|^---$' || true
+}

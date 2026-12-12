@@ -34,10 +34,12 @@ jobs:
         with:
           install_only: true
 
+      # yq <= 4.45.2 emits an extra empty doc for `select(di == N) | .x // ""`, so the
+      # rendered-output asserts skip every document and PASS vacuously. Keep >= 4.45.3.
       - name: Install yq
         run: |
           sudo curl -fsSL -o /usr/local/bin/yq \
-            https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+            https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
 
       # Real test dependencies, not conveniences. cloud-authored-dispatch-guards.bats

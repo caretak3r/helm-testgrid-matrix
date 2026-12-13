@@ -19,9 +19,9 @@
 #   - Gateway/HTTPRoute present but listener not Programmed.
 #   - Gateway/HTTPRoute present but HTTPRoute not Accepted.
 #   - Gateway/HTTPRoute present but traffic returns 503 or connection failure.
-#
-# SKIP (non-failing): when the required platform capability is absent
-#   (no Gateway API CRDs in the cluster).
+#   - Gateway API CRDs missing (or unreadable): the scenario asserts gateway
+#     traffic, so a cluster without the CRDs is a broken setup, not an
+#     inapplicable one. A SKIP here let a scenario that forgot the CRDs pass.
 #
 # Env-var parameterized (no hardcoded consumer names):
 #   RELEASE, NAMESPACE, PROJECT_DIR, KUBE_CONTEXT, KUBECONFIG
@@ -62,13 +62,12 @@ fi
 
 kctl() { kubectl "${kubectl_args[@]}" "$@"; }
 
-# ── SKIP check: platform capability absent ───────────────────────────────
-# Check if the Gateway API CRDs exist in the cluster.
+# ── Gateway API CRDs must exist ──────────────────────────────────────────
 if ! kctl get crd gateways.gateway.networking.k8s.io >/dev/null 2>&1; then
-  echo "SKIP: Gateway API platform capability not detected (no gateways.gateway.networking.k8s.io CRD)"
-  echo "ASSERTION_RESULT: SKIP"
-  echo 'ASSERTION_DETAIL: {"reason":"platform_capability_absent","detail":"No gateways.gateway.networking.k8s.io CRD found"}'
-  exit 0
+  echo "FAIL: Gateway API CRD gateways.gateway.networking.k8s.io not found (or not readable); this scenario asserts gateway traffic, so install the CRDs in preinstall" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  echo 'ASSERTION_DETAIL: {"reason":"gateway_api_crds_missing","detail":"No gateways.gateway.networking.k8s.io CRD found"}'
+  exit 1
 fi
 
 # ── Phase 1: Verify GatewayClass Accepted ────────────────────────────────

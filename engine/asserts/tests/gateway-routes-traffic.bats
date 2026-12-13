@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # gateway-routes-traffic.bats — Tests for the L3 behavioral assert
-# gateway-routes-traffic. Covers SKIP (no Gateway API CRDs), FAIL paths
-# (Gateway/HTTPRoute present but not serving), and PASS path (traffic flows).
+# gateway-routes-traffic. Covers FAIL paths (no Gateway API CRDs;
+# Gateway/HTTPRoute present but not serving), and PASS path (traffic flows).
 
 REPO_ROOT="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)/../../.."
 ASSERTS_DIR="$REPO_ROOT/engine/asserts"
@@ -61,35 +61,23 @@ EOF
 }
 
 # ═══════════════════════════════════════════════════════════════════════
-# SKIP: platform capability absent
+# FAIL: Gateway API CRDs missing (was SKIP; a forgotten CRD install passed)
 # ═══════════════════════════════════════════════════════════════════════
 
-@test "gateway-routes-traffic SKIPs when no Gateway API CRDs exist" {
+@test "gateway-routes-traffic FAILs when no Gateway API CRDs exist" {
   stub_cmd "kubectl" '
 case "$*" in
   *"get crd"*) exit 1 ;;
   *) exit 0 ;;
 esac'
 
-  local s="$TEST_TMPDIR/grt-skip-nocrd.yaml"
+  local s="$TEST_TMPDIR/grt-fail-nocrd.yaml"
   make_scenario > "$s"
   run_assert "$s"
-  [ $status -eq 0 ]
-  [[ "$output" == *"ASSERTION_RESULT: SKIP"* ]]
-  [[ "$output" == *"platform_capability_absent"* ]]
-}
-
-@test "gateway-routes-traffic SKIPs non-failing (exit 0)" {
-  stub_cmd "kubectl" '
-case "$*" in
-  *"get crd"*) exit 1 ;;
-  *) exit 0 ;;
-esac'
-
-  local s="$TEST_TMPDIR/grt-skip-exit.yaml"
-  make_scenario > "$s"
-  run_assert "$s"
-  [ $status -eq 0 ]
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"gateway_api_crds_missing"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: SKIP"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

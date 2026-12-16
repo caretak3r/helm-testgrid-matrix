@@ -99,6 +99,10 @@ _has_modern_bash() {
 }
 
 @test "dispatch --run executes a single capability scenario and produces result.yaml" {
+  # Creates real kind clusters: opt in with CTS_BATS_REAL_CLUSTERS=1 (CI runs this file in its own step).
+  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" != "1" ]; then
+    skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
+  fi
   _has_modern_bash || skip
 
   # Pick the lightest capability scenario: labels-on
@@ -149,6 +153,10 @@ _has_modern_bash() {
 }
 
 @test "after dispatch --run, no orphan helm-testgrid-matrix-* kind clusters remain" {
+  # Creates real kind clusters: opt in with CTS_BATS_REAL_CLUSTERS=1 (CI runs this file in its own step).
+  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" != "1" ]; then
+    skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
+  fi
   _has_modern_bash || skip
 
   # Run a single lightweight scenario to verify cleanup
@@ -176,6 +184,10 @@ _has_modern_bash() {
 }
 
 @test "after dispatch --run, no orphan helm-testgrid-matrix-* docker containers remain" {
+  # Creates real kind clusters: opt in with CTS_BATS_REAL_CLUSTERS=1 (CI runs this file in its own step).
+  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" != "1" ]; then
+    skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
+  fi
   _has_modern_bash || skip
 
   # Run a single lightweight scenario to verify container cleanup
@@ -202,6 +214,10 @@ _has_modern_bash() {
 }
 
 @test "no result.yaml reflects a cluster apply for any cloud-authored id" {
+  # Creates real kind clusters: opt in with CTS_BATS_REAL_CLUSTERS=1 (CI runs this file in its own step).
+  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" != "1" ]; then
+    skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
+  fi
   _has_modern_bash || skip
 
   # Run a small dispatch that includes only local scenarios
@@ -230,6 +246,10 @@ _has_modern_bash() {
 }
 
 @test "dispatch --run writes run-level result.yaml with scenario summary" {
+  # Creates real kind clusters: opt in with CTS_BATS_REAL_CLUSTERS=1 (CI runs this file in its own step).
+  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" != "1" ]; then
+    skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
+  fi
   _has_modern_bash || skip
 
   local scenario="$SCEN_DIR/capability/labels-on.yaml"

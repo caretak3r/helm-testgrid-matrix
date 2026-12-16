@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
+from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
 from helm_testgrid_matrix.flags import (
     CLUSTER_NAME_PATTERN,
     FLAG_TO_ENV,  # noqa: F401 — documented mapping for VAL-CLI-022
@@ -58,18 +59,6 @@ def _resolve_engine_script(name: str) -> Path:
     engine_dir = this_file.parents[3]  # commands → helm_testgrid_matrix → src → testgrid
     root_dir = engine_dir.parents[1]  # testgrid → engine → root
     return root_dir / "engine" / "scripts" / name
-
-
-def _resolve_project_dir(explicit: str | None) -> Path:
-    """Return the absolute project directory.
-
-    Precedence: *explicit* > ``PROJECT_DIR`` env > current working directory.
-    """
-    if explicit:
-        return Path(explicit).resolve()
-    if os.environ.get("PROJECT_DIR"):
-        return Path(os.environ["PROJECT_DIR"]).resolve()
-    return Path.cwd()
 
 
 def _generate_run_id() -> str:
@@ -380,7 +369,7 @@ def run(
     _validate_cluster_name(cluster_name)
 
     # Project dir
-    resolved_project_dir = _resolve_project_dir(project_dir)
+    resolved_project_dir = resolve_project_dir(project_dir)
 
     # ── 2. Resolve scenario list ────────────────────────────────────────
     script = _resolve_engine_script("dispatch-swarm.sh")

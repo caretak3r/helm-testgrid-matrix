@@ -9,12 +9,12 @@ from pathlib import Path
 PROJECT_MARKER = "helm-testgrid-matrix.yaml"
 
 
-def resolve_project_dir(explicit: str | None = None) -> Path:
-    """Return the consumer project directory.
+def find_project_dir(explicit: str | None = None) -> Path | None:
+    """Return the consumer project directory, or None when there is none.
 
     Order: *explicit* (``--project-dir``), the ``PROJECT_DIR`` env var, then the
     nearest directory at or above the current directory that holds
-    ``helm-testgrid-matrix.yaml``. Exits with code 2 when none is found.
+    ``helm-testgrid-matrix.yaml``.
     """
     if explicit:
         return Path(explicit).resolve()
@@ -27,9 +27,17 @@ def resolve_project_dir(explicit: str | None = None) -> Path:
     for candidate in (cwd, *cwd.parents):
         if (candidate / PROJECT_MARKER).is_file():
             return candidate
+    return None
+
+
+def resolve_project_dir(explicit: str | None = None) -> Path:
+    """Like :func:`find_project_dir`, but exits with code 2 and an init hint when none is found."""
+    found = find_project_dir(explicit)
+    if found is not None:
+        return found
 
     print(
-        f"ERROR: no {PROJECT_MARKER} found in {cwd} or its parent directories. "
+        f"ERROR: no {PROJECT_MARKER} found in {Path.cwd().resolve()} or its parent directories. "
         "Run 'helm-testgrid-matrix init' in your chart project, or pass --project-dir.",
         file=sys.stderr,
     )

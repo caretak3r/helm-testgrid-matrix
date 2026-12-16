@@ -401,3 +401,48 @@ YAML
   [[ "$output" == *"no helm-testgrid-matrix.yaml"* ]]
   [ "$(echo "$output" | grep -c 'legacy')" -eq 0 ]
 }
+
+# ---------------------------------------------------------------------------
+# Arg hygiene: unknown flags, --include-cloud-native, flag-shaped RUN_ID
+# ---------------------------------------------------------------------------
+
+@test "dispatch: unknown --bogus flag exits 2 with 'unknown option'" {
+  export REPORTS_DIR="$WORK_DIR/reports"
+
+  run bash "$SCRIPT" "$PROJECT_DIR" pr-subset 1 --bogus
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown option: --bogus"* ]]
+}
+
+@test "dispatch: --include-cloud-native is accepted and includes cloud-native scenarios" {
+  export REPORTS_DIR="$WORK_DIR/reports"
+
+  run bash "$SCRIPT" "$PROJECT_DIR" all 1 --dry-run --include-cloud-native
+  [ "$status" -ne 2 ]
+  [[ "$output" != *"unknown option"* ]]
+  [[ "$output" == *"(authored-only)"* ]]
+}
+
+@test "dispatch: --dry-run without --include-cloud-native excludes cloud-native scenarios" {
+  export REPORTS_DIR="$WORK_DIR/reports"
+
+  run bash "$SCRIPT" "$PROJECT_DIR" all 1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"(authored-only)"* ]]
+}
+
+@test "dispatch: flag-shaped RUN_ID exits 2 (--oops as argv is an unknown option; -oops hits the RUN_ID guard)" {
+  export REPORTS_DIR="$WORK_DIR/reports"
+
+  run bash "$SCRIPT" "$PROJECT_DIR" pr-subset 1 --oops
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown option: --oops"* ]]
+
+  run bash "$SCRIPT" "$PROJECT_DIR" pr-subset 1 -oops
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"RUN_ID must not start with '-'"* ]]
+
+  RUN_ID="-oops" run bash "$SCRIPT" "$PROJECT_DIR" pr-subset 1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"RUN_ID must not start with '-'"* ]]
+}

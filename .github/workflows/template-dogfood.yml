@@ -99,6 +99,22 @@ jobs:
           bash engine/scripts/aggregate.sh proof-exempt
           echo "OK: expected-fail-tagged FAIL is exempt (exit 0)"
 
+      # GitHub runners get 429 from auth.docker.io when kind pulls the node image.
+      # The digest is the Docker Hub digest of that tag, so the content is the
+      # same; mirror.gcr.io needs no token. The consumer template has no such
+      # step yet (bead helm-testgrid-matrix-fy2.20). Never fails the job.
+      - name: Pre-pull kind node image from mirror
+        run: |
+          tag=$(yq '.kubernetes.kind' examples/sample-product-chart/chart-test/versions.yaml || true)
+          ref=mirror.gcr.io/kindest/node@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
+          if [ "$tag" != "v1.36.1" ]; then
+            echo "::warning::node image tag is $tag, pinned digest is for v1.36.1; skipping mirror pre-pull"
+          elif docker pull "$ref"; then
+            docker tag "$ref" "kindest/node:$tag"
+          else
+            echo "::warning::mirror pull failed; kind will pull from Docker Hub"
+          fi
+
       # Contract proof (a): the green path. Same invocation shape as the
       # template's "Run swarm (pr-subset)" step, PR runs serialize for cost.
       - name: Run swarm (pr-subset)

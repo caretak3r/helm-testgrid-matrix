@@ -55,6 +55,12 @@ def _dns_label(raw: object) -> str:
     return label[:63].strip("-") or "chart"
 
 
+def chart_dns_name(chart_dir: Path) -> str:
+    """The name `init` gives the project: the DNS label of the ``Chart.yaml`` name."""
+    chart_yaml = yaml.safe_load((chart_dir / "Chart.yaml").read_text()) or {}
+    return _dns_label(chart_yaml.get("name") if isinstance(chart_yaml, dict) else None)
+
+
 def _find_chart(project: Path, chart: str | None) -> str:
     candidates = [chart] if chart else [".", "chart"]
     for rel in candidates:
@@ -93,8 +99,7 @@ def _ensure_helmignore(project: Path) -> str | None:
 def init_cmd(project_dir: str | None, chart: str | None) -> None:
     project = Path(project_dir or ".").resolve()
     chart_rel = _find_chart(project, chart)
-    chart_yaml = yaml.safe_load((project / chart_rel / "Chart.yaml").read_text()) or {}
-    name = _dns_label(chart_yaml.get("name") if isinstance(chart_yaml, dict) else None)
+    name = chart_dns_name(project / chart_rel)
 
     scenarios = project / "chart-test" / "scenarios"
     has_scenario = scenarios.is_dir() and any(scenarios.glob("*.y*ml"))

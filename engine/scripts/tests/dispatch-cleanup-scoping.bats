@@ -130,7 +130,7 @@ else
 fi
 echo "$CALL_NUM" > "$CALL_COUNTER_FILE"
 
-RESULT_DIR="${REPORTS_DIR}/scenario-${SCENARIO_ID}-$(date +%s)-$$"
+RESULT_DIR="${REPORTS_DIR}/scenario-${SCENARIO_ID}-$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$RESULT_DIR"
 cat > "$RESULT_DIR/result.yaml" <<YAML
 run_id: fake

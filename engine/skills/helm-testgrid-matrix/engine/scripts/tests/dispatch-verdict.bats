@@ -118,12 +118,14 @@ fi
 echo "$CALL_NUM" > "$CALL_COUNTER_FILE"
 
 if [ "${CTS_TEST_NO_RESULT:-0}" != "1" ]; then
-  RESULT_DIR="${REPORTS_DIR}/scenario-${SCENARIO_ID}-$(date +%s)-$$"
+  # Same shape as run-scenario.sh: scenario-<id>-<date>-<time>[-<n>]; an optional
+  # $DISPATCH_TEST_STATE/suffix-<id> file supplies the collision suffix.
+  RESULT_DIR="${REPORTS_DIR}/scenario-${SCENARIO_ID}-$(date +%Y%m%d-%H%M%S)$(cat "${DISPATCH_TEST_STATE}/suffix-${SCENARIO_ID}" 2>/dev/null || true)"
   mkdir -p "$RESULT_DIR"
   cat > "$RESULT_DIR/result.yaml" <<YAML
 run_id: fake
 scenario_id: ${SCENARIO_ID}
-status: ${CTS_TEST_WRITE_STATUS:-PASS}
+status: $(cat "${DISPATCH_TEST_STATE}/status-${SCENARIO_ID}" 2>/dev/null || echo "${CTS_TEST_WRITE_STATUS:-PASS}")
 fail_stage: ""
 fail_msg: ""
 asserts: []
@@ -239,6 +241,41 @@ _setup_all() {
   [ "$(yq '.fail' "$RUN_DIR/result.yaml")" = "1" ]
   [ "$(yq '.skip' "$RUN_DIR/result.yaml")" = "0" ]
   [ "$(yq '.pass' "$RUN_DIR/result.yaml")" = "0" ]
+}
+
+# ---------------------------------------------------------------------------
+# result dir lookup matches the exact scenario-<id>-<ts>[-<n>] shape
+# ---------------------------------------------------------------------------
+
+_setup_prefixed_pair() {
+  _setup_all 1
+  rm -f "$FAKE_PROJECT/chart-test/scenarios/"*.yaml
+  # a-extra runs first, so its dir already exists, sorting after labels-on's, when labels-on is looked up
+  _write_fake_scenario a-extra labels-on-extra kind
+  _write_fake_scenario b-on labels-on kind
+  echo FAIL > "$DISPATCH_TEST_STATE/status-labels-on-extra"
+  echo PASS > "$DISPATCH_TEST_STATE/status-labels-on"
+}
+
+@test "result lookup for id X ignores sibling dir of id X-extra that sorts later" {
+  _setup_prefixed_pair
+
+  _run_dispatch "run-verdict-sibling"
+
+  [ "$status" -eq 0 ]
+  [ "$(yq '.scenarios[] | select(.id == "labels-on") | .status' "$RUN_DIR/result.yaml")" = "PASS" ]
+  [ "$(yq '.scenarios[] | select(.id == "labels-on-extra") | .status' "$RUN_DIR/result.yaml")" = "FAIL" ]
+}
+
+@test "result dir with a -<n> collision suffix is accepted for its own id" {
+  _setup_prefixed_pair
+  echo -2 > "$DISPATCH_TEST_STATE/suffix-labels-on"
+
+  _run_dispatch "run-verdict-suffix"
+
+  [ "$status" -eq 0 ]
+  [ "$(yq '.scenarios[] | select(.id == "labels-on") | .status' "$RUN_DIR/result.yaml")" = "PASS" ]
+  ! echo "$output" | grep -q "no result.yaml found"
 }
 
 # ---------------------------------------------------------------------------

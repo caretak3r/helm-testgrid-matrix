@@ -622,7 +622,10 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
     _scen_status="FAIL"
     # Find the scenario result directory (under the run dir)
     _scen_result_dir=""
-    _scen_result_dir=$(find "$RUN_DIR" -maxdepth 2 -type d -name "scenario-${_sid}-*" 2>/dev/null | sort | tail -1)
+    # Exact shape scenario-<id>-<date>-<time>[-<n>]: a bare prefix glob also matches
+    # sibling ids such as <id>-extra. shortcut: lexical sort mis-orders collision suffix >= 10, switch to a numeric key if that occurs
+    _scen_result_dir=$(find "$RUN_DIR" -maxdepth 2 -type d -name "scenario-${_sid}-*" 2>/dev/null \
+      | grep -E "/scenario-${_sid}-[0-9]{8}-[0-9]{6}(-[0-9]+)?\$" | sort | tail -1 || true)
 
     if [ -n "$_scen_result_dir" ] && [ -f "$_scen_result_dir/result.yaml" ]; then
       # Use grep for status extraction — some result.yaml have multi-line

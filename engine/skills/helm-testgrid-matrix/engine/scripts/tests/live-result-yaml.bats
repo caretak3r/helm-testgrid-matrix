@@ -98,7 +98,7 @@ fi
 
 # Create a fake scenario result dir that dispatch-swarm.sh can find.
 # Naming must match: scenario-<id>-* (dispatch-swarm.sh uses find -name "scenario-${_sid}-*")
-RESULT_DIR="${REPORTS_DIR}/scenario-${SCENARIO_ID}-$(date +%s)-$$"
+RESULT_DIR="${REPORTS_DIR}/scenario-${SCENARIO_ID}-$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$RESULT_DIR"
 cat > "$RESULT_DIR/result.yaml" <<YAML
 run_id: fake

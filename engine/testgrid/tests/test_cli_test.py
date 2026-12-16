@@ -1731,6 +1731,73 @@ class TestRunVisibility:
         assert result.exit_code == 0, result.stdout
         assert len(list_runs(proj / "chart-test" / "reports")) == 1
 
+    def test_test_from_subdirectory_writes_to_project_reports(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``test`` resolves the project by walking up to the marker, and the default
+        reports dir follows the *resolved* project, not the current directory."""
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
+        proj = _setup_stub_project(tmp_path, ["scenario-pass.yaml"])
+        env = _build_env(scripts, _setup_llm_mock(tmp_path))
+        env.pop("REPORTS_DIR", None)
+        env.pop("PROJECT_DIR", None)
+        monkeypatch.delenv("PROJECT_DIR", raising=False)
+        sub = proj / "chart" / "templates"
+        monkeypatch.chdir(sub)
+
+        result = runner.invoke(app, ["test", "--no-fix"], env=env)
+
+        assert result.exit_code == 0, result.stdout
+        assert len(list_runs(proj / "chart-test" / "reports")) == 1
+        assert not (sub / "reports").exists()
+
+    def test_test_without_project_exits_2_and_creates_no_run_dir(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        monkeypatch.chdir(empty)
+        monkeypatch.delenv("PROJECT_DIR", raising=False)
+        monkeypatch.delenv("REPORTS_DIR", raising=False)
+        engine_runs = sorted(p.name for p in (REPO_ROOT / "reports").glob("run-*"))
+
+        result = runner.invoke(app, ["test"])
+
+        assert result.exit_code == 2
+        assert "helm-testgrid-matrix init" in result.output
+        assert not list(tmp_path.rglob("run-*"))
+        assert sorted(p.name for p in (REPO_ROOT / "reports").glob("run-*")) == engine_runs
+
+    def test_unknown_suite_lists_defined_suites(self, tmp_path: Path) -> None:
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
+        proj = _setup_stub_project(
+            tmp_path,
+            ["scenario-a.yaml"],
+            suites_yaml=(
+                "suites:\n  pr-subset: {tag_filter: [suite-a]}\n"
+                "  nightly-full: {tag_filter: [all]}\n"
+            ),
+        )
+        env = _build_env(scripts, _setup_llm_mock(tmp_path))
+
+        result = runner.invoke(
+            app,
+            [
+                "test",
+                "--project-dir",
+                str(proj),
+                "--suite",
+                "nope",
+                "--reports-dir",
+                str(tmp_path / "reports"),
+            ],
+            env=env,
+        )
+
+        assert result.exit_code == 1
+        assert "suite 'nope' not defined or has empty tag_filter in" in result.output
+        assert "Defined suites: pr-subset, nightly-full." in result.output
+
     @pytest.mark.parametrize("module", [test_cmd, fix_cmd])
     def test_reports_dir_precedence_matches_dashboard(
         self, module: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1743,6 +1810,7 @@ class TestRunVisibility:
         resolve = module._resolve_reports_dir  # type: ignore[attr-defined]
         monkeypatch.delenv("REPORTS_DIR", raising=False)
         monkeypatch.delenv("PROJECT_DIR", raising=False)
+        monkeypatch.chdir(tmp_path)
 
         explicit = str(tmp_path / "explicit")
         for env_reports in (None, str(tmp_path / "env")):

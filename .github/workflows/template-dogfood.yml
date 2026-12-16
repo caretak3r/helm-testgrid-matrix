@@ -106,11 +106,13 @@ jobs:
       - name: Pre-pull kind node image from mirror
         run: |
           tag=$(yq '.kubernetes.kind' examples/sample-product-chart/chart-test/versions.yaml || true)
+          # Update this digest together with kubernetes.kind in examples/sample-product-chart/chart-test/versions.yaml.
           ref=mirror.gcr.io/kindest/node@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5
           if [ "$tag" != "v1.36.1" ]; then
             echo "::warning::node image tag is $tag, pinned digest is for v1.36.1; skipping mirror pre-pull"
           elif docker pull "$ref"; then
-            docker tag "$ref" "kindest/node:$tag"
+            docker tag "$ref" "kindest/node:$tag" ||
+              echo "::warning::could not tag the mirror image; kind pulls the node image from Docker Hub"
           else
             echo "::warning::mirror pull failed; kind will pull from Docker Hub"
           fi

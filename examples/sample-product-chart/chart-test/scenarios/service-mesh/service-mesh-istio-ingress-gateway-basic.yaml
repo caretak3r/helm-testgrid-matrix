@@ -3,7 +3,8 @@ id: service-mesh-istio-ingress-gateway-basic
 name: "Istio Ingress Gateway — Basic"
 description: >-
   Installs istio/base + istio/istiod + istio/gateway, deploys the product chart with ingress disabled, creates an Istio Gateway + VirtualService to route external traffic through
-  the ingressgateway pod, and verifies HTTP 200 via the gateway with a Host header.
+  the ingressgateway pod, and verifies HTTP 200 via the gateway with a Host header. This scenario proves gateway behaviour only: the product pod has no sidecar and the
+  scenario does not check for one.
 labels: {customer: any, profile: mesh}
 cluster:
   provider: kind

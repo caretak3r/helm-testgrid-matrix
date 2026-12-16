@@ -22,7 +22,35 @@ for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name
   echo "  Waiting for rollout of deployment/${DEPLOY} to complete (3m max)"
   kctl -n "${NS}" rollout status "deployment/${DEPLOY}" --timeout=3m
 done
-echo "PASS: all deployments rolled out with sidecars"
+echo "==> Verifying istio-proxy sidecar injected into every product pod"
+for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+  SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
+    jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
+  # A pod of the old ReplicaSet can still be Running while it terminates; skip it.
+  PODS=$(kctl -n "${NS}" get pods -l "${SELECTOR}" \
+    --field-selector=status.phase=Running -o json | \
+    jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name')
+  POD_COUNT=0
+  for POD in $PODS; do
+    POD_COUNT=$((POD_COUNT + 1))
+    # istio-proxy is a regular container, or a native-sidecar init container on Istio 1.25+.
+    REG_CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.containers[*].name}' 2>/dev/null || echo "")
+    INIT_CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null || echo "")
+    ALL_CONTAINERS="${REG_CONTAINERS} ${INIT_CONTAINERS}"
+    echo "  Pod $POD (deploy/${DEPLOY}) containers: ${ALL_CONTAINERS}"
+    if echo "$ALL_CONTAINERS" | grep -q "istio-proxy"; then
+      echo "    ✓ istio-proxy sidecar present"
+    else
+      echo "FAIL: Pod ${POD} missing istio-proxy sidecar" >&2
+      exit 1
+    fi
+  done
+  if [ "$POD_COUNT" -eq 0 ]; then
+    echo "FAIL: no Running pods found for deployment/${DEPLOY}" >&2
+    exit 1
+  fi
+done
+echo "PASS: all deployments rolled out with istio-proxy sidecars"
 
 echo "==> Creating non-mesh namespace ${CTRL_NS} (no injection label)"
 kctl create namespace "${CTRL_NS}" --dry-run=client -o yaml | kctl apply -f -

@@ -57,7 +57,14 @@ kctl() { kubectl "${kubectl_args[@]}" "$@"; }
 # ── Chart object check: ServiceAccount must exist ────────────────────────
 SA_AS="system:serviceaccount:${NS}:${SA}"
 
-if ! kctl -n "${NS}" get serviceaccount "${SA}" >/dev/null 2>&1; then
+sa_rc=0
+resource_lookup kctl -n "${NS}" get serviceaccount "${SA}" || sa_rc=$?
+if [ "$sa_rc" -eq 2 ]; then
+  echo "FAIL: cannot read ServiceAccount ${SA} in namespace ${NS} (API error above); not treating it as absent" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+if [ "$sa_rc" -ne 0 ]; then
   if [ -n "$(yq ".asserts[$IDX].service_account // \"\"" "$SCENARIO")" ]; then
     echo "FAIL: ServiceAccount ${SA} named by the scenario not found in namespace ${NS}" >&2
     echo "ASSERTION_RESULT: FAIL"

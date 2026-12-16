@@ -72,7 +72,14 @@ tls_secret_absent() {
   exit 0
 }
 
-if ! kctl -n "${NS}" get secret "${TLS_SECRET}" >/dev/null 2>&1; then
+secret_rc=0
+resource_lookup kctl -n "${NS}" get secret "${TLS_SECRET}" || secret_rc=$?
+if [ "$secret_rc" -eq 2 ]; then
+  echo "FAIL: cannot read TLS Secret '${TLS_SECRET}' in namespace '${NS}' (API error above); not treating it as absent" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+if [ "$secret_rc" -ne 0 ]; then
   tls_secret_absent "TLS Secret '${TLS_SECRET}' not found in namespace '${NS}'"
 fi
 

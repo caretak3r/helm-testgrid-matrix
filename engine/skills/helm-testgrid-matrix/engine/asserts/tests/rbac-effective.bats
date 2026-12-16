@@ -67,7 +67,7 @@ stub_no_serviceaccount() {
 #!/usr/bin/env bash
 case "$*" in
   *"get serviceaccount"*)
-    echo "Error from server (NotFound): serviceaccounts \"test-release\" not found"
+    echo "Error from server (NotFound): serviceaccounts \"test-release\" not found" >&2
     exit 1
     ;;
   *) exit 0 ;;
@@ -357,4 +357,23 @@ EOF
   local count
   count=$(grep -cE '\$\{?RELEASE\}?|\$\{?NS\}?|\$\{?NAMESPACE\}?' "$ASSERTS_DIR/rbac-effective.sh" 2>/dev/null)
   [ "${count:-0}" -gt 0 ]
+}
+
+@test "rbac-effective FAILs, not SKIPs, when the ServiceAccount lookup is forbidden" {
+  cat > "$STUB_BIN/kubectl" <<'SCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"get serviceaccount"*) echo 'Error from server (Forbidden): serviceaccounts is forbidden' >&2; exit 1 ;;
+  *) exit 0 ;;
+esac
+SCRIPT
+  chmod +x "$STUB_BIN/kubectl"
+  local s="$TEST_TMPDIR/rbac-forbidden-sa.yaml"
+  make_scenario > "$s"
+  yq -i 'del(.asserts[0].service_account)' "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"cannot read ServiceAccount"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: SKIP"* ]]
 }

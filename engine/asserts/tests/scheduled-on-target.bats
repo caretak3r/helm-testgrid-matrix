@@ -77,6 +77,29 @@ SCRIPT
   [[ "$output" == *'ASSERTION_DETAIL: {"reason":"object_absent"'* ]]
 }
 
+@test "scheduled-on-target finds pods by workload selector when the instance label is absent" {
+  cat > "$STUB_BIN/kubectl" <<'SCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"app.kubernetes.io/instance=test-release -o name"*) ;;
+  *"app.kubernetes.io/instance=test-release"*) echo '{"items":[]}' ;;
+  *"-l app=web -o name"*) echo "pod/web-1" ;;
+  *"-l app=web -o json"*)
+    echo '{"items":[{"metadata":{"name":"web-1"},"status":{"phase":"Running"},"spec":{"nodeName":"worker-1","nodeSelector":{"disktype":"ssd"}}}]}' ;;
+  *"get node worker-1"*"-o json"*) echo '{"metadata":{"labels":{"disktype":"ssd"}}}' ;;
+esac
+exit 0
+SCRIPT
+  printf '#!/usr/bin/env bash\nprintf "kind: Deployment\\nspec:\\n  selector:\\n    matchLabels:\\n      app: web\\n"\n' > "$STUB_BIN/helm"
+  chmod +x "$STUB_BIN/kubectl" "$STUB_BIN/helm"
+
+  local s="$TEST_TMPDIR/sot-fallback.yaml"
+  make_scenario "sot-fallback" "disktype=ssd" > "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # FAIL: pod is Pending
 # ═══════════════════════════════════════════════════════════════════════

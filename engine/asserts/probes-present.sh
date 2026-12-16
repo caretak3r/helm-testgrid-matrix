@@ -176,6 +176,11 @@ check_rendered_probes() {
   return 0
 }
 
+show_release_pods() {
+  local s
+  while IFS= read -r s; do kubectl "${kubectl_args[@]}" -n "$NS" get pods -l "$s" 2>/dev/null || true; done <<< "$1"
+}
+
 check_live_probes() {
   local fail_count=0 workload_count=0
 
@@ -272,12 +277,12 @@ check_live_probes() {
   # This proves the readinessProbe transitions to passing, not just that
   # the probe field exists in the pod template.
   echo "Verifying pods are Ready via readiness probe transition..."
-  local pod_count
-  pod_count=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$release_sel" -o name 2>/dev/null | wc -l | tr -d ' ')
-  if [ "$pod_count" -eq 0 ]; then
-    echo "FAIL: no release pods found in ns/$NS with selector $release_sel" >&2
+  local pod_sels pod_count
+  if ! pod_sels=$(release_pod_selectors "$NS"); then
+    echo "FAIL: no release pods found in ns/$NS" >&2
     return 1
   fi
+  pod_count=$(while IFS= read -r s; do kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$s" -o name 2>/dev/null; done <<< "$pod_sels" | wc -l | tr -d ' ')
   echo "  Found $pod_count release-scoped pod(s), polling for Ready=True..."
 
   # Poll for all pods Ready=True using wait_with_backoff
@@ -285,13 +290,13 @@ check_live_probes() {
   local timeout_sec=300
 
   export CTS_PROBE_NAMESPACE="$NS"
-  export CTS_PROBE_SELECTOR="$release_sel"
+  export CTS_PROBE_SELECTOR="$pod_sels"
   if wait_with_backoff "$retries" "$timeout_sec" -- bash "$SCRIPT_DIR/lib/probe-pods-ready.sh"; then
     echo "PASS: release pods Ready in ns/$NS — readiness probe transition verified"
-    kubectl "${kubectl_args[@]}" -n "$NS" get pods -l "$release_sel" 2>/dev/null || true
+    show_release_pods "$pod_sels"
   else
     echo "FAIL: release pods did not reach Ready=True within timeout" >&2
-    kubectl "${kubectl_args[@]}" -n "$NS" get pods -l "$release_sel" 2>/dev/null || true
+    show_release_pods "$pod_sels"
     return 1
   fi
 

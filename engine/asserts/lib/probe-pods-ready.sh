@@ -16,15 +16,20 @@ if [ -n "${KUBE_CONTEXT:-}" ]; then
   kubectl_args+=(--context "$KUBE_CONTEXT")
 fi
 
-ready=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$SEL" \
-  -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' \
-  2>/dev/null || echo '')
-total=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$SEL" --no-headers \
-  2>/dev/null | wc -l | tr -d ' ')
-
+# SEL holds one selector per line; the release pods are the union.
 ready_count=0
-for s in $ready; do
-  [ "$s" = "True" ] && ready_count=$((ready_count + 1))
-done
+total=0
+while IFS= read -r sel; do
+  [ -n "$sel" ] || continue
+  ready=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$sel" \
+    -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' \
+    2>/dev/null || echo '')
+  n=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$sel" --no-headers \
+    2>/dev/null | wc -l | tr -d ' ')
+  total=$((total + n))
+  for s in $ready; do
+    [ "$s" = "True" ] && ready_count=$((ready_count + 1))
+  done
+done <<< "$SEL"
 
 [ "$ready_count" -gt 0 ] && [ "$ready_count" -eq "$total" ]

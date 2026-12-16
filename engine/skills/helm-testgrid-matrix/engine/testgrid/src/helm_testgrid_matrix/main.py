@@ -45,7 +45,11 @@ def root_callback(
 # -- run (F9.2 — wraps dispatch-swarm.sh with validated flags) ------------------
 
 
-@app.command(name="run", help="Run scenarios against a Kubernetes cluster.")
+@app.command(
+    name="run",
+    help="Plan a run: write one agent brief per matched scenario. "
+    "Does not execute scenarios; use 'test' for that.",
+)
 def run_cmd(
     scenario: str | None = typer.Option(
         None,
@@ -120,10 +124,11 @@ def run_cmd(
         "scenarios are skipped unless --include-cloud-native is also set.",
     ),
 ) -> None:
-    """Run scenarios against a Kubernetes cluster.
+    """Plan a run: write one agent brief per matched scenario.
 
-    Wraps ``engine/scripts/dispatch-swarm.sh`` with validated flags,
-    cluster-name prefix enforcement, and a machine-readable RUN_ID on stdout.
+    Wraps ``engine/scripts/dispatch-swarm.sh`` (without ``--run``) with validated
+    flags, cluster-name prefix enforcement, and a machine-readable RUN_ID on
+    stdout. It does not execute scenarios; ``helm-testgrid-matrix test`` does.
 
     \b
     Examples:
@@ -291,12 +296,19 @@ def list_variants_cmd(
         None,
         "--scenarios-dir",
         metavar="DIR",
-        help="Path to the scenarios directory (default: examples/.../chart-test/scenarios).",
+        help="Path to the scenarios directory (default: <project>/chart-test/scenarios).",
+    ),
+    project_dir: str | None = typer.Option(
+        None,
+        "--project-dir",
+        metavar="DIR",
+        help="Root of the consumer chart project (default: auto-detected).",
     ),
 ) -> None:
     """List scenario variants, optionally filtered by integration.
 
-    Walks ``examples/*/scenarios/`` recursively and prints matching YAML paths.
+    Walks ``<project>/chart-test/scenarios`` (or ``--scenarios-dir``) recursively
+    and prints matching YAML paths.
     When ``--integration`` is given, only files whose stem contains the
     integration name (case-insensitive) are emitted.
 
@@ -312,6 +324,7 @@ def list_variants_cmd(
     _list_variants_impl(
         integration=integration,
         scenarios_dir=scenarios_dir,
+        project_dir=project_dir,
     )
 
 
@@ -362,7 +375,13 @@ def generate_pick(
         None,
         "--scenarios-dir",
         metavar="DIR",
-        help="Path to the scenarios directory (default: auto-detected).",
+        help="Path to the scenarios directory (default: <project>/chart-test/scenarios).",
+    ),
+    project_dir: str | None = typer.Option(
+        None,
+        "--project-dir",
+        metavar="DIR",
+        help="Root of the consumer chart project (default: auto-detected).",
     ),
 ) -> None:
     """Select a scenario YAML from (category, integration, variant) tuples.
@@ -399,6 +418,7 @@ def generate_pick(
         non_interactive=non_interactive,
         stdin_feed=stdin_feed,
         scenarios_dir=scenarios_dir,
+        project_dir=project_dir,
     )
 
 
@@ -621,6 +641,31 @@ def new_cmd_wrapper(
         tier=tier,
         assert_type=assert_type,
     )
+
+
+@app.command(name="init", help="Create the chart-test/ skeleton in a chart project.")
+def init_cmd_wrapper(
+    project_dir: str | None = typer.Option(
+        None,
+        "--project-dir",
+        metavar="DIR",
+        help="Root of the consumer chart project (default: current directory).",
+    ),
+    chart: str | None = typer.Option(
+        None,
+        "--chart",
+        metavar="PATH",
+        help="Chart directory relative to the project (default: . or chart).",
+    ),
+) -> None:
+    """Create helm-testgrid-matrix.yaml, a minimal scenario and chart-test/ folders.
+
+    Existing files are never overwritten, except that a chart at the project root
+    gets chart-test/ and helm-testgrid-matrix.yaml appended to its .helmignore.
+    """
+    from helm_testgrid_matrix.commands.init_cmd import init_cmd as _init_impl
+
+    _init_impl(project_dir=project_dir, chart=chart)
 
 
 # -- fix (f5-1 — agent-driven fix workflow) ----------------------------------

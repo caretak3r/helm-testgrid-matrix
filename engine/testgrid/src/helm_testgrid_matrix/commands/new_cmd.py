@@ -24,6 +24,7 @@ from typing import NoReturn
 
 import yaml
 
+from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
 from testgrid.versions import load_engine_defaults, load_project_overrides, merge_configs
 
 # ── Constants ──────────────────────────────────────────────────────────────
@@ -134,15 +135,10 @@ def _resolve_consumer_primers_root(project_dir: str | None = None) -> Path | Non
 def _resolve_chart_test_dir(project_dir: str | None = None) -> Path:
     """Resolve the chart-test/ directory where scaffolded files are written.
 
-    If --project-dir is given, looks for chart-test/ directly under it.
-    Otherwise, defaults to examples/sample-product-chart/chart-test/ in the
-    real repo.
+    The project is --project-dir, else $PROJECT_DIR, else the nearest parent
+    directory holding helm-testgrid-matrix.yaml. Exits 2 when none is found.
     """
-    if project_dir:
-        return Path(project_dir).resolve() / "chart-test"
-
-    # Default to examples/sample-product-chart/chart-test/
-    return _resolve_repo_root() / "examples" / "sample-product-chart" / "chart-test"
+    return resolve_project_dir(project_dir) / "chart-test"
 
 
 def _discover_categories(integrations_root: Path) -> set[str]:
@@ -854,6 +850,7 @@ def new_cmd(
         )
 
     # Resolve directories
+    project_dir = str(resolve_project_dir(project_dir))
     # integrations_root: always the real repo's primer tree (independent of --project-dir)
     integrations_root = _resolve_integrations_root()
     # consumer_primers_root: consumer-provided primers (under $PROJECT_DIR/chart-test/primers/)

@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
+from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
+
 
 def _die(msg: str, code: int = 1) -> NoReturn:
     """Print *msg* to stderr and exit with *code*."""
@@ -51,13 +53,13 @@ def _resolve_integrations_root(explicit: str | None = None) -> Path:
     return root_dir / "engine" / "skills" / "helm-testgrid-matrix" / "references" / "integrations"
 
 
-def _resolve_scenarios_dir(explicit: str | None = None) -> Path:
+def _resolve_scenarios_dir(explicit: str | None = None, project_dir: str | None = None) -> Path:
     """Return the absolute path to the scenarios directory.
 
     Resolution order:
       1. *explicit* (--scenarios-dir flag, for testing)
       2. ``CTS_SCENARIOS_DIR`` env var
-      3. Walk up from this source file to find examples/sample-product-chart/chart-test/scenarios
+      3. ``chart-test/scenarios`` of the consumer project (see ``resolve_project_dir``)
     """
     if explicit:
         return Path(explicit).resolve()
@@ -66,11 +68,7 @@ def _resolve_scenarios_dir(explicit: str | None = None) -> Path:
     if env_override:
         return Path(env_override).resolve()
 
-    # Walk up from src/helm_testgrid_matrix/commands/list_cmd.py
-    this_file = Path(__file__).resolve()
-    engine_dir = this_file.parents[3]
-    root_dir = engine_dir.parents[1]
-    return root_dir / "examples" / "sample-product-chart" / "chart-test" / "scenarios"
+    return resolve_project_dir(project_dir) / "chart-test" / "scenarios"
 
 
 # ── Helpers for consumer-primer layering ──────────────────────────────────
@@ -178,16 +176,17 @@ def list_variants(
     *,
     integration: str | None = None,
     scenarios_dir: str | None = None,
+    project_dir: str | None = None,
 ) -> None:
     """List scenario variant YAML paths, optionally filtered by integration name.
 
-    Searches ``examples/*/scenarios/`` recursively for ``.yaml`` and ``.yml`` files.
+    Searches the project's ``chart-test/scenarios/`` recursively for ``.yaml`` and ``.yml`` files.
     When *integration* is given, only files whose stem contains the integration
     name (case-insensitive) are emitted.
 
     Exits non-zero if zero variants are found.
     """
-    scn_dir = _resolve_scenarios_dir(scenarios_dir)
+    scn_dir = _resolve_scenarios_dir(scenarios_dir, project_dir)
 
     _debug(f"Scenarios dir: {scn_dir}")
     if integration:

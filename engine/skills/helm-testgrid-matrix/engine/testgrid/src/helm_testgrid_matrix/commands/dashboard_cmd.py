@@ -76,11 +76,11 @@ def _resolve_reports_dir(reports_dir: str | None, project_dir: str | None) -> Pa
       4. Default: ``<repo_root>/reports``
     """
     if reports_dir:
-        return Path(reports_dir)
+        return Path(os.path.abspath(reports_dir))
 
     env_reports = os.environ.get("REPORTS_DIR")
     if env_reports:
-        return Path(env_reports)
+        return Path(os.path.abspath(env_reports))
 
     resolved_project = _resolve_project_dir(project_dir)
     if resolved_project and (resolved_project / "chart-test").is_dir():
@@ -305,8 +305,9 @@ def dashboard(
     env = os.environ.copy()
 
     if reports_dir:
-        env["REPORTS_DIR"] = reports_dir
-        _debug(f"REPORTS_DIR={reports_dir}")
+        # build-dashboard.sh cds into the engine, so hand it an absolute path.
+        env["REPORTS_DIR"] = str(_resolve_reports_dir(reports_dir, project_dir))
+        _debug(f"REPORTS_DIR={env['REPORTS_DIR']}")
 
     resolved_project = _resolve_project_dir(project_dir)
     if resolved_project:

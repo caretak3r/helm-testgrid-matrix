@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
+from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
 from helm_testgrid_matrix.flags import (
     CLUSTER_NAME_PATTERN,
     FLAG_TO_ENV,  # noqa: F401 — documented mapping for VAL-CLI-022
@@ -265,7 +266,7 @@ def _build_env(
     if suite:
         env["SUITE"] = suite
     if reports_dir:
-        env["REPORTS_DIR"] = reports_dir
+        env["REPORTS_DIR"] = str(_resolve_reports_dir(reports_dir, str(project_dir)))
 
     _debug(f"PROVIDER={env['PROVIDER']}")
     _debug(f"NUM_AGENTS={env['NUM_AGENTS']}")

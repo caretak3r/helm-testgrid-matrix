@@ -1211,6 +1211,31 @@ class TestScaffoldNeutral:
         fixture = project / "chart-test/fixtures/certificates/cert-manager-values.yaml"
         assert yaml.safe_load(fixture.read_text())["chartTestSwarm"]["enabled"] is True
 
+    def test_unreadable_chart_file_keeps_the_key(self, tmp_path: Path) -> None:
+        project = _init_project(tmp_path)
+        templates = project / "chart" / "templates"
+        templates.mkdir()
+        (templates / "bad.yaml").write_bytes(b"\xff\xfe")
+        result = runner.invoke(
+            app, ["new", "certificates/cert-manager", "--project-dir", str(project)]
+        )
+        assert result.exit_code == 0, result.output
+        fixture = project / "chart-test/fixtures/certificates/cert-manager-values.yaml"
+        assert yaml.safe_load(fixture.read_text())["chartTestSwarm"]["enabled"] is True
+
+    def test_non_utf8_scenario_file_is_skipped(self, tmp_path: Path) -> None:
+        project = _init_project(tmp_path)
+        scenarios = project / "chart-test" / "scenarios"
+        (scenarios / "a-bad.yaml").write_bytes(b"\xff\xfe")
+        result = runner.invoke(
+            app, ["new", "certificates/cert-manager", "--project-dir", str(project)]
+        )
+        assert result.exit_code == 0, result.output
+        scenario = yaml.safe_load(
+            (scenarios / "certificates/certificates-cert-manager.yaml").read_text()
+        )
+        assert scenario["product"]["namespace"] == "myapp"
+
     def test_most_frequent_existing_namespace_wins(self, tmp_path: Path) -> None:
         project = _init_project(tmp_path)
         scenarios = project / "chart-test" / "scenarios"

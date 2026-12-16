@@ -274,7 +274,7 @@ def _product_namespace(project_root: Path, scenarios_dir: Path, chart: str) -> s
     for path in sorted(scenarios_dir.rglob("*.y*ml")):
         try:
             doc = yaml.safe_load(path.read_text())
-        except (OSError, yaml.YAMLError):
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
             continue
         product = doc.get("product") if isinstance(doc, dict) else None
         ns = product.get("namespace") if isinstance(product, dict) else None
@@ -291,7 +291,7 @@ def _chart_wants_gate(project_root: Path, chart: str) -> bool:
     """Whether the fixture gets ``chartTestSwarm.enabled``.
 
     Omitted only when the project chart can be read and never mentions the key; with no
-    chart to read there is no evidence, so the historical output stays.
+    chart to read, or a file that cannot be read, there is no evidence, so the key stays.
     """
     chart_dir = project_root / chart
     if not (chart_dir / "Chart.yaml").is_file():
@@ -302,7 +302,7 @@ def _chart_wants_gate(project_root: Path, chart: str) -> bool:
             if path.is_file() and "chartTestSwarm" in path.read_text():
                 return True
         except (OSError, UnicodeDecodeError):
-            continue
+            return True
     return False
 
 

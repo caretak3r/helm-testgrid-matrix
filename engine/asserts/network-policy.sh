@@ -154,6 +154,14 @@ check_live_network_policy() {
     if [ "$instance_label" = "$RELEASE" ]; then
       release_matching=$((release_matching + 1))
       matching_names="${matching_names}  NetworkPolicy/$np_name selects release '$RELEASE'"$'\n'
+    else
+      local podsel_len
+      podsel_len=$(printf '%s' "$np_yaml" | yq ".items[$i].spec.podSelector | length" 2>/dev/null || echo "-1")
+      if [ "$podsel_len" = "0" ]; then
+        echo "  NetworkPolicy/$np_name: empty podSelector (selects all pods in namespace — weakly scoped)" >&2
+        release_matching=$((release_matching + 1))
+        matching_names="${matching_names}  NetworkPolicy/$np_name selects all pods (empty podSelector)"$'\n'
+      fi
     fi
     i=$((i + 1))
   done

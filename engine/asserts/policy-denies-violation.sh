@@ -42,13 +42,12 @@ source "$SCRIPT_DIR/lib/assert-helpers.sh"
 
 SCENARIO="$1"; IDX="$2"
 
-NS=$(yq ".asserts[$IDX].namespace" "$SCENARIO")
 RELEASE="${RELEASE:-$(yq '.product.release' "$SCENARIO")}"
 POLICY_TYPE=$(yq ".asserts[$IDX].policy_type // \"kyverno\"" "$SCENARIO")
 VIOLATING_FIXTURE=$(yq ".asserts[$IDX].violating_fixture" "$SCENARIO")
 COMPLIANT_FIXTURE=$(yq ".asserts[$IDX].compliant_fixture" "$SCENARIO")
 POLICY_NAME=$(yq ".asserts[$IDX].policy_name // \"\"" "$SCENARIO")
-POLICY_NS=$(yq ".asserts[$IDX].policy_namespace // \"${NS}\"" "$SCENARIO")
+POLICY_NS=$(yq ".asserts[$IDX].policy_namespace // \"\"" "$SCENARIO")
 PTIMEOUT=$(yq ".asserts[$IDX].timeout // \"120s\"" "$SCENARIO")
 
 kubectl_args=()
@@ -178,13 +177,9 @@ VIOLATING_EXIT=$?
 set -e
 
 if [ "$VIOLATING_EXIT" -ne 0 ]; then
-  # Build a regex from the policy name and known denial tokens.
-  # Match: 'denied', the webhook service (e.g. 'validate.kyverno.svc'),
-  # or the policy name.
+  # Regex of known denial tokens: 'denied', the webhook service
+  # (e.g. 'validate.kyverno.svc'). The policy name is matched literally below.
   deny_pattern="denied|admission webhook"
-  if [ -n "${POLICY_NAME}" ]; then
-    deny_pattern="${deny_pattern}|${POLICY_NAME}"
-  fi
   # Add engine-specific webhook service patterns
   case "${POLICY_TYPE}" in
     kyverno)   deny_pattern="${deny_pattern}|kyverno\.svc" ;;
@@ -192,7 +187,10 @@ if [ "$VIOLATING_EXIT" -ne 0 ]; then
     vap)       deny_pattern="${deny_pattern}|validatingadmissionpolicy" ;;
   esac
 
-  if echo "${VIOLATING_STDERR}" | grep -qiE "${deny_pattern}"; then
+  _denied=0
+  if echo "${VIOLATING_STDERR}" | grep -qiE "${deny_pattern}"; then _denied=1; fi
+  if [ -n "${POLICY_NAME}" ] && echo "${VIOLATING_STDERR}" | grep -qiF -- "${POLICY_NAME}"; then _denied=1; fi
+  if [ "${_denied}" -eq 1 ]; then
     echo "PASS: violating fixture was DENIED by admission webhook"
   else
     echo "FAIL: violating fixture apply failed (exit ${VIOLATING_EXIT}) but stderr does not match an admission denial pattern — may be an unrelated error" >&2

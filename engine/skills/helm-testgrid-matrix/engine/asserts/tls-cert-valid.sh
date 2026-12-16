@@ -33,7 +33,8 @@
 #   port        — optional, HTTPS port (default 443)
 #   expected_status — optional, expected HTTP status (default 200)
 #   curl_image  — optional, curl image for probing
-#   timeout     — optional, per-probe timeout (default "60s")
+#   timeout     — optional, convergence budget for the HTTPS probe (default "60s")
+#   retries     — optional, retries after the initial probe (default 0)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,6 +51,15 @@ TLS_PORT=$(yq ".asserts[$IDX].port // 443" "$SCENARIO")
 EXPECTED_STATUS=$(yq ".asserts[$IDX].expected_status // 200" "$SCENARIO")
 CURL_IMAGE=$(yq ".asserts[$IDX].curl_image // \"quay.io/curl/curl:8.20.0\"" "$SCENARIO")
 PTIMEOUT=$(yq ".asserts[$IDX].timeout // \"60s\"" "$SCENARIO")
+RETRIES=$(yq ".asserts[$IDX].retries // 0" "$SCENARIO")
+case "$RETRIES" in ''|*[!0-9]*) RETRIES=0 ;; esac
+TIMEOUT_SECONDS=$(jq -nr --arg duration "$PTIMEOUT" '
+  if $duration | test("^[0-9]+$") then $duration | tonumber
+  elif $duration | test("^([0-9]+[hms])+$") then
+    [$duration | scan("([0-9]+)([hms])")
+      | (.[0] | tonumber) * ({"h":3600,"m":60,"s":1}[.[1]])] | add
+  else error("timeout must use seconds, minutes, or hours") end
+') || exit 1
 
 kubectl_args=()
 if [ -n "${KUBE_CONTEXT:-}" ]; then
@@ -174,41 +184,57 @@ PROBE_POD="ct-tcv-$$"
 CA_BASE64=""
 CA_BASE64=$(base64 < "$TMPDIR/ca.crt" | tr -d '\n' 2>/dev/null || echo "")
 
-# Launch probe pod without -i (avoids stdin-attachment races that lose stdout).
-# Capture output via kubectl logs after the pod completes — more reliable than -i --rm.
-# Pre-delete any stale pod with the same name.
-kctl -n "${NS}" delete pod "${PROBE_POD}" --now --ignore-not-found >/dev/null 2>&1 || true
-# shellcheck disable=SC2016  # in-pod script is static on purpose: $1..$3 expand in the pod, scenario values arrive as argv
-kctl -n "${NS}" run "${PROBE_POD}" --restart=Never \
-  --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" -- \
-  sh -c 'printf "%s" "$1" | base64 -d > /tmp/ca.crt 2>/dev/null && \
-    curl -s -o /dev/null -w "%{http_code}" --cacert /tmp/ca.crt --max-time 15 \
-    --resolve "$2" "https://$3/"' \
-  sh "${CA_BASE64}" "${TLS_HOST}:${TLS_PORT}:${SVC_IP}" "${TLS_HOST}:${TLS_PORT}" \
-  >/dev/null 2>&1 || true
-
-# Poll until the pod reaches a terminal phase (up to 90s)
-_wait_s=0
-while [ "$_wait_s" -lt 90 ]; do
-  _phase=$(kctl -n "${NS}" get pod "${PROBE_POD}" -o jsonpath='{.status.phase}' 2>/dev/null || echo "Pending")
-  if [ "$_phase" = "Succeeded" ] || [ "$_phase" = "Failed" ]; then
-    break
-  fi
-  sleep 2
-  _wait_s=$((_wait_s + 2))
-done
-
-# Retrieve pod logs (curl wrote the HTTP code to stdout)
+PROBE_STARTED=$SECONDS
 CURL_RAW=""
-CURL_RAW=$(kctl -n "${NS}" logs "${PROBE_POD}" 2>/dev/null || echo "")
-[ -z "$CURL_RAW" ] && CURL_RAW="000"
+HTTP_CODE="000"
 
-# Cleanup probe pod
-kctl -n "${NS}" delete pod "${PROBE_POD}" --now --ignore-not-found >/dev/null 2>&1 || true
+# One probe attempt; returns 0 only when the expected status came back.
+probe_tls_settled() {
+  local remaining=$((TIMEOUT_SECONDS - (SECONDS - PROBE_STARTED)))
+  [ "$remaining" -gt 0 ] || return 1
 
-HTTP_CODE=""
-HTTP_CODE=$(printf '%s' "$CURL_RAW" | grep -oE '[0-9]{3}' | tail -1 || true)
-[ -z "$HTTP_CODE" ] && HTTP_CODE="000"
+  # Launch probe pod without -i (avoids stdin-attachment races that lose stdout).
+  # Capture output via kubectl logs after the pod completes — more reliable than -i --rm.
+  # Pre-delete any stale pod with the same name.
+  kctl -n "${NS}" delete pod "${PROBE_POD}" --now --ignore-not-found >/dev/null 2>&1 || true
+  # shellcheck disable=SC2016  # in-pod script is static on purpose: $1..$3 expand in the pod, scenario values arrive as argv
+  kctl -n "${NS}" run "${PROBE_POD}" --restart=Never \
+    --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" -- \
+    sh -c 'printf "%s" "$1" | base64 -d > /tmp/ca.crt 2>/dev/null && \
+      curl -s -o /dev/null -w "%{http_code}" --cacert /tmp/ca.crt --max-time 15 \
+      --resolve "$2" "https://$3/"' \
+    sh "${CA_BASE64}" "${TLS_HOST}:${TLS_PORT}:${SVC_IP}" "${TLS_HOST}:${TLS_PORT}" \
+    >/dev/null 2>&1 || true
+
+  # Poll until the pod reaches a terminal phase (bounded by the remaining budget)
+  local wait_s=0 phase
+  while [ "$wait_s" -lt "$remaining" ]; do
+    phase=$(kctl -n "${NS}" get pod "${PROBE_POD}" -o jsonpath='{.status.phase}' 2>/dev/null || echo "Pending")
+    if [ "$phase" = "Succeeded" ] || [ "$phase" = "Failed" ]; then
+      break
+    fi
+    sleep 2
+    wait_s=$((wait_s + 2))
+  done
+
+  # Retrieve pod logs (curl wrote the HTTP code to stdout)
+  CURL_RAW=$(kctl -n "${NS}" logs "${PROBE_POD}" 2>/dev/null || echo "")
+  [ -n "$CURL_RAW" ] || CURL_RAW="000"
+
+  # Cleanup probe pod
+  kctl -n "${NS}" delete pod "${PROBE_POD}" --now --ignore-not-found >/dev/null 2>&1 || true
+
+  HTTP_CODE=$(printf '%s' "$CURL_RAW" | grep -oE '[0-9]{3}' | tail -1 || true)
+  [ -n "$HTTP_CODE" ] || HTTP_CODE="000"
+  [ "$HTTP_CODE" = "$EXPECTED_STATUS" ]
+}
+
+if ! probe_tls_settled; then
+  remaining=$((TIMEOUT_SECONDS - (SECONDS - PROBE_STARTED)))
+  if [ "$RETRIES" -gt 0 ] && [ "$remaining" -gt 0 ]; then
+    wait_with_backoff "$((10#$RETRIES - 1))" "$remaining" -- probe_tls_settled || true
+  fi
+fi
 
 if [ "$HTTP_CODE" = "000" ]; then
   echo "FAIL: HTTPS probe returned '${CURL_RAW}' — could not connect or parse HTTP status code" >&2

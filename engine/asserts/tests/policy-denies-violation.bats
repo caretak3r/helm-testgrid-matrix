@@ -386,3 +386,67 @@ SCRIPT
   count=$(grep -cE '\$\{?RELEASE\}?|\$\{?NS\}?|\$\{?NAMESPACE\}?' "$ASSERTS_DIR/policy-denies-violation.sh" 2>/dev/null)
   [ "${count:-0}" -gt 0 ]
 }
+
+# ═══════════════════════════════════════════════════════════════════════
+# Phase 0 namespace defaults + literal policy_name matching
+# ═══════════════════════════════════════════════════════════════════════
+
+# Scenario without policy_namespace; optional 3rd arg adds policy_name.
+make_scenario_nopolicyns() {
+  local policy_type="$1" policy_name="${2:-}"
+  make_scenario pdv-test "$policy_type"
+  [ -n "$policy_name" ] && echo "    policy_name: \"${policy_name}\""
+  return 0
+}
+
+# kubectl stub: logs every call; violating apply prints $1 to stderr and exits 1.
+stub_kubectl_logging() {
+  export KUBECTL_LOG="$TEST_TMPDIR/kubectl.log"
+  cat > "$STUB_BIN/kubectl" <<SCRIPT
+#!/usr/bin/env bash
+echo "\$*" >> "$KUBECTL_LOG"
+case "\$*" in
+  *"apply --dry-run=server"*"test-violating"*) echo "$1" >&2; exit 1 ;;
+  *) exit 0 ;;
+esac
+SCRIPT
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+@test "policy-denies-violation Phase 0 waits in the kyverno namespace by default" {
+  stub_kubectl_logging "Error from server (Forbidden): admission webhook denied"
+  local s="$TEST_TMPDIR/pdv-ns-kyverno.yaml"
+  make_scenario_nopolicyns kyverno > "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  grep -qF -- "-n kyverno wait pod" "$KUBECTL_LOG"
+}
+
+@test "policy-denies-violation Phase 0 waits in gatekeeper-system by default" {
+  stub_kubectl_logging "Error from server (Forbidden): admission webhook denied"
+  local s="$TEST_TMPDIR/pdv-ns-gatekeeper.yaml"
+  make_scenario_nopolicyns gatekeeper > "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  grep -qF -- "-n gatekeeper-system wait pod" "$KUBECTL_LOG"
+}
+
+@test "policy-denies-violation policy_name is matched literally, not as a regex" {
+  stub_kubectl_logging "Error from server: myXpolicy exploded"
+  local s="$TEST_TMPDIR/pdv-name-regex.yaml"
+  make_scenario_nopolicyns kyverno "my.policy" > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"violating_unrelated_error"* ]]
+}
+
+@test "policy-denies-violation detects a denial naming the literal policy_name" {
+  stub_kubectl_logging "Error from server: blocked by my.policy"
+  local s="$TEST_TMPDIR/pdv-name-literal.yaml"
+  make_scenario_nopolicyns kyverno "my.policy" > "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"violating fixture was DENIED"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}

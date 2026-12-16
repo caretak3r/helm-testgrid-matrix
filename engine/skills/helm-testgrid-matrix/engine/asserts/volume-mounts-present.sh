@@ -120,6 +120,10 @@ check_rendered_volume_mounts() {
           # Verify the volume name exists in .spec.template.spec.volumes
           local backing_vol
           backing_vol=$(yq "select(di == $di) | .spec.template.spec.volumes[] | select(.name == \"$vm_name\") | .name" "$rendered_file" 2>/dev/null || echo "")
+          # StatefulSet mounts may be backed by a volumeClaimTemplate instead of a pod volume
+          if [ -z "$backing_vol" ] && [ "$kind_val" = "StatefulSet" ]; then
+            backing_vol=$(yq "select(di == $di) | .spec.volumeClaimTemplates[] | select(.metadata.name == \"$vm_name\") | .metadata.name" "$rendered_file" 2>/dev/null || echo "")
+          fi
           if [ -z "$backing_vol" ]; then
             echo "  $kind_val/$name_val container/$ctr_name: volumeMount '$vm_name' (mountPath=$vm_path) has no matching volume in spec.template.spec.volumes" >&2
             fail_count=$((fail_count + 1))
@@ -193,15 +197,18 @@ check_live_volume_mounts() {
 
   local release_sel="app.kubernetes.io/instance=${RELEASE}"
 
-  # Step 1 (L1): Check volumeMount field presence on live Deployment specs
+  # Step 1 (L1): Check volumeMount field presence on live workload specs (Deployment, StatefulSet, DaemonSet)
   local dep_yaml
-  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy -n "$NS" -l "$release_sel" -o yaml 2>/dev/null || echo "items: []")
+  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy,statefulset,daemonset -n "$NS" -l "$release_sel" -o yaml 2>/dev/null || echo "items: []")
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   local i=0
   while [ "$i" -lt "$dep_count" ]; do
     local dname
     dname=$(printf '%s' "$dep_yaml" | yq ".items[$i].metadata.name // \"\"" 2>/dev/null || echo "")
+    local wkind
+    wkind=$(printf '%s' "$dep_yaml" | yq ".items[$i].kind // \"Deployment\"" 2>/dev/null || echo "Deployment")
+    echo "  checking $wkind/$dname"
     workload_count=$((workload_count + 1))
 
     local ctr_count; ctr_count=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers | length" 2>/dev/null || echo "0")
@@ -213,7 +220,7 @@ check_live_volume_mounts() {
         local vm_present
         vm_present=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers[$ci].volumeMounts // null" 2>/dev/null || echo "null")
         if [ "$vm_present" = "null" ] || [ -z "$vm_present" ]; then
-          echo "  Deployment/$dname container/$ctr_name: missing volumeMounts" >&2
+          echo "  $wkind/$dname container/$ctr_name: missing volumeMounts" >&2
           fail_count=$((fail_count + 1))
         fi
 
@@ -229,8 +236,11 @@ check_live_volume_mounts() {
             vm_path=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers[$ci].volumeMounts[$vi].mountPath // \"\"" 2>/dev/null || echo "")
             local backing_vol
             backing_vol=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.volumes[] | select(.name == \"$vm_name\") | .name" 2>/dev/null || echo "")
+            if [ -z "$backing_vol" ] && [ "$wkind" = "StatefulSet" ]; then
+              backing_vol=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.volumeClaimTemplates[] | select(.metadata.name == \"$vm_name\") | .metadata.name" 2>/dev/null || echo "")
+            fi
             if [ -z "$backing_vol" ]; then
-              echo "  Deployment/$dname container/$ctr_name: volumeMount '$vm_name' (mountPath=$vm_path) has no matching volume" >&2
+              echo "  $wkind/$dname container/$ctr_name: volumeMount '$vm_name' (mountPath=$vm_path) has no matching volume" >&2
               fail_count=$((fail_count + 1))
             fi
             vi=$((vi + 1))
@@ -240,7 +250,7 @@ check_live_volume_mounts() {
         local vm_present
         vm_present=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers[$ci].volumeMounts // null" 2>/dev/null || echo "null")
         if [ "$vm_present" != "null" ] && [ -n "$vm_present" ]; then
-          echo "  Deployment/$dname container/$ctr_name: unexpected volumeMounts present" >&2
+          echo "  $wkind/$dname container/$ctr_name: unexpected volumeMounts present" >&2
           fail_count=$((fail_count + 1))
         fi
       fi

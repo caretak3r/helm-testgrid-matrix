@@ -54,17 +54,41 @@ setup() {
   done
 }
 
-@test "ci templates: optional Docker Hub login is guarded and runs before the swarm step" {
+@test "ci templates: Docker Hub secrets reach only the login step, which is a no-op without them" {
   for f in "$ENGINE_DIR"/templates/ci/github-*.yml; do
-    # yq prints the step index of each name; the login must exist and come first.
     login="$(yq '.jobs.swarm.steps | to_entries | .[] | select(.value.name == "Log in to Docker Hub (optional)") | .key' "$f")"
     run_idx="$(yq '.jobs.swarm.steps | to_entries | .[] | select(.value.name == "Run swarm*") | .key' "$f")"
     [ -n "$login" ] || { echo "$f: no Docker Hub login step" >&2; return 1; }
     [ "$login" -lt "$run_idx" ] || { echo "$f: login step is not before the swarm step" >&2; return 1; }
-    guard="$(yq ".jobs.swarm.steps[$login].if" "$f")"
-    [ "$guard" = "env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''" ] \
-      || { echo "$f: login step guard is '$guard'" >&2; return 1; }
-    [ "$(yq '.jobs.swarm.env.DOCKERHUB_TOKEN' "$f")" = '${{ secrets.DOCKERHUB_TOKEN }}' ] \
-      || { echo "$f: DOCKERHUB_TOKEN is not mapped from secrets" >&2; return 1; }
+    [ "$(yq ".jobs.swarm.env | has(\"DOCKERHUB_TOKEN\") or has(\"DOCKERHUB_USERNAME\")" "$f")" = false ] \
+      || { echo "$f: Docker Hub secrets are in the job env" >&2; return 1; }
+    [ "$(yq ".jobs.swarm.steps[$login].env.DOCKERHUB_TOKEN" "$f")" = '${{ secrets.DOCKERHUB_TOKEN }}' ] \
+      || { echo "$f: login step env lacks DOCKERHUB_TOKEN" >&2; return 1; }
+    [ "$(yq ".jobs.swarm.steps[$login].env.DOCKERHUB_USERNAME" "$f")" = '${{ secrets.DOCKERHUB_USERNAME }}' ] \
+      || { echo "$f: login step env lacks DOCKERHUB_USERNAME" >&2; return 1; }
+    [ "$(yq ".jobs.swarm.steps[$login] | has(\"if\")" "$f")" = false ] \
+      || { echo "$f: login step must guard in the shell, not with if" >&2; return 1; }
+
+    # Run the step's script with a stub docker that logs its calls.
+    yq ".jobs.swarm.steps[$login].run" "$f" > "$BATS_TEST_TMPDIR/login.sh"
+    mkdir -p "$BATS_TEST_TMPDIR/bin"
+    printf '#!/bin/sh\necho "$@" >> "%s/docker.calls"\ncat >/dev/null\nexit 1\n' \
+      "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/bin/docker"
+    chmod +x "$BATS_TEST_TMPDIR/bin/docker"
+    rm -f "$BATS_TEST_TMPDIR/docker.calls"
+
+    for empty in "u:" ":t" ":"; do   # any missing credential skips the login
+      PATH="$BATS_TEST_TMPDIR/bin:$PATH" DOCKERHUB_USERNAME="${empty%%:*}" DOCKERHUB_TOKEN="${empty#*:}" \
+        run bash -e "$BATS_TEST_TMPDIR/login.sh"
+      [ "$status" -eq 0 ] || { echo "$f: empty credentials ($empty) exit $status" >&2; return 1; }
+      [[ "$output" == *"No Docker Hub credentials are set. The job continues without a login."* ]]
+      [ ! -e "$BATS_TEST_TMPDIR/docker.calls" ] || { echo "$f: docker called without credentials" >&2; return 1; }
+    done
+
+    PATH="$BATS_TEST_TMPDIR/bin:$PATH" DOCKERHUB_USERNAME=u DOCKERHUB_TOKEN=secret-t \
+      run bash -e "$BATS_TEST_TMPDIR/login.sh"
+    grep -qx 'login -u u --password-stdin' "$BATS_TEST_TMPDIR/docker.calls" \
+      || { echo "$f: docker login not called as expected" >&2; return 1; }
+    [[ "$output" != *secret-t* ]]
   done
 }

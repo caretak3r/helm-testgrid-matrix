@@ -81,8 +81,11 @@ often reach that limit.
 
 Cure: make a Docker Hub access token. Add two repository secrets, `DOCKERHUB_USERNAME`
 and `DOCKERHUB_TOKEN`. Each template has a step `Log in to Docker Hub (optional)` before
-the first step that creates a cluster. The step runs only when both secrets are set.
-Without the secrets, the step is skipped and the job is unchanged.
+the first step that creates a cluster. Only that step gets the two secrets, in its own
+`env`. When one of them is empty, the step prints a message and exits 0, and the job is
+unchanged. Otherwise it runs `docker login --password-stdin`. `docker login` keeps the
+credential in the Docker configuration of the runner until the job ends. The token is never
+printed.
 
 ## Secrets
 

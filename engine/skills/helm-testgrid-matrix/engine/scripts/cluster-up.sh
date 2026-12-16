@@ -136,7 +136,7 @@ case "$PROVIDER" in
     # ---- Cilium CNI support ----
     if [ "${CTS_CNI:-}" = "cilium" ]; then
       if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
-        echo "==> kind cluster '$CLUSTER_NAME' already exists (CNI: Cilium)"
+        echo "==> kind cluster '$CLUSTER_NAME' already exists (CNI: Cilium) — re-verifying"
       else
         # With disableDefaultCNI:true in the kind config, nodes never become
         # Ready until a CNI is installed. Create WITHOUT --wait so kind does
@@ -146,7 +146,12 @@ case "$PROVIDER" in
         [ -n "$KIND_CONFIG" ] && args+=(--config "$KIND_CONFIG")
         [ -n "$K8S_VERSION" ] && args+=(--image "kindest/node:${K8S_VERSION}")
         kind create cluster "${args[@]}"
-
+      fi
+      cilium_context="kind-${CLUSTER_NAME}"
+      # Pinned to the kind context. This block runs only in the kind branch, so it never reaches a cloud cluster (VAL-CLOUDX-015).
+      kubectl_ctx() { kubectl --context "$cilium_context" "$@"; }
+      # Install Cilium if the daemonset is absent (fresh create OR half-created cluster)
+      if ! kubectl_ctx -n kube-system get ds cilium >/dev/null 2>&1; then
         # Resolve the control-plane IP on the kind docker network.
         # Cilium kube-proxy replacement needs the real API server host, not 127.0.0.1.
         _cp_ip=$(docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' "${CLUSTER_NAME}-control-plane" 2>/dev/null || echo "")
@@ -159,17 +164,15 @@ case "$PROVIDER" in
         echo "==> Resolved control-plane IP for Cilium: $K8S_SERVICE_HOST"
 
         # Install Cilium as the CNI (must happen BEFORE node-ready wait)
-        bash "$SCRIPT_DIR/lib/install-cilium.sh"
-
-        cilium_context="kind-${CLUSTER_NAME}"
-        kubectl config use-context "$cilium_context" >/dev/null
-
-        # Wait for Cilium daemonset, then all nodes to become Ready
-        echo "==> Waiting for Cilium daemonset rollout..."
-        kubectl -n kube-system rollout status ds/cilium --timeout=5m
-        echo "==> Waiting for all nodes to become Ready..."
-        kubectl wait --for=condition=Ready nodes --all --timeout=5m
+        CLUSTER_NAME="$CLUSTER_NAME" bash "$SCRIPT_DIR/lib/install-cilium.sh"
       fi
+      kubectl config use-context "$cilium_context" >/dev/null
+
+      # Wait for Cilium daemonset, then all nodes to become Ready
+      echo "==> Waiting for Cilium daemonset rollout..."
+      kubectl_ctx -n kube-system rollout status ds/cilium --timeout=5m
+      echo "==> Waiting for all nodes to become Ready..."
+      kubectl_ctx wait --for=condition=Ready nodes --all --timeout=5m
       CONTEXT="kind-${CLUSTER_NAME}"
       # Set context for the duration of this script's execution
       kubectl config use-context "$CONTEXT" >/dev/null

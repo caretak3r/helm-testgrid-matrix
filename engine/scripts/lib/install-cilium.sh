@@ -2,11 +2,12 @@
 # Install Cilium as the cluster CNI in kube-proxy replacement mode.
 # Invoked by cluster-up.sh when CTS_CNI=cilium (kind only).
 #
-# Expects: CTS_CNI_VERSION, CTS_CNI_KPR, CTS_CNI_VALUES, K8S_SERVICE_HOST
+# Expects: CTS_CNI_VERSION, CTS_CNI_KPR, CTS_CNI_VALUES, K8S_SERVICE_HOST, CLUSTER_NAME
 #   CTS_CNI_VERSION  — explicit Cilium chart version (takes precedence)
 #   CTS_CNI_KPR      — kube-proxy replacement flag (default: true)
 #   CTS_CNI_VALUES   — optional path to Cilium helm values file
 #   K8S_SERVICE_HOST — control-plane IP on the kind docker network
+#   CLUSTER_NAME     — kind cluster name; helm is pinned to context kind-<CLUSTER_NAME>
 #
 # Version resolution: CTS_CNI_VERSION → merged versions.yaml cni.cilium.version → fallback 1.19.4
 set -euo pipefail
@@ -76,8 +77,16 @@ if [ -z "$SVC_HOST" ]; then
   exit 1
 fi
 
+# Never install into whatever context happens to be current.
+if [ -z "${CLUSTER_NAME:-}" ]; then
+  echo "ERROR: CLUSTER_NAME is not set — refusing to install Cilium into the current kube context." >&2
+  echo "       cluster-up.sh must pass the kind cluster name so helm is pinned to kind-<CLUSTER_NAME>." >&2
+  exit 1
+fi
+
 helm_args=(
   upgrade --install cilium cilium/cilium
+  --kube-context "kind-${CLUSTER_NAME}"
   --version "$CILIUM_VERSION"
   --namespace kube-system
   --set "kubeProxyReplacement=$CILIUM_KPR"

@@ -45,7 +45,7 @@ create_fake_bin_dir() {
 #!/usr/bin/env bash
 echo "kind $*" >> "${FAKE_BIN_DIR}/calls.log"
 case "$1" in
-  "get") echo "" ;;  # no clusters by default
+  "get") echo "${FAKE_KIND_CLUSTERS:-}" ;;  # no clusters by default
   "create") exit 0 ;;
   *) exit 0 ;;
 esac
@@ -56,6 +56,10 @@ KIND_EOF
   cat > "$fake_dir/kubectl" <<'KUBECTL_EOF'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "${FAKE_BIN_DIR}/calls.log"
+# FAKE_NO_CILIUM_DS=1: the cilium daemonset does not exist yet
+if [ "${FAKE_NO_CILIUM_DS:-}" = "1" ] && [[ "$*" == *"get ds cilium"* ]]; then
+  exit 1
+fi
 exit 0
 KUBECTL_EOF
   chmod +x "$fake_dir/kubectl"
@@ -72,6 +76,8 @@ HELM_EOF
   cat > "$fake_dir/docker" <<'DOCKER_EOF'
 #!/usr/bin/env bash
 echo "docker $*" >> "${FAKE_BIN_DIR}/calls.log"
+# `docker info` (daemon preflight) succeeds
+[ "$1" = "info" ] && exit 0
 # Return a fake IP for control-plane inspect
 if [[ "$*" == *"inspect"* ]]; then
   echo "172.18.0.2"
@@ -284,6 +290,9 @@ EOF
   }
   grep -q 'ipam.mode=kubernetes' "$CANONICAL_INSTALL_CILIUM" || {
     echo "ERROR: missing ipam.mode=kubernetes" >&2; false
+  }
+  grep -q -- '--kube-context "kind-${CLUSTER_NAME}"' "$CANONICAL_INSTALL_CILIUM" || {
+    echo "ERROR: missing --kube-context pin" >&2; false
   }
 }
 
@@ -798,4 +807,74 @@ echo \"IP:\$_cp_ip\"
   echo "$output" | grep -q "IP:172.18.0.2" || {
     echo "ERROR: docker inspect stub didn't return expected IP, got: $output" >&2; false
   }
+}
+
+# ---------------------------------------------------------------------------
+# Group 8: context pinning + re-verification (u1u.23)
+# ---------------------------------------------------------------------------
+
+# Run the real cluster-up.sh (kind + CTS_CNI=cilium) against stubs.
+# Sets FAKE_BIN_DIR/LOG; callers export FAKE_KIND_CLUSTERS / FAKE_NO_CILIUM_DS first.
+_run_cilium_cluster_up() {
+  local tmpdir
+  tmpdir=$(mktemp -d "$TMPDIR/cilium-up-XXXXX")
+  _CILIUM_TEMPFILES+=("$tmpdir")
+  FAKE_BIN_DIR="$tmpdir/fake-bin"
+  create_fake_bin_dir "$FAKE_BIN_DIR"
+  : > "$FAKE_BIN_DIR/calls.log"
+  LOG="$FAKE_BIN_DIR/calls.log"
+  export FAKE_BIN_DIR
+  CTX="kind-helm-testgrid-matrix-cilium-test"
+  run env PATH="$FAKE_BIN_DIR:$PATH" CLUSTER_NAME=helm-testgrid-matrix-cilium-test \
+    PROVIDER=kind CTS_CNI=cilium CTS_CNI_VERSION=1.19.4 K8S_VERSION=v1.31.0 \
+    CTS_NO_CONTEXT_RESTORE=1 "$BASH" "$CANONICAL_CLUSTER_UP"
+}
+
+_assert_cilium_waits_pinned() {
+  [ "$(grep -c "^kubectl --context $CTX -n kube-system rollout status ds/cilium" "$LOG")" -eq 1 ]
+  [ "$(grep -c "^kubectl --context $CTX wait --for=condition=Ready nodes --all" "$LOG")" -eq 1 ]
+}
+
+@test "existing cluster without cilium ds: installs Cilium pinned to kind context and runs both waits" {
+  export FAKE_KIND_CLUSTERS="helm-testgrid-matrix-cilium-test" FAKE_NO_CILIUM_DS=1
+  _run_cilium_cluster_up
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [ "$(grep -c '^kind create' "$LOG")" -eq 0 ]
+  [ "$(grep -c "^helm upgrade --install cilium .*--kube-context $CTX " "$LOG")" -eq 1 ]
+  _assert_cilium_waits_pinned
+}
+
+@test "existing cluster with cilium ds: no helm install, both waits still run" {
+  export FAKE_KIND_CLUSTERS="helm-testgrid-matrix-cilium-test"
+  unset FAKE_NO_CILIUM_DS
+  _run_cilium_cluster_up
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [ "$(grep -c "^kubectl --context $CTX -n kube-system get ds cilium" "$LOG")" -eq 1 ]
+  [ "$(grep -c '^helm upgrade --install' "$LOG")" -eq 0 ]
+  _assert_cilium_waits_pinned
+}
+
+@test "fresh cluster: creates, installs Cilium pinned to kind context, runs both waits" {
+  export FAKE_KIND_CLUSTERS="" FAKE_NO_CILIUM_DS=1
+  _run_cilium_cluster_up
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [ "$(grep -c '^kind create cluster' "$LOG")" -eq 1 ]
+  [ "$(grep -c "^helm upgrade --install cilium .*--kube-context $CTX " "$LOG")" -eq 1 ]
+  _assert_cilium_waits_pinned
+}
+
+@test "install-cilium.sh without CLUSTER_NAME fails and never runs helm upgrade" {
+  local tmpdir
+  tmpdir=$(mktemp -d "$TMPDIR/cilium-noname-XXXXX")
+  _CILIUM_TEMPFILES+=("$tmpdir")
+  FAKE_BIN_DIR="$tmpdir/fake-bin"
+  create_fake_bin_dir "$FAKE_BIN_DIR"
+  : > "$FAKE_BIN_DIR/calls.log"
+  export FAKE_BIN_DIR
+
+  run env -u CLUSTER_NAME PATH="$FAKE_BIN_DIR:$PATH" K8S_SERVICE_HOST=172.18.0.2 \
+    CTS_CNI_VERSION=1.19.4 bash "$CANONICAL_INSTALL_CILIUM"
+  [ "$status" -eq 1 ]
+  [ "$(echo "$output" | grep -c 'CLUSTER_NAME is not set')" -eq 1 ]
+  [ "$(grep -c '^helm upgrade' "$FAKE_BIN_DIR/calls.log")" -eq 0 ]
 }

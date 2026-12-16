@@ -365,3 +365,26 @@ EOF
   # authored_only may only name mapped primers
   [ "$(comm -23 <(yq '.authored_only[]' "$MAP" | sort) <(echo "$mapped"))" = "" ]
 }
+
+@test "a comment-only template does not stop the scan or hide the other templates" {
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: demo\n' > "$CHART/templates/deployment.yaml"
+  printf '# nothing to render here\n' > "$CHART/templates/notes.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.kinds' <<<"$output")" = '["Deployment"]' ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["workload"]' ]
+}
+
+@test "a chart whose only template has no top-level kind scans cleanly with no kinds" {
+  printf '{{- include "demo.thing" . }}\n' > "$CHART/templates/thing.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.kinds, .signals, .integrations]' <<<"$output")" = '[[],[],[]]' ]
+}
+
+@test "a kind nested in a List wrapper is not read as a top-level kind" {
+  printf 'apiVersion: v1\nkind: List\nitems:\n  - kind: ConfigMap\n    metadata:\n      name: demo\n' > "$CHART/templates/list.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.kinds, .signals, .integrations]' <<<"$output")" = '[["List"],[],[]]' ]
+}

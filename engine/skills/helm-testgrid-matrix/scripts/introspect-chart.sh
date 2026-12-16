@@ -18,8 +18,8 @@ if command -v yq >/dev/null 2>&1; then
   name=$(yq    '.name'    "$CHART_DIR/Chart.yaml")
   version=$(yq '.version' "$CHART_DIR/Chart.yaml")
 else
-  name=$(grep -E '^name:'    "$CHART_DIR/Chart.yaml" | head -1 | awk '{print $2}' | tr -d '"')
-  version=$(grep -E '^version:' "$CHART_DIR/Chart.yaml" | head -1 | awk '{print $2}' | tr -d '"')
+  name=$({ grep -E '^name:'    "$CHART_DIR/Chart.yaml" || true; } | head -1 | awk '{print $2}' | tr -d '"')
+  version=$({ grep -E '^version:' "$CHART_DIR/Chart.yaml" || true; } | head -1 | awk '{print $2}' | tr -d '"')
 fi
 
 # Top-level value keys (best-effort)
@@ -119,7 +119,7 @@ while IFS= read -r f; do
   rel="${f#"$CHART_DIR"/}"
 
   # Extract the first `kind:` value (skip Helm conditionals)
-  kind=$(grep -E '^kind:' "$f" | head -1 | awk '{print $2}' | tr -d '"')
+  kind=$({ grep -E '^kind:' "$f" || true; } | head -1 | awk '{print $2}' | tr -d '"')
   case "$kind" in
     Deployment|StatefulSet|DaemonSet|Job|CronJob|ReplicaSet) ;;
     *) continue ;;

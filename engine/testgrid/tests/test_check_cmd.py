@@ -491,6 +491,25 @@ class TestCheckCmdIntegration:
         ]
         assert scenario["asserts"][2]["path"] == str((tmp_path / "check_api.sh").resolve())
 
+    @pytest.mark.parametrize(
+        ("reports_inside", "status"), [(True, "PASS"), (True, "FAIL"), (False, "PASS")]
+    )
+    def test_note_when_reports_land_inside_the_chart(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        reports_inside: bool,
+        status: str,
+    ) -> None:
+        chart, success, _ = _byo_inputs(tmp_path, "check_api")
+        reports = chart / "reports" if reports_inside else tmp_path / "reports"
+        monkeypatch.setattr("subprocess.run", _fake_runner(status, []))
+        with pytest.raises(SystemExit):
+            check_cmd(chart=str(chart), success=str(success), reports_dir=str(reports))
+        err = capsys.readouterr().err
+        assert ("NOTE: the reports are inside the chart directory" in err) is reports_inside
+
     @pytest.mark.parametrize("status", ["FAIL", "SKIP", "INTERRUPTED", None])
     def test_anything_but_pass_exits_1_even_when_runner_exits_0(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str | None

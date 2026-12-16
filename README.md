@@ -27,8 +27,11 @@ In the examples, `htm` means
 htm check ./my-chart -f values.yaml --success success.yaml
 ```
 
-Exit code 0 means PASS. See [`docs/byo-chart-check.md`](docs/byo-chart-check.md)
-for the manifest format and the script environment.
+Exit code 0 means PASS. `check` writes its reports to `reports/` in the current
+directory. Pass `--reports-dir` to change this. If you run `check` inside the chart
+directory, keep the reports out of the chart, or `helm package` ships them. See
+[`docs/byo-chart-check.md`](docs/byo-chart-check.md) for the manifest format and
+the script environment.
 
 **Path B: a project with scenarios.**
 

@@ -377,4 +377,11 @@ def check_cmd(
     scenario_id = scenario["id"]
     status = read_result_status(run_dir, scenario_id)
     table_ok = _print_results_table(run_dir, scenario_id)
+    if reports_root.is_relative_to(Path(chart_path).resolve()):
+        print(
+            f"NOTE: the reports are inside the chart directory ({reports_root}). "
+            "'helm package' will include them. Pass --reports-dir with a path outside "
+            "the chart, or add 'reports/' to .helmignore.",
+            file=sys.stderr,
+        )
     raise SystemExit(0 if status == "PASS" and table_ok else 1)

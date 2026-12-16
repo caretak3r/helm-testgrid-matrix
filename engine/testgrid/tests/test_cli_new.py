@@ -1148,3 +1148,92 @@ def test_new_help_points_to_list_integrations() -> None:
     result = runner.invoke(app, ["new", "--help"])
     assert result.exit_code == 0
     assert "list integrations" in " ".join(result.output.replace("│", " ").split())
+
+
+# ── Project-neutral scaffold (fy2.14) ───────────────────────────────────────
+
+
+def _init_project(tmp_path: Path, values: str = "replicaCount: 1\n") -> Path:
+    """A project after `init`: chart `myapp` with `minimal.yaml` in the scenarios dir."""
+    chart = tmp_path / "chart"
+    chart.mkdir()
+    (chart / "Chart.yaml").write_text("apiVersion: v2\nname: myapp\nversion: 0.1.0\n")
+    (chart / "values.yaml").write_text(values)
+    result = runner.invoke(app, ["init", "--project-dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    return tmp_path
+
+
+class TestScaffoldNeutral:
+    def test_namespace_follows_init_and_fixture_has_no_sample_only_key(
+        self, tmp_path: Path
+    ) -> None:
+        project = _init_project(tmp_path)
+        result = runner.invoke(
+            app, ["new", "certificates/cert-manager", "--project-dir", str(project)]
+        )
+        assert result.exit_code == 0, result.output
+        scenario = yaml.safe_load(
+            (
+                project / "chart-test/scenarios/certificates/certificates-cert-manager.yaml"
+            ).read_text()
+        )
+        assert scenario["product"]["namespace"] == "myapp"
+        assert all(a["namespace"] == "myapp" for a in scenario["asserts"] if "namespace" in a)
+        fixture = project / "chart-test/fixtures/certificates/cert-manager-values.yaml"
+        assert "chartTestSwarm" not in (yaml.safe_load(fixture.read_text()) or {})
+
+    def test_capability_scaffold_is_neutral_too(self, tmp_path: Path) -> None:
+        project = _init_project(tmp_path)
+        result = runner.invoke(app, ["new", "capability/my-check", "--project-dir", str(project)])
+        assert result.exit_code == 0, result.output
+        scenario = yaml.safe_load(
+            (project / "chart-test/scenarios/capability/capability-my-check.yaml").read_text()
+        )
+        assert {scenario["product"]["namespace"]} == {"myapp"}
+        assert scenario["asserts"][-1]["namespace"] == "myapp"
+        fixture = project / "chart-test/fixtures/capability/my-check-values.yaml"
+        assert "chartTestSwarm" not in (yaml.safe_load(fixture.read_text()) or {})
+
+    @pytest.mark.parametrize("where", ["values", "template"])
+    def test_chart_that_refers_to_the_key_gets_it(self, tmp_path: Path, where: str) -> None:
+        project = _init_project(
+            tmp_path, "chartTestSwarm:\n  enabled: false\n" if where == "values" else "a: 1\n"
+        )
+        if where == "template":
+            templates = project / "chart" / "templates"
+            templates.mkdir()
+            (templates / "t.yaml").write_text("{{- if .Values.chartTestSwarm }}{{- end }}\n")
+        result = runner.invoke(
+            app, ["new", "certificates/cert-manager", "--project-dir", str(project)]
+        )
+        assert result.exit_code == 0, result.output
+        fixture = project / "chart-test/fixtures/certificates/cert-manager-values.yaml"
+        assert yaml.safe_load(fixture.read_text())["chartTestSwarm"]["enabled"] is True
+
+    def test_most_frequent_existing_namespace_wins(self, tmp_path: Path) -> None:
+        project = _init_project(tmp_path)
+        scenarios = project / "chart-test" / "scenarios"
+        for i, ns in enumerate(["b", "a", "a", "b", "c"]):
+            (scenarios / f"s{i}.yaml").write_text(f"product:\n  namespace: {ns}\n")
+        (scenarios / "minimal.yaml").unlink()
+        runner.invoke(app, ["new", "certificates/cert-manager", "--project-dir", str(project)])
+        scenario = yaml.safe_load(
+            (scenarios / "certificates/certificates-cert-manager.yaml").read_text()
+        )
+        assert scenario["product"]["namespace"] == "b"  # tie b/a: s0.yaml (b) sorts first
+
+    def test_sample_project_keeps_namespace_sample(self, tmp_path: Path) -> None:
+        project = tmp_path / "sample"
+        (project / "chart-test").mkdir(parents=True)
+        (project / "chart-test" / "scenarios").mkdir()
+        (project / "chart-test" / "scenarios" / "x.yaml").write_text(
+            "product:\n  namespace: sample\n"
+        )
+        (project / "chart").mkdir()
+        (project / "chart" / "Chart.yaml").write_text("name: sample-product\nversion: 0.1.0\n")
+        runner.invoke(app, ["new", "capability/my-check", "--project-dir", str(project)])
+        scenario = yaml.safe_load(
+            (project / "chart-test/scenarios/capability/capability-my-check.yaml").read_text()
+        )
+        assert scenario["product"]["namespace"] == "sample"

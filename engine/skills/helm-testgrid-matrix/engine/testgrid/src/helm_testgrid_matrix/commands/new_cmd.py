@@ -24,6 +24,7 @@ from typing import NoReturn
 
 import yaml
 
+from helm_testgrid_matrix.commands.init_cmd import chart_dns_name
 from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
 from testgrid.versions import load_engine_defaults, load_project_overrides, merge_configs
 
@@ -262,6 +263,49 @@ def _product_defaults(project_root: Path) -> tuple[str, str]:
     return chart, release
 
 
+def _product_namespace(project_root: Path, scenarios_dir: Path, chart: str) -> str:
+    """Namespace for the scenario ``product`` block: the project's own convention.
+
+    First source that exists: the most frequent ``product.namespace`` of the scenarios
+    already in the project (ties: first in sorted order), then the name `init` derives
+    from ``Chart.yaml``, then ``sample``.
+    """
+    counts: dict[str, int] = {}
+    for path in sorted(scenarios_dir.rglob("*.y*ml")):
+        try:
+            doc = yaml.safe_load(path.read_text())
+        except (OSError, yaml.YAMLError):
+            continue
+        product = doc.get("product") if isinstance(doc, dict) else None
+        ns = product.get("namespace") if isinstance(product, dict) else None
+        if isinstance(ns, str) and ns:
+            counts[ns] = counts.get(ns, 0) + 1
+    if counts:
+        return max(counts, key=lambda ns: counts[ns])  # max keeps the first of equal counts
+    if (project_root / chart / "Chart.yaml").is_file():
+        return chart_dns_name(project_root / chart)
+    return "sample"
+
+
+def _chart_wants_gate(project_root: Path, chart: str) -> bool:
+    """Whether the fixture gets ``chartTestSwarm.enabled``.
+
+    Omitted only when the project chart can be read and never mentions the key; with no
+    chart to read there is no evidence, so the historical output stays.
+    """
+    chart_dir = project_root / chart
+    if not (chart_dir / "Chart.yaml").is_file():
+        return True
+    files = [chart_dir / "values.yaml", *sorted((chart_dir / "templates").rglob("*"))]
+    for path in files:
+        try:
+            if path.is_file() and "chartTestSwarm" in path.read_text():
+                return True
+        except (OSError, UnicodeDecodeError):
+            continue
+    return False
+
+
 def _preinstall_coordinates(integration: str, project_root: Path) -> dict[str, object]:
     """Chart coordinates for *integration* from the engine's versions.yaml.
 
@@ -321,6 +365,7 @@ def _generate_integration_scenario(
     smoke_rel: str,
     chart: str,
     release: str,
+    namespace: str,
     coordinates: dict[str, object],
 ) -> str:
     """Generate a scenario YAML for integration mode.
@@ -359,12 +404,12 @@ def _generate_integration_scenario(
         "product": {
             "chart": chart,
             "release": release,
-            "namespace": "sample",
+            "namespace": namespace,
             "values": fixture_rel,
         },
         "asserts": [
-            {"type": "helm-status-deployed", "release": release, "namespace": "sample"},
-            {"type": "pods-ready", "namespace": "sample", "timeout": "3m"},
+            {"type": "helm-status-deployed", "release": release, "namespace": namespace},
+            {"type": "pods-ready", "namespace": namespace, "timeout": "3m"},
             {"type": "smoke-script", "path": smoke_rel},
         ],
         "tags": ["pr-subset"],
@@ -389,6 +434,7 @@ def _generate_capability_scenario(
     fixture_rel: str,
     chart: str,
     release: str,
+    namespace: str,
     assert_type: str = DEFAULT_CAPABILITY_ASSERT_TYPE,
 ) -> str:
     """Generate a scenario YAML for capability mode.
@@ -403,7 +449,7 @@ def _generate_capability_scenario(
     # Build the capability-specific assert block
     capability_assert: dict[str, object] = {
         "type": assert_type,
-        "namespace": "sample",
+        "namespace": namespace,
         "source": "rendered",
     }
 
@@ -437,12 +483,12 @@ def _generate_capability_scenario(
         "product": {
             "chart": chart,
             "release": release,
-            "namespace": "sample",
+            "namespace": namespace,
             "values": fixture_rel,
         },
         "asserts": [
-            {"type": "helm-status-deployed", "release": release, "namespace": "sample"},
-            {"type": "pods-ready", "namespace": "sample", "timeout": "3m"},
+            {"type": "helm-status-deployed", "release": release, "namespace": namespace},
+            {"type": "pods-ready", "namespace": namespace, "timeout": "3m"},
             capability_assert,
         ],
         "tags": ["capability", "compliance"],
@@ -462,21 +508,25 @@ def _generate_capability_scenario(
 def _generate_fixture_values(
     *,
     kind: str,
+    gate: bool,
     integration: str | None = None,
     capability_name: str | None = None,
 ) -> str:
     """Generate a fixture values YAML.
 
-    Per VAL-KIT-012, the fixture begins with the chartTestSwarm.enabled gate.
+    Per VAL-KIT-012, the fixture begins with the chartTestSwarm.enabled gate, unless
+    the project chart is readable and never mentions that key (a strict values schema
+    would reject it).
     """
-    lines = [
-        "# Fixture values scaffolded by helm-testgrid-matrix new.",
-        "# The chartTestSwarm.enabled gate ensures helm-test pods only inject",
-        "# when the test framework is active.",
-        "chartTestSwarm:",
-        "  enabled: true",
-        "",
-    ]
+    lines = ["# Fixture values scaffolded by helm-testgrid-matrix new."]
+    if gate:
+        lines += [
+            "# The chartTestSwarm.enabled gate ensures helm-test pods only inject",
+            "# when the test framework is active.",
+            "chartTestSwarm:",
+            "  enabled: true",
+        ]
+    lines.append("")
 
     if kind == "integration" and integration:
         lines.append(f"# Integration: {integration}")
@@ -685,7 +735,12 @@ def _scaffold_integration(
     # Generate content
     project_root = chart_test_dir.parent
     chart, release = _product_defaults(project_root)
-    fixture_content = _generate_fixture_values(kind="integration", integration=integration)
+    namespace = _product_namespace(project_root, chart_test_dir / "scenarios", chart)
+    fixture_content = _generate_fixture_values(
+        kind="integration",
+        gate=_chart_wants_gate(project_root, chart),
+        integration=integration,
+    )
     scenario_content = _generate_integration_scenario(
         category=category,
         integration=integration,
@@ -694,6 +749,7 @@ def _scaffold_integration(
         smoke_rel=smoke_rel,
         chart=chart,
         release=release,
+        namespace=namespace,
         coordinates=_preinstall_coordinates(integration, project_root),
     )
     smoke_content = _generate_smoke_script(integration=integration)
@@ -794,13 +850,19 @@ def _scaffold_capability(
     # Generate content
     project_root = chart_test_dir.parent
     chart, release = _product_defaults(project_root)
-    fixture_content = _generate_fixture_values(kind="capability", capability_name=capability_name)
+    namespace = _product_namespace(project_root, chart_test_dir / "scenarios", chart)
+    fixture_content = _generate_fixture_values(
+        kind="capability",
+        gate=_chart_wants_gate(project_root, chart),
+        capability_name=capability_name,
+    )
     scenario_content = _generate_capability_scenario(
         capability_name=capability_name,
         tier=tier,
         fixture_rel=fixture_rel,
         chart=chart,
         release=release,
+        namespace=namespace,
         assert_type=effective_assert_type,
     )
 

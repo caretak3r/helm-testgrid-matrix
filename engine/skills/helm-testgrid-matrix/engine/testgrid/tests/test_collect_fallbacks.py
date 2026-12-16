@@ -1,0 +1,80 @@
+"""Collector fallbacks: scenario-id parsing, status normalization."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from testgrid.collect import (
+    _extract_scenario_id_from_dir,
+    load_scenario_results,
+)
+
+
+def _write_yaml(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.dump(data), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("dir_name", "expected"),
+    [
+        ("scenario-minimal-20260603-114110", "minimal"),
+        ("scenario-minimal-20260603-114110-5", "minimal"),
+        ("scenario-ingress-contour-basic-20260602-235135-12", "ingress-contour-basic"),
+        ("scenario-minimal", ""),
+        ("scenario-minimal-notatimestamp", ""),
+        ("run-minimal-20260603-114110", ""),
+    ],
+)
+def test_extract_scenario_id_from_dir(dir_name: str, expected: str) -> None:
+    """Old code rsplit the `-<n>` collision suffix into the timestamp and
+    returned a bogus slice (e.g. `minimal-20260603`) instead of the id."""
+    assert _extract_scenario_id_from_dir(dir_name) == expected
+
+
+def _malformed_scenario_run(tmp_path: Path, status: str) -> Path:
+    run_dir = tmp_path / "run-x"
+    _write_yaml(run_dir / "result.yaml", {"scenarios": [{"id": "minimal", "status": status}]})
+    bad = run_dir / "scenario-minimal-20260603-114110-5" / "result.yaml"
+    bad.parent.mkdir(parents=True)
+    bad.write_text("scenario_id: [unclosed\n  status: PASS: :\n", encoding="utf-8")
+    return run_dir
+
+
+def test_collision_suffixed_malformed_result_recovers_id(tmp_path: Path) -> None:
+    """Old code derived the id `minimal-20260603` from the `-5` suffixed dir,
+    missed the aggregate fallback, so the scenario lost its recovery record
+    (fail_msg) and its artifact dir fell back to the run level."""
+    run_dir = _malformed_scenario_run(tmp_path, "PASS")
+    ((scenario, art_dir),) = load_scenario_results(run_dir)
+    assert (scenario.id, scenario.status) == ("minimal", "PASS")
+    assert "parse errors" in scenario.fail_msg
+    assert art_dir.parent.name == "scenario-minimal-20260603-114110-5"
+
+
+def test_malformed_result_fallback_status_is_normalized(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Old code copied the aggregate's raw `BOGUS` status into the Scenario
+    without the KNOWN_STATUSES check the normal path applies."""
+    run_dir = _malformed_scenario_run(tmp_path, "BOGUS")
+    got = {s.id: s.status for s, _ in load_scenario_results(run_dir)}
+    assert got == {"minimal": "UNKNOWN"}
+    assert "unknown status 'BOGUS'" in capsys.readouterr().err
+
+
+def test_top_level_fill_status_is_normalized(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Old code built the top-level fill-in Scenario with the raw `BOGUS`
+    status, bypassing normalization."""
+    run_dir = tmp_path / "run-x"
+    _write_yaml(
+        run_dir / "result.yaml", {"scenarios": [{"id": "only-aggregate", "status": "BOGUS"}]}
+    )
+    got = {s.id: s.status for s, _ in load_scenario_results(run_dir)}
+    assert got == {"only-aggregate": "UNKNOWN"}
+    assert "unknown status 'BOGUS'" in capsys.readouterr().err

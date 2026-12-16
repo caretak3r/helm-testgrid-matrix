@@ -26,7 +26,7 @@ The product being shipped is twofold:
 engine/
 ├── scripts/     12 entry scripts: cluster-up/down, run-scenario, dispatch-swarm,
 │                aggregate, build-dashboard, sweep-scenarios, verify, orphan-audit…
-│   └── lib/     prefix-check.sh — shared cluster-name guard + RUN_ID slug
+│   └── lib/     prefix-check.sh, output-contract.sh, install-cilium.sh — shared guards + helpers
 ├── asserts/     31 assertion runners, tagged with a depth ladder (# DEPTH: L0-L3)
 │   ├── registry.yaml   declared depth per assert type — enforced by sweep
 │   └── lib/     assert-helpers.sh (wait_with_backoff, selector_for_release,
@@ -90,7 +90,7 @@ FAIL/PARTIAL** — that exit code is the CI contract.
 
 ```bash
 make verify                          # engine preflight (bash>=4 required — macOS /bin/bash 3.2 will not work)
-bats -r engine/scripts/tests         # hermetic shell suite (~450 tests)
+bats -r engine/scripts/tests         # hermetic shell suite (640+ tests)
 bats -r engine/asserts/tests         # assert runner suites
 uv run --directory engine/testgrid pytest   # Python suite (~1000 tests)
 uv run --directory engine/testgrid mypy src && uv run --directory engine/testgrid ruff check

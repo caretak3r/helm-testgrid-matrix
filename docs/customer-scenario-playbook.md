@@ -33,17 +33,16 @@ From the issue / support ticket, extract:
 
 ### 2. Reproduce locally
 
+Run these commands from your chart repo. `ENGINE` is your
+helm-testgrid-matrix checkout. If the repo has no `chart-test/` yet, run
+`helm-testgrid-matrix init` first. See [project-config.md](project-config.md).
+
 ```bash
-cd ~/path/to/your-chart-repo
-cp engine/templates/_scenario-template.yaml \
+cp "$ENGINE/engine/templates/_scenario-template.yaml" \
    chart-test/scenarios/customer-X-<ticket>.yaml
 $EDITOR chart-test/scenarios/customer-X-<ticket>.yaml
-```
-
-Iterate locally until you see the failure:
-
-```bash
-make scenario SCENARIO=chart-test/scenarios/customer-X-<ticket>.yaml
+# iterate until you see the customer's failure:
+bash "$ENGINE/engine/scripts/run-scenario.sh" chart-test/scenarios/customer-X-<ticket>.yaml
 ```
 
 Don't fix it yet. The goal of step 2 is to PROVE we have a regression
@@ -51,16 +50,19 @@ test that catches the customer's bug.
 
 ### 3. Land the scenario (failing)
 
-Open a PR with just the scenario YAML. CI runs it — it fails. That's
-fine. Tag the PR `customer-replica`, link the customer ticket.
+Open a PR with just the scenario YAML. Tag the scenario
+`[nightly, customer-replica, expected-fail]`. Link the customer ticket in
+the PR.
 
-The scenario goes into nightly. The dashboard now shows a permanent red
-square for this customer until a fix lands.
+The strict aggregate gate stays green for an `expected-fail` scenario. The
+dashboard shows the failure until a fix lands. See
+[ci-integration.md](ci-integration.md) for the tag rules.
 
 ### 4. Fix and watch it flip
 
-Land the fix in a separate PR. The same nightly run that exercises the
-scenario will flip it from FAIL to PASS. Dashboard rollup updates.
+Land the fix in a separate PR. In the same PR, remove `expected-fail` from
+the scenario tags. The scenario then becomes a hard gate. The nightly run
+flips it from FAIL to PASS, and the dashboard rollup updates.
 
 ### 5. Promote to PR subset (optional)
 

@@ -1,5 +1,14 @@
 # Spec: Universal Chart Matrix Testing — Gap Analysis & Required Changes
 
+> **⚠ Spec status (2026-11-29, interim until the ayf.3 rewrite):** written
+> against a mid-2026 snapshot. Since then: G3/G4 strictness + the WS3
+> promotion list are DELIVERED (31 registered assert types incl. 8 L3
+> behavioral — `engine/asserts/registry.yaml`, o0g.* beads); SKIP is a
+> first-class status end-to-end; counts have drifted (scenarios 129→156,
+> tests — see README). Still open: WS1 (schema v2/packs — bead 3dn), WS2
+> (values-map — bead 8w3), WS4, WS5, WS7. Treat §4-WS3 and §3-G3/G4 as
+> historical record, not work to pick up.
+
 Status: DRAFT (gap analysis, 2026-06-10)
 Scope: what must change so **anyone** can point this framework at **their**
 Helm chart and test the capability/configuration matrix under strict, real
@@ -243,7 +252,7 @@ unsupported:             # explicit, honest gaps → feed recommendations
 - Addon (OSS chart) values stay inside the pack — they're coupled to the
   addon by nature, and the pack is versioned with the addon version.
 
-### WS3 — Assertion depth ladder + strictness contract (closes G3, G4)
+### WS3 — Assertion depth ladder + strictness contract (closes G3, G4) (DELIVERED — registry.yaml + o0g.*)
 
 1. **Tag every assert with a depth level** (`# DEPTH: L0|L1|L2|L3` header
    + registry manifest `engine/asserts/registry.yaml`). Scenario
@@ -283,7 +292,7 @@ unsupported:             # explicit, honest gaps → feed recommendations
 5. **Structured assert output contract**: each assert emits
    `ASSERTION_RESULT: PASS|FAIL|SKIP` + `ASSERTION_DETAIL: <json>` lines;
    `run-scenario.sh:883-891` parses these into `result.yaml` instead of
-   `tail -n 40` of free text. SKIP becomes a first-class status
+   `tail -n 40` of free text. SKIP becomes a first-class status (DELIVERED)
    (currently only PASS/FAIL exists). This is also what fixes G7's
    classification: categories derive from structured detail, not keyword
    grep.

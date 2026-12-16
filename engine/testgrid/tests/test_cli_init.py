@@ -70,6 +70,15 @@ def test_explicit_chart_path(tmp_path: Path) -> None:
     assert _scenario(tmp_path)["product"]["chart"] == "deploy/helm"
 
 
+def test_chart_named_after_its_folder_uses_project_dir_name(tmp_path: Path) -> None:
+    project = tmp_path / "My_Shop"
+    _chart(project / "chart", "chart")
+    assert _init(project).exit_code == 0
+    cfg = yaml.safe_load((project / "helm-testgrid-matrix.yaml").read_text())
+    assert cfg["project"]["name"] == "my-shop"
+    assert _scenario(project)["product"]["release"] == "my-shop"
+
+
 def test_invalid_chart_name_becomes_dns_label(tmp_path: Path) -> None:
     _chart(tmp_path, "My_App.Chart")
     assert _init(tmp_path).exit_code == 0

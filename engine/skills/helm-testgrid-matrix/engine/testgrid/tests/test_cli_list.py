@@ -376,3 +376,10 @@ class TestListHelp:
         """Unknown flag exits non-zero."""
         result = runner.invoke(app, ["list", "variants", "--nonexistent-flag"])
         assert result.exit_code != 0
+
+
+def test_bare_list_shows_valid_names() -> None:
+    result = runner.invoke(app, ["list"])
+    assert result.exit_code == 2
+    assert "integrations" in result.output
+    assert "variants" in result.output

@@ -94,6 +94,9 @@ def init_cmd(project_dir: str | None, chart: str | None) -> None:
     chart_rel = _find_chart(project, chart)
     chart_yaml = yaml.safe_load((project / chart_rel / "Chart.yaml").read_text()) or {}
     name = _dns_label(chart_yaml.get("name") if isinstance(chart_yaml, dict) else None)
+    # A chart named after its own folder (`helm create chart`) says nothing about the project.
+    if chart_rel != "." and name == _dns_label(Path(chart_rel).name):
+        name = _dns_label(project.name)
 
     scenarios = project / "chart-test" / "scenarios"
     has_scenario = scenarios.is_dir() and any(scenarios.glob("*.y*ml"))

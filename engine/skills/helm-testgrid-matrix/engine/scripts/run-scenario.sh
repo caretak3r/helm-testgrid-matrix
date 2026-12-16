@@ -286,7 +286,23 @@ vendor_chart() {
   chart_src=$(resolve_path "$PRODUCT_CHART")
   mkdir -p "$ARTIFACTS_DIR/chart"
   if [ -d "$chart_src" ]; then
-    cp -R "$chart_src"/* "$ARTIFACTS_DIR/chart/"
+    # Chart at the project root: the default reports dir is inside the chart,
+    # so skip any top-level entry that contains this run's artifacts.
+    # .helmignore is the only dotfile vendored (never .git/).
+    local art chart_entry real
+    art=$(cd "$ARTIFACTS_DIR" && pwd -P)
+    for chart_entry in "$chart_src"/* "$chart_src"/.helmignore; do
+      [ -e "$chart_entry" ] || continue
+      if [ -d "$chart_entry" ]; then
+        real=$(cd "$chart_entry" && pwd -P)
+        case "$art/" in
+          "$real"/*)
+            echo "==> Chart vendoring skipped '$(basename "$chart_entry")/' (it contains this run's reports)"
+            continue ;;
+        esac
+      fi
+      cp -R "$chart_entry" "$ARTIFACTS_DIR/chart/"
+    done
     echo "==> Chart vendored to $ARTIFACTS_DIR/chart/"
   elif [[ "$PRODUCT_CHART" == oci://* ]] || [[ "$PRODUCT_CHART" == *://* ]]; then
     # OCI/URL refs can't be vendored; write a pointer file

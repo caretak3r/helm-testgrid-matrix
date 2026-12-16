@@ -876,3 +876,39 @@ EOF
   [[ "$output" == *"cannot list ServiceAccounts"* ]]
   [[ "$output" != *"ASSERTION_RESULT: PASS"* ]]
 }
+
+@test "service-reachable passes a poisoned path as one argv element after sh, never inside the sh -c body" {
+  local rec="$TEST_TMPDIR/kubectl-args.txt" sentinel="$TEST_TMPDIR/pwned"
+  cat > "$STUB_BIN/kubectl" <<STUBEOF
+#!/usr/bin/env bash
+for a in "\$@"; do printf 'ARG<%s>\n' "\$a" >> "$rec"; done
+if [[ "\$*" == *run* ]]; then echo "200"; fi
+exit 0
+STUBEOF
+  chmod +x "$STUB_BIN/kubectl"
+
+  local s="$TEST_TMPDIR/svc-poison.yaml"
+  cat > "$s" <<EOF
+id: svc-poison
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: service-reachable
+    namespace: sample
+    service: my-svc.sample
+    port: 8080
+    path: "/'; touch $sentinel; '"
+    timeout: 10s
+EOF
+  run_assert "service-reachable.sh" "$s"
+  local url="http://my-svc.sample.svc.cluster.local:8080/'; touch $sentinel; '"
+  [ "$(grep -cFx "ARG<$url>" "$rec")" -eq 1 ]
+  [ "$(grep -B1 -Fx "ARG<$url>" "$rec" | head -1)" = "ARG<sh>" ]
+  # the only recorded argument mentioning the payload is the URL itself
+  [ "$(grep -cF "touch" "$rec")" -eq 1 ]
+  [ ! -e "$sentinel" ]
+}

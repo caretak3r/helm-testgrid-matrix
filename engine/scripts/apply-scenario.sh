@@ -65,6 +65,16 @@ command -v kubectl >/dev/null 2>&1 || { echo "ERROR: kubectl required" >&2; exit
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Invocation-scoped helm repo state: under run-scenario.sh these are already
+# exported; standalone runs get a private temp dir so the user's global helm
+# config is never mutated.
+# shortcut: standalone tmp repo dir is not trap-cleaned, upgrade if this script gains an EXIT trap.
+if [ -z "${HELM_REPOSITORY_CONFIG:-}" ]; then
+  _helm_scope_dir="$(mktemp -d "${TMPDIR:-/tmp}/htm-helm-repo.XXXXXX")"
+  export HELM_REPOSITORY_CONFIG="$_helm_scope_dir/repositories.yaml"
+  export HELM_REPOSITORY_CACHE="$_helm_scope_dir/cache"
+fi
+
 kubectl_ctx() {
   if [ -n "${KUBE_CONTEXT:-}" ]; then
     kubectl --context "$KUBE_CONTEXT" "$@"
@@ -134,9 +144,9 @@ _preinstall_version_from_config() {
     # shellcheck disable=SC2016  # single quotes intentional: $item is a yq variable, not shell
     yq eval-all '. as $item ireduce ({}; . * $item)' \
       "$engine_defaults" "$project_versions" 2>/dev/null \
-      | yq ".preinstalls.\"$name\".version // \"\"" 2>/dev/null || echo ""
+      | NAME="$name" yq '.preinstalls.[strenv(NAME)].version // ""' 2>/dev/null || echo ""
   else
-    yq ".preinstalls.\"$name\".version // \"\"" "$engine_defaults" 2>/dev/null || echo ""
+    NAME="$name" yq '.preinstalls.[strenv(NAME)].version // ""' "$engine_defaults" 2>/dev/null || echo ""
   fi
 }
 

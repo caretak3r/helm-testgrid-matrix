@@ -965,8 +965,29 @@ if [ "$set_count" -gt 0 ]; then
   done < <(yq -o=tsv '.product.set // {} | to_entries | map([.key, .value]) | .[]' "$SCENARIO")
 fi
 
+# Best-effort: save pod/event listings and echo one cause line (reason strings
+# only, never the free-text message; no describe/spec dumps, they print env values).
+product_install_cause() {
+  kubectl_ctx get pods -n "$PRODUCT_NS" -o wide --request-timeout=10s > "$LOG_DIR/product-pods.txt" 2>&1 || true
+  kubectl_ctx get events -n "$PRODUCT_NS" --sort-by=.lastTimestamp --request-timeout=10s > "$LOG_DIR/product-events.txt" 2>&1 || true
+  kubectl_ctx get pods -n "$PRODUCT_NS" -o json --request-timeout=10s 2>/dev/null | jq -r '
+    ([.items[] | .metadata.name as $p
+      | ((.status.initContainerStatuses // []) + (.status.containerStatuses // []))[]
+      | select((.state.waiting.reason // "") != "")
+      | {s: (.state.waiting.reason | IN("ContainerCreating", "PodInitializing")),
+         t: "pod \($p) container \(.name) is waiting: \(.state.waiting.reason)"}]
+      | sort_by(.s) | .[0].t)
+    // ([.items[] | .metadata.name as $p
+      | .status.conditions[]? | select(.type == "PodScheduled" and .status == "False")
+      | "pod \($p) is not scheduled: \(.reason // "unknown")"][0])
+    // empty' 2>/dev/null | head -1 || true
+}
+
 if ! helm_ctx "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/product-install.log"; then
-  fail product-install "helm install failed; see $LOG_DIR/product-install.log"
+  install_msg="helm install failed; see $LOG_DIR/product-install.log"
+  install_cause="$(product_install_cause || true)"
+  [ -z "$install_cause" ] || install_msg="$install_msg (cause: $install_cause; events: $LOG_DIR/product-events.txt)"
+  fail product-install "$install_msg"
 fi
 
 # ---- 4. Run asserts --------------------------------------------------------

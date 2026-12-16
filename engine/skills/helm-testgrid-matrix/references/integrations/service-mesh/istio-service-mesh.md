@@ -61,7 +61,7 @@ cert-manager-issued certificate.
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values: {}
   wait: helm-deployed
   wait_timeout: 2m
@@ -71,7 +71,7 @@ cert-manager-issued certificate.
   namespace: istio-system
   repo:
     name: istio        # already registered above
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values:
     pilot:
       resources:
@@ -137,7 +137,7 @@ For the istio Gateway cross-feature compose, also install the `istio/gateway` ch
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values: {}
   wait: pods-ready
   wait_timeout: 3m

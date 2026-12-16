@@ -801,9 +801,6 @@ class TestFixCmdEndToEnd:
 
         with (
             patch.dict(os.environ, {"CTS_LLM_CMD": str(llm_stub)}, clear=False),
-            patch(
-                "helm_testgrid_matrix.commands.fix_cmd._resolve_project_dir", return_value=tmp_path
-            ),
             patch("helm_testgrid_matrix.commands.fix_cmd.rerun_scenario", return_value="PASS"),
             patch("helm_testgrid_matrix.commands.fix_cmd.rebuild_dashboard") as mock_rebuild,
         ):
@@ -845,9 +842,6 @@ class TestFixCmdEndToEnd:
 
         with (
             patch.dict(os.environ, {"CTS_LLM_CMD": str(llm_stub)}, clear=False),
-            patch(
-                "helm_testgrid_matrix.commands.fix_cmd._resolve_project_dir", return_value=tmp_path
-            ),
             patch("helm_testgrid_matrix.commands.fix_cmd.rerun_scenario", return_value="FAIL"),
             patch("helm_testgrid_matrix.commands.fix_cmd.rebuild_dashboard"),
         ):
@@ -997,9 +991,6 @@ class TestMissingScenarioFileExits:
 
         with (
             patch.dict(os.environ, {"CTS_LLM_CMD": str(llm_stub)}, clear=False),
-            patch(
-                "helm_testgrid_matrix.commands.fix_cmd._resolve_project_dir", return_value=tmp_path
-            ),
             patch(
                 "helm_testgrid_matrix.commands.fix_cmd._resolve_scenarios_dir",
                 return_value=tmp_path / "nonexistent-scenarios",

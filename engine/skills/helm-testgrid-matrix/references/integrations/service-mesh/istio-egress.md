@@ -124,7 +124,7 @@ plus an egress gateway:
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values: {}
   wait: helm-deployed
   wait_timeout: 2m
@@ -137,7 +137,7 @@ plus an egress gateway:
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values:
     pilot:
       resources:
@@ -158,7 +158,7 @@ plus an egress gateway:
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values:
     service:
       type: ClusterIP

@@ -284,7 +284,14 @@ def _print_results_table(run_dir: Path, scenario_id: str) -> bool:
         return False
     asserts = result_data.get("asserts") if isinstance(result_data, dict) else None
     if not isinstance(asserts, list):
-        print(f"No asserts list in {result_path}", file=sys.stderr)
+        stage = result_data.get("fail_stage") if isinstance(result_data, dict) else None
+        if stage:
+            print(f"No test ran. The run stopped at stage {stage}.", file=sys.stderr)
+            if result_data.get("fail_msg"):
+                print(str(result_data["fail_msg"]).strip(), file=sys.stderr)
+            print(f"Full results: {result_path}", file=sys.stderr)
+        else:
+            print(f"No asserts list in {result_path}", file=sys.stderr)
         return False
 
     log_dir = Path(str(result_data.get("log_dir") or result_path.parent / "artifacts" / "logs"))
@@ -370,4 +377,11 @@ def check_cmd(
     scenario_id = scenario["id"]
     status = read_result_status(run_dir, scenario_id)
     table_ok = _print_results_table(run_dir, scenario_id)
+    if reports_root.is_relative_to(Path(chart_path).resolve()):
+        print(
+            f"NOTE: the reports are inside the chart directory ({reports_root}). "
+            "'helm package' will include them. Pass --reports-dir with a path outside "
+            "the chart, or add 'reports/' to .helmignore.",
+            file=sys.stderr,
+        )
     raise SystemExit(0 if status == "PASS" and table_ok else 1)

@@ -29,7 +29,7 @@ cluster:
       version:   1.21.0
       release:   istio-base
       namespace: istio-system
-      repo: { name: istio, url: "https://istio-release.storage.googleapis.com/charts" }
+      repo: { name: istio, url: "https://blob.istio.io/istio-release/charts" }
       wait:      helm-deployed
 
 product:

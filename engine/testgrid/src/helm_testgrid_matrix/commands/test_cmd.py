@@ -40,10 +40,10 @@ from helm_testgrid_matrix.commands.fix_cmd import (
     update_recommendation_status,
     write_fix_prompt_file,
 )
+from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
 from helm_testgrid_matrix.commands.run_cmd import (
     _find_all_scenarios,
     _resolve_engine_script,
-    _resolve_project_dir,
     _validate_cluster_name,
 )
 from helm_testgrid_matrix.commands.verdict import (
@@ -231,8 +231,8 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     status (same strict rule as aggregate.sh; ``expected-fail`` is exempt).
     """
     # ── 1. Resolve dirs ──────────────────────────────────────────────────
-    resolved_project = _resolve_project_dir(project_dir)
-    resolved_reports = _resolve_reports_dir(reports_dir, project_dir).resolve()
+    resolved_project = resolve_project_dir(project_dir)
+    resolved_reports = _resolve_reports_dir(reports_dir, str(resolved_project)).resolve()
     now = datetime.now(UTC)
     # Scenario results live in a run dir so the dashboard's run listing sees them.
     run_dir = resolved_reports / f"run-{now:%Y%m%d-%H%M%S}-test"
@@ -550,7 +550,8 @@ def _filter_by_suite_tag(
 
     if not tag_filter:
         _die(
-            f"ERROR: suite '{suite}' not defined or has empty tag_filter in {config_path}",
+            f"ERROR: suite '{suite}' not defined or has empty tag_filter in {config_path}. "
+            f"Defined suites: {', '.join(map(str, suites)) or '(none)'}.",
             code=1,
         )
 

@@ -22,6 +22,7 @@ import yaml
 
 from helm_testgrid_matrix.commands.check_cmd import (
     _build_scenario,
+    _print_results_table,
     _slugify_release,
     _validate_chart,
     _validate_release_name,
@@ -490,6 +491,25 @@ class TestCheckCmdIntegration:
         ]
         assert scenario["asserts"][2]["path"] == str((tmp_path / "check_api.sh").resolve())
 
+    @pytest.mark.parametrize(
+        ("reports_inside", "status"), [(True, "PASS"), (True, "FAIL"), (False, "PASS")]
+    )
+    def test_note_when_reports_land_inside_the_chart(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        reports_inside: bool,
+        status: str,
+    ) -> None:
+        chart, success, _ = _byo_inputs(tmp_path, "check_api")
+        reports = chart / "reports" if reports_inside else tmp_path / "reports"
+        monkeypatch.setattr("subprocess.run", _fake_runner(status, []))
+        with pytest.raises(SystemExit):
+            check_cmd(chart=str(chart), success=str(success), reports_dir=str(reports))
+        err = capsys.readouterr().err
+        assert ("NOTE: the reports are inside the chart directory" in err) is reports_inside
+
     @pytest.mark.parametrize("status", ["FAIL", "SKIP", "INTERRUPTED", None])
     def test_anything_but_pass_exits_1_even_when_runner_exits_0(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str | None
@@ -507,6 +527,29 @@ class TestCheckCmdIntegration:
         assert self._check(tmp_path, chart, success, [str(tmp_path / "missing.yaml")]) == 2
         assert calls == []
         assert not (tmp_path / "reports").exists()
+
+
+class TestPrintResultsTableWithoutAsserts:
+    def test_stopped_before_asserts_names_stage(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        result = tmp_path / "result.yaml"
+        result.write_text(
+            "status: FAIL\nfail_stage: cluster-up\nfail_msg: |\n  kind create failed\n"
+        )
+        assert _print_results_table(tmp_path, "myapp") is False
+        err = capsys.readouterr().err
+        assert "cluster-up" in err
+        assert "kind create failed" in err
+        assert f"Full results: {result}" in err
+        assert "No asserts list" not in err
+
+    def test_no_asserts_and_no_stage_keeps_old_message(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (tmp_path / "result.yaml").write_text("status: FAIL\n")
+        assert _print_results_table(tmp_path, "myapp") is False
+        assert "No asserts list" in capsys.readouterr().err
 
 
 def test_compiled_scenario_passes_real_schema(tmp_path: Path) -> None:

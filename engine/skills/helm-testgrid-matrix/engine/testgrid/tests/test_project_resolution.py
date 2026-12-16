@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from helm_testgrid_matrix.commands import dashboard_cmd
+from helm_testgrid_matrix.commands.project_resolve import find_project_dir
 from helm_testgrid_matrix.main import app
 
 runner = CliRunner()
@@ -127,3 +129,47 @@ def test_list_and_pick_accept_project_dir_from_unrelated_directory(
     assert str(project / "chart-test" / "scenarios" / "mine.yaml") in listed.output
     assert picked.exit_code == 0, picked.output
     assert "cert-manager" in picked.output
+
+
+def test_find_project_dir_none_outside_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert find_project_dir() is None
+
+
+def test_find_project_dir_walks_up_from_subdirectory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path / "proj")
+    monkeypatch.chdir(project / "sub" / "dir")
+    assert find_project_dir() == project.resolve()
+    assert find_project_dir(str(tmp_path)) == tmp_path.resolve()
+
+
+@pytest.mark.parametrize("args", [["fix", "rec-abc123"], ["run", "--all"]], ids=["fix", "run"])
+def test_fix_and_run_without_project_exit_2_with_init_hint(
+    args: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.chdir(empty)
+    monkeypatch.setenv("CTS_LLM_CMD", "true")
+
+    result = runner.invoke(app, args)
+
+    assert result.exit_code == 2, result.output
+    assert "helm-testgrid-matrix init" in result.output
+    assert not list(tmp_path.rglob("run-*"))
+
+
+def test_dashboard_reports_dir_follows_nearest_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("REPORTS_DIR", raising=False)
+    project = _make_project(tmp_path / "proj")
+    monkeypatch.chdir(project / "sub" / "dir")
+    assert dashboard_cmd._resolve_reports_dir(None, None) == project / "chart-test" / "reports"
+
+    monkeypatch.chdir(tmp_path)
+    assert dashboard_cmd._resolve_reports_dir(None, None) == EXAMPLES.parent / "reports"

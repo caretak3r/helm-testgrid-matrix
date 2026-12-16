@@ -527,6 +527,7 @@ write_versions_json() {
   _k8s_server="unknown"
   # Try to get server version if cluster is reachable
   _k8s_server=$(kubectl_ctx version -o json 2>/dev/null | jq -r '.serverVersion.gitVersion // "unknown"' || echo "unknown")
+  K8S_SERVER_LIVE="$_k8s_server"
 
   # Base versions object (tool versions)
   local base_json
@@ -929,6 +930,15 @@ kubectl config use-context "$KUBE_CONTEXT" >/dev/null 2>&1 \
 
 # Re-write versions.json now that cluster is up (k8s_server version available)
 write_versions_json || true
+
+# cluster-up.sh reuses an existing cluster whatever version it runs, so say so
+# when that is not the version the scenario asked for. The verdict is unchanged.
+_live_k8s="${K8S_SERVER_LIVE%%+*}"
+if [ -n "$K8S_VER" ] && [ "$K8S_VER" != "null" ] \
+   && [ -n "$_live_k8s" ] && [ "$_live_k8s" != "unknown" ] \
+   && [ "$_live_k8s" != "$K8S_VER" ]; then
+  echo "WARN: the scenario asks for Kubernetes ${K8S_VER}, but cluster '${CLUSTER_NAME}' runs ${_live_k8s}. An existing cluster is used as it is. This result is for ${_live_k8s}." >&2
+fi
 
 # ---- 2. Preinstall addons --------------------------------------------------
 echo "==> Apply scenario preinstall"

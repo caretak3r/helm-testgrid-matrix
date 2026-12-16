@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 from typing import NoReturn
 
+from helm_testgrid_matrix.commands.project_resolve import find_project_dir
+
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 
@@ -57,15 +59,6 @@ def _resolve_engine_script(name: str) -> Path:
     return root_dir / "engine" / "scripts" / name
 
 
-def _resolve_project_dir(explicit: str | None) -> Path | None:
-    """Return the absolute project directory, or None if not set."""
-    if explicit:
-        return Path(explicit).resolve()
-    if os.environ.get("PROJECT_DIR"):
-        return Path(os.environ["PROJECT_DIR"]).resolve()
-    return None
-
-
 def _resolve_reports_dir(reports_dir: str | None, project_dir: str | None) -> Path:
     """Resolve the reports directory for watch mode monitoring.
 
@@ -82,7 +75,7 @@ def _resolve_reports_dir(reports_dir: str | None, project_dir: str | None) -> Pa
     if env_reports:
         return Path(os.path.abspath(env_reports))
 
-    resolved_project = _resolve_project_dir(project_dir)
+    resolved_project = find_project_dir(project_dir)
     if resolved_project and (resolved_project / "chart-test").is_dir():
         return resolved_project / "chart-test" / "reports"
 
@@ -309,7 +302,7 @@ def dashboard(
         env["REPORTS_DIR"] = str(_resolve_reports_dir(reports_dir, project_dir))
         _debug(f"REPORTS_DIR={env['REPORTS_DIR']}")
 
-    resolved_project = _resolve_project_dir(project_dir)
+    resolved_project = find_project_dir(project_dir)
     if resolved_project:
         env["PROJECT_DIR"] = str(resolved_project)
         _debug(f"PROJECT_DIR={resolved_project}")

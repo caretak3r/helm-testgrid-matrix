@@ -27,8 +27,11 @@ In the examples, `htm` means
 htm check ./my-chart -f values.yaml --success success.yaml
 ```
 
-Exit code 0 means PASS. See [`docs/byo-chart-check.md`](docs/byo-chart-check.md)
-for the manifest format and the script environment.
+Exit code 0 means PASS. `check` writes its reports to `reports/` in the current
+directory. Pass `--reports-dir` to change this. If you run `check` inside the chart
+directory, keep the reports out of the chart, or `helm package` ships them. See
+[`docs/byo-chart-check.md`](docs/byo-chart-check.md) for the manifest format and
+the script environment.
 
 **Path B: a project with scenarios.**
 
@@ -36,17 +39,19 @@ for the manifest format and the script environment.
 git clone https://github.com/caretak3r/helm-testgrid-matrix.git   # the engine
 cd my-chart-repo                                   # your chart project
 htm init                                           # creates helm-testgrid-matrix.yaml and chart-test/
-htm test --suite pr-subset --no-fix --reports-dir chart-test/reports
+htm test --suite pr-subset --no-fix
 ```
 
 `init` finds `Chart.yaml` at the project root or in `chart/`. It never
 overwrites a file. It creates one `minimal` scenario tagged `pr-subset`.
-Run `test` from the project root, or pass `--project-dir`.
+`test` finds the project from the current directory. If that directory has no
+`helm-testgrid-matrix.yaml`, `test` checks each parent directory. To override
+this search, pass `--project-dir` or set `PROJECT_DIR`.
 
 **Where the results go.** Each run writes
-`chart-test/reports/run-<UTC YYYYmmdd-HHMMSS>-test/`. Keep `--reports-dir`.
-Without it, `test` writes to `reports/` in the engine checkout, unless you
-pass `--project-dir` or set `PROJECT_DIR`. The run directory holds:
+`chart-test/reports/run-<UTC YYYYmmdd-HHMMSS>-test/` in the project. To use
+another directory, pass `--reports-dir` or set `REPORTS_DIR`. The run
+directory holds:
 
 ```
 run-20261216-101500-test/
@@ -63,8 +68,9 @@ Only the `result.yaml` file decides PASS.
 - `1`: at least one scenario is not clean. Read the `result.yaml` files.
   Exit code 1 also means no scenarios were found, the suite is not defined,
   or the prerequisite check failed.
-- `2`: project or usage error. `init`, `new`, and `list` exit with 2 when they
-  find no `Chart.yaml` or no `helm-testgrid-matrix.yaml`.
+- `2`: project or usage error. `test`, `run`, `fix`, `new`, and `list` exit
+  with 2 when they find no `helm-testgrid-matrix.yaml`. `init` exits with 2
+  when it finds no `Chart.yaml`.
 
 **Chart at the project root.** `init` adds `chart-test/` and
 `helm-testgrid-matrix.yaml` to `.helmignore`. If you make the project files

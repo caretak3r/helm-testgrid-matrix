@@ -285,6 +285,23 @@ class TestNewCapability:
 # ── Schema validation (VAL-KIT-003) ────────────────────────────────────────
 
 
+class TestNoPinnedK8sVersion:
+    """The scaffolds follow the engine default Kubernetes version."""
+
+    def test_new_scenarios_do_not_pin_k8s_version(self, tmp_path: Path) -> None:
+        chart_test = tmp_path / "chart-test"
+        for sub in ("scenarios", "fixtures", "assertions"):
+            (chart_test / sub).mkdir(parents=True)
+        for target in ("certificates/cert-manager", "capability/my-custom-check"):
+            result = runner.invoke(app, ["new", target, "--project-dir", str(tmp_path)])
+            assert result.exit_code == 0, result.output
+        scenarios = sorted((chart_test / "scenarios").rglob("*.yaml"))
+        assert len(scenarios) == 2
+        for scenario in scenarios:
+            doc = yaml.safe_load(scenario.read_text())
+            assert "k8s_version" not in doc["cluster"], scenario
+
+
 class TestSchemaValidation:
     """VAL-KIT-003: every generated scenario validates against the schema."""
 
@@ -1125,3 +1142,9 @@ class TestAuthoringKitTemplates:
             assert gate_pos < override_pos, (
                 "chartTestSwarm.enabled gate must appear before any override block"
             )
+
+
+def test_new_help_points_to_list_integrations() -> None:
+    result = runner.invoke(app, ["new", "--help"])
+    assert result.exit_code == 0
+    assert "list integrations" in " ".join(result.output.replace("│", " ").split())

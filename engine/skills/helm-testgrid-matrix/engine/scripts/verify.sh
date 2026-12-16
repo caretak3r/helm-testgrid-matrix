@@ -73,7 +73,10 @@ if [ $missing -ne 0 ]; then
 fi
 
 echo "OK: engine scripts present at $SCRIPT_DIR/"
-echo "OK: kind=$have_kind k3d=$have_k3d kubectl=yes helm=yes yq=yes jq=yes"
+providers=""
+[ $have_kind -eq 1 ] && providers="kind"
+[ $have_k3d -eq 1 ] && providers="${providers:+$providers, }k3d"
+echo "OK: all required tools are installed (kubectl, helm, yq, jq). Cluster providers found: $providers."
 
 # ── Consumer assert linting (Area E §3.E.3) ──
 CUSTOM_ASSERT_LINTER="$SCRIPT_DIR/check-custom-assertions.sh"

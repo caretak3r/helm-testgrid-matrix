@@ -890,3 +890,28 @@ SH
   [ "$status" -eq 0 ]
   [[ "$output" =~ ^FAIL: ]]
 }
+
+@test "resolve_assert_script refuses an assert type that is not a plain token" {
+  local bad
+  for bad in "../../scripts/cluster-down" "a/b" "UPPER" "-lead" "a b" $'a\nb'; do
+    run resolve_assert_script "$bad"
+    [ "$status" -eq 0 ]
+    [[ "$output" == FAIL:* ]]
+    [[ "$output" == *"invalid assert type"* ]]
+  done
+}
+
+@test "lookup_depth treats the assert type as data, not as a yq expression" {
+  local cons_dir="$WORK_DIR/project/chart-test/asserts"
+  mkdir -p "$cons_dir"
+  printf 'real-check: L2\n' > "$cons_dir/registry.yaml"
+  export PROJECT_DIR="$WORK_DIR/project"
+
+  # Old spliced expression .["x"] // .["real-check"] fell through to real-check and printed L2.
+  run lookup_depth 'x"] // .["real-check'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+
+  run lookup_depth real-check
+  [ "$output" = "L2" ]
+}

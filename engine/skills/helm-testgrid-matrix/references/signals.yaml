@@ -63,6 +63,13 @@ signals:
     - networking/external-dns
   external-secrets:       # ExternalSecret, SecretStore or PushSecret template (cluster kinds too)
     - security/external-secrets
+  secrets:                # Secret template, or secretKeyRef / secretRef / secret volume in templates
+    - security/external-secrets
+  security-context:       # a pod or container securityContext that sets something
+    - policy/kyverno
+    - policy/opa-gatekeeper
+  autoscaling: []         # HorizontalPodAutoscaler, VerticalPodAutoscaler or KEDA ScaledObject template; no primer fits yet
+  disruption-budget: []   # PodDisruptionBudget template; no primer fits yet
 
 # These primers need a real cloud. They cannot run on kind, so the plan marks
 # them tier=authored-only and a scan must never report them as proven.

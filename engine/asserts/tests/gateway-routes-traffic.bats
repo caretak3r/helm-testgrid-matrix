@@ -14,6 +14,7 @@ setup() {
   export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
   export RELEASE="test-release"
   export NAMESPACE="test-ns"
+  export WAIT_BACKOFF_SLEEP_CMD=true
 }
 
 teardown() {
@@ -58,6 +59,68 @@ asserts:
     route_name: "${route_name}"
     controller_namespace: "${controller_ns}"
 EOF
+}
+
+# Healthy control plane; the probe pod answers with the next code in $1
+# (last code repeats) and counts its invocations in $GRT_PROBE_STATE.
+stub_http_sequence() {
+  export GRT_SEQUENCE="$1"
+  export GRT_PROBE_STATE="$TEST_TMPDIR/probe-count"
+  printf '0\n' > "$GRT_PROBE_STATE"
+  cat > "$STUB_BIN/kubectl" <<'STUBSCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"get crd"*) exit 0 ;;
+  *"get gatewayclass"*) echo "True" ;;
+  *"get gateway"*"Programmed"*) echo "True" ;;
+  *"get httproute"*) echo "True" ;;
+  *"get svc"*"-o jsonpath"*) echo "10.0.0.50" ;;
+  *" run "*)
+    count=$(cat "$GRT_PROBE_STATE")
+    count=$((count + 1))
+    printf '%s\n' "$count" > "$GRT_PROBE_STATE"
+    read -r -a codes <<< "$GRT_SEQUENCE"
+    index=$((count - 1))
+    [ "$index" -lt "${#codes[@]}" ] || index=$((${#codes[@]} - 1))
+    printf '%s\n' "${codes[$index]}"
+    ;;
+esac
+STUBSCRIPT
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+@test "gateway-routes-traffic retries a transient 503 until the route serves 200" {
+  stub_http_sequence "503 200"
+  local s="$TEST_TMPDIR/grt-retry-pass.yaml"
+  make_scenario > "$s"
+  printf '    retries: 2\n' >> "$s"
+  run_assert "$s"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+  [ "$(cat "$GRT_PROBE_STATE")" -ge 2 ]
+}
+
+@test "gateway-routes-traffic probes once and FAILs on 503 with retries: 0" {
+  stub_http_sequence "503 200"
+  local s="$TEST_TMPDIR/grt-retry-zero.yaml"
+  make_scenario > "$s"
+  printf '    retries: 0\n' >> "$s"
+  run_assert "$s"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [ "$(cat "$GRT_PROBE_STATE")" -eq 1 ]
+}
+
+@test "gateway-routes-traffic FAILs after exhausting retries on a permanent 503" {
+  stub_http_sequence "503"
+  local s="$TEST_TMPDIR/grt-retry-exhausted.yaml"
+  make_scenario > "$s"
+  printf '    retries: 2\n' >> "$s"
+  run_assert "$s"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"traffic_not_served"* ]]
+  [ "$(cat "$GRT_PROBE_STATE")" -ge 2 ]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

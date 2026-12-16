@@ -35,7 +35,8 @@
 #   controller_namespace — optional, namespace of the gateway controller (default "envoy-gateway-system")
 #   expected_status      — optional, expected HTTP status (default 200)
 #   curl_image           — optional, curl image for probing
-#   timeout              — optional, per-probe timeout (default "120s")
+#   timeout              — optional, convergence budget and per-probe pod timeout (default "120s")
+#   retries              — optional, retries after the initial probe (default 0)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -54,6 +55,15 @@ CTRL_NS=$(yq ".asserts[$IDX].controller_namespace // \"envoy-gateway-system\"" "
 EXPECTED_STATUS=$(yq ".asserts[$IDX].expected_status // 200" "$SCENARIO")
 CURL_IMAGE=$(yq ".asserts[$IDX].curl_image // \"quay.io/curl/curl:8.20.0\"" "$SCENARIO")
 PTIMEOUT=$(yq ".asserts[$IDX].timeout // \"120s\"" "$SCENARIO")
+RETRIES=$(yq ".asserts[$IDX].retries // 0" "$SCENARIO")
+case "$RETRIES" in ''|*[!0-9]*) RETRIES=0 ;; esac
+TIMEOUT_SECONDS=$(jq -nr --arg duration "$PTIMEOUT" '
+  if $duration | test("^[0-9]+$") then $duration | tonumber
+  elif $duration | test("^([0-9]+[hms])+$") then
+    [$duration | scan("([0-9]+)([hms])")
+      | (.[0] | tonumber) * ({"h":3600,"m":60,"s":1}[.[1]])] | add
+  else error("timeout must use seconds, minutes, or hours") end
+') || exit 1
 
 kubectl_args=()
 if [ -n "${KUBE_CONTEXT:-}" ]; then
@@ -200,27 +210,43 @@ echo "Gateway Service: ${GW_SVC_NAME} (Namespace: ${GW_SVC_NS}, ClusterIP: ${GW_
 echo ""
 echo "==> Probing through gateway with Host: ${GW_HOST}"
 
-PROBE_POD="ct-grt-$$"
-curl_raw=""
+PROBE_ATTEMPT=0
+PROBE_STARTED=$SECONDS
+HTTP_CODE="000"
 
-# NOTE: Use `|| curl_raw="000"` NOT `|| echo "000"` inside $().
-# When curl fails (non-zero exit), kubectl exits non-zero and `|| echo "000"`
-# inside $() would APPEND "000" to the already-captured curl output, producing
-# e.g. "000000". The assignment form `|| var="val"` overwrites with the fallback.
-curl_raw=$(kctl -n "${NS}" run "${PROBE_POD}" --rm -i --restart=Never --quiet \
-  --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" -- \
-  curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
-    -H "Host: ${GW_HOST}" \
-    "http://${GW_SVC_IP}:80/" 2>/dev/null) || curl_raw="000"
+probe_gateway_settled() {
+  PROBE_ATTEMPT=$((PROBE_ATTEMPT + 1))
+  local probe_pod="ct-grt-$$-${PROBE_ATTEMPT}"
+  local curl_raw=""
 
-# Extract last 3-digit HTTP status code.
-# kubectl run --rm -i may output the code twice ("200200") on some versions.
-# Using grep+tail to pick the last occurrence is robust against this.
-HTTP_CODE=""
-HTTP_CODE=$(printf '%s' "$curl_raw" | grep -oE '[0-9]{3}' | tail -1 || true)
-[ -z "$HTTP_CODE" ] && HTTP_CODE="000"
+  # NOTE: Use `|| curl_raw="000"` NOT `|| echo "000"` inside $().
+  # When curl fails (non-zero exit), kubectl exits non-zero and `|| echo "000"`
+  # inside $() would APPEND "000" to the already-captured curl output, producing
+  # e.g. "000000". The assignment form `|| var="val"` overwrites with the fallback.
+  curl_raw=$(kctl -n "${NS}" run "${probe_pod}" --rm -i --restart=Never --quiet \
+    --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" -- \
+    curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
+      -H "Host: ${GW_HOST}" \
+      "http://${GW_SVC_IP}:80/" 2>/dev/null) || curl_raw="000"
 
-echo "Gateway HTTP response: ${HTTP_CODE}"
+  # Extract last 3-digit HTTP status code.
+  # kubectl run --rm -i may output the code twice ("200200") on some versions.
+  # Using grep+tail to pick the last occurrence is robust against this.
+  HTTP_CODE=$(printf '%s' "$curl_raw" | grep -oE '[0-9]{3}' | tail -1 || true)
+  [ -n "$HTTP_CODE" ] || HTTP_CODE="000"
+
+  echo "Gateway HTTP response (attempt ${PROBE_ATTEMPT}): ${HTTP_CODE}"
+  [ "$HTTP_CODE" = "$EXPECTED_STATUS" ]
+}
+
+if ! probe_gateway_settled; then
+  remaining=$((TIMEOUT_SECONDS - (SECONDS - PROBE_STARTED)))
+  if [ "$RETRIES" -gt 0 ] && [ "$remaining" -gt 0 ]; then
+    if ! wait_with_backoff "$((10#$RETRIES - 1))" "$remaining" -- probe_gateway_settled; then
+      echo "Gateway did not serve ${EXPECTED_STATUS} within ${PTIMEOUT} (${PROBE_ATTEMPT} probe attempts)" >&2
+    fi
+  fi
+fi
 
 # ── Evaluate ─────────────────────────────────────────────────────────────
 if [ "${HTTP_CODE}" = "${EXPECTED_STATUS}" ]; then

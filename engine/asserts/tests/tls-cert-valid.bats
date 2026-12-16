@@ -515,3 +515,78 @@ STUB
   [[ "$output" == *"cannot read TLS Secret"* ]]
   [[ "$output" != *"ASSERTION_RESULT: SKIP"* ]]
 }
+
+# ── retries / timeout ────────────────────────────────────────────────────
+# Stubs: logs returns each code in $1.. per probe (last one repeats), pod phase
+# comes from $PHASE. Every kubectl `run` and `get pod` call is logged to $rec.
+stub_probe_env() {
+  local phase="$1"; shift
+  local codes="$*"
+  RUN_LOG="$TEST_TMPDIR/runs.log"; POLL_LOG="$TEST_TMPDIR/polls.log"
+  : > "$RUN_LOG"; : > "$POLL_LOG"
+  printf '%s\n' $codes > "$TEST_TMPDIR/codes"
+  cat > "$STUB_BIN/kubectl" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *"get secret test-release-tls"*"tls.crt"*|*"get secret test-release-tls"*"ca.crt"*) echo "${FAKE_CERT_B64}" ;;
+  *"get secret test-release-tls"*"tls.key"*) echo "${FAKE_KEY_B64}" ;;
+  *"get secret test-release-tls"*"jsonpath"*) echo '{"tls.crt":"d","tls.key":"d","ca.crt":"d"}' ;;
+  *" run "*) echo run >> "$RUN_LOG" ;;
+  *"get pod"*"jsonpath"*) echo poll >> "$POLL_LOG"; echo "$phase" ;;
+  *"logs"*)
+    n=\$(wc -l < "$RUN_LOG" | tr -d ' ')
+    sed -n "\${n}p" "$TEST_TMPDIR/codes" | grep . || tail -1 "$TEST_TMPDIR/codes"
+    ;;
+  *"get svc"*) echo "10.0.0.1" ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$STUB_BIN/kubectl"
+  cat > "$STUB_BIN/openssl" <<'STUB2'
+#!/usr/bin/env bash
+case "$*" in
+  *"subjectAltName"*) echo "DNS:test-release.test-ns.svc" ;;
+esac
+exit 0
+STUB2
+  chmod +x "$STUB_BIN/openssl"
+  # no real sleeping: record the poll-loop sleeps instead
+  printf '#!/usr/bin/env bash\necho "$1" >> "%s/sleeps.log"\n' "$TEST_TMPDIR" > "$STUB_BIN/sleep"
+  chmod +x "$STUB_BIN/sleep"
+  export WAIT_BACKOFF_SLEEP_CMD=true
+}
+
+@test "tls-cert-valid retries a 503 probe and PASSes once the endpoint serves 200" {
+  stub_probe_env Succeeded 503 200
+  local s="$TEST_TMPDIR/tcv-retry.yaml"
+  make_scenario > "$s"
+  printf '    retries: 2\n' >> "$s"
+  run_assert "$s"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+  [ "$(wc -l < "$RUN_LOG" | tr -d ' ')" -ge 2 ]
+}
+
+@test "tls-cert-valid with retries: 0 probes once and FAILs on 503" {
+  stub_probe_env Succeeded 503 200
+  local s="$TEST_TMPDIR/tcv-noretry.yaml"
+  make_scenario > "$s"
+  printf '    retries: 0\n' >> "$s"
+  run_assert "$s"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"http_status_mismatch"* ]]
+  [ "$(wc -l < "$RUN_LOG" | tr -d ' ')" -eq 1 ]
+}
+
+@test "tls-cert-valid bounds the pod poll loop by the scenario timeout, not 90s" {
+  stub_probe_env Pending
+  local s="$TEST_TMPDIR/tcv-timeout.yaml"
+  make_scenario > "$s"
+  printf '    timeout: 4s\n' >> "$s"
+  run_assert "$s"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  # 4s budget / 2s sleep = 2 polls (the old hardcoded 90s loop polls 45 times)
+  [ "$(wc -l < "$POLL_LOG" | tr -d ' ')" -eq 2 ]
+}

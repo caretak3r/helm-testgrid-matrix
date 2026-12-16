@@ -171,6 +171,82 @@ EOF
   [[ "$output" == *"PASS"* ]]
 }
 
+@test "network-policy (live) empty podSelector counts as a match with a weakly-scoped warning" {
+  cat > "$TEST_TMPDIR/np-empty-sel.yaml" <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicyList
+items:
+- apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    name: default-deny
+    namespace: sample
+  spec:
+    podSelector: {}
+    policyTypes:
+    - Ingress
+YAML
+  stub_kubectl_output "$TEST_TMPDIR/np-empty-sel.yaml"
+
+  local s="$TEST_TMPDIR/netpol-live-empty.yaml"
+  cat > "$s" <<EOF
+id: netpol-live-empty
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: network-policy
+    namespace: sample
+    source: live
+    expect_present: true
+EOF
+  run_assert "network-policy.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS"* ]]
+  [[ "$output" == *"weakly scoped"* ]]
+}
+
+@test "network-policy (live) policy scoped to another release stays a FAIL" {
+  cat > "$TEST_TMPDIR/np-other-inst.yaml" <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicyList
+items:
+- apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    name: other-release-policy
+    namespace: sample
+  spec:
+    podSelector:
+      matchLabels:
+        app.kubernetes.io/instance: other-release
+YAML
+  stub_kubectl_output "$TEST_TMPDIR/np-other-inst.yaml"
+
+  local s="$TEST_TMPDIR/netpol-live-other-inst.yaml"
+  cat > "$s" <<EOF
+id: netpol-live-other-inst
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: network-policy
+    namespace: sample
+    source: live
+    expect_present: true
+EOF
+  run_assert "network-policy.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"no NetworkPolicy selects the release workload"* ]]
+  [[ "$output" != *"weakly scoped"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # service-reachable anchored HTTP parser
 # ═══════════════════════════════════════════════════════════════════════

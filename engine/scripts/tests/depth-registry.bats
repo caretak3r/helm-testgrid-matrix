@@ -788,7 +788,6 @@ YAML
   # Schema validation passes for the custom type; depth enforcement may or may not pass
   # depending on registry. Since my-custom-check isn't in any registry, depth enforcement
   # will fail — but schema validation passes (the FAIL is from depth, not schema).
-  [[ "${output}" == *"unregistered assert type"* ]] || true
   [[ "${output}" != *"is not valid under any of the given schemas"* ]]
   rm -rf "$dir"
 }

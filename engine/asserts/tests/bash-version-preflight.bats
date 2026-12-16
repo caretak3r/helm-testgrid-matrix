@@ -57,22 +57,29 @@ NO_PREFLIGHT_SCRIPTS=(
 @test "no-preflight scripts do NOT contain BASH_VERSINFO guard" {
   for script in "${NO_PREFLIGHT_SCRIPTS[@]}"; do
     if [ -f "$SCRIPTS_DIR/$script" ]; then
-      ! grep -q 'BASH_VERSINFO' "$SCRIPTS_DIR/$script"
+      [ "$(grep -c 'BASH_VERSINFO' "$SCRIPTS_DIR/$script")" -eq 0 ]
     fi
   done
 }
 
 @test "scripts fail with bash version error on /bin/bash (3.2) when --help is NOT passed" {
-  # Only test on systems where /bin/bash is < 4
-  if [ "${BASH_VERSINFO[0]:-0}" -ge 4 ]; then
-    skip "System bash is >= 4, version preflight won't trigger"
+  # BASH_VERSINFO is readonly, so the refusal can only be driven by a real bash < 4.
+  old_bash=""
+  for candidate in /bin/bash /usr/bin/bash; do
+    if [ -x "$candidate" ] && [ "$("$candidate" -c 'echo "${BASH_VERSINFO[0]}"')" -lt 4 ]; then
+      old_bash="$candidate"
+      break
+    fi
+  done
+  if [ -z "$old_bash" ]; then
+    skip "No bash < 4 available on this host (macOS /bin/bash is 3.2)"
   fi
   # When scripts are actually run (not --help), the BASH_VERSINFO preflight
   # should block execution under bash 3.2 with a clear error.
   for script in cluster-up.sh cluster-down.sh verify.sh; do
     if [ -f "$SCRIPTS_DIR/$script" ]; then
       # Run the script without --help - preflight fires before arg parsing
-      run /bin/bash "$SCRIPTS_DIR/$script" 2>&1 </dev/null
+      run "$old_bash" "$SCRIPTS_DIR/$script" 2>&1 </dev/null
       [ $status -ne 0 ]
       [[ "$output" == *"bash"* ]]
       [[ "$output" == *"4"* ]]

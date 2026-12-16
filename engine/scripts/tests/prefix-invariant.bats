@@ -21,8 +21,6 @@ teardown() {
   for f in "${_PREFIX_TEMPFILES[@]+"${_PREFIX_TEMPFILES[@]}"}"; do
     rm -f "$f" 2>/dev/null || true
   done
-  # Also clean up any stale /tmp/scen-* tempfiles from prior interrupted runs
-  find /tmp -maxdepth 1 -name 'scen-*.yaml' -mmin +5 -delete 2>/dev/null || true
 }
 
 # --- Every cluster-touching script enforces the prefix ---

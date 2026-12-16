@@ -1125,3 +1125,9 @@ class TestAuthoringKitTemplates:
             assert gate_pos < override_pos, (
                 "chartTestSwarm.enabled gate must appear before any override block"
             )
+
+
+def test_new_help_points_to_list_integrations() -> None:
+    result = runner.invoke(app, ["new", "--help"])
+    assert result.exit_code == 0
+    assert "list integrations" in " ".join(result.output.replace("│", " ").split())

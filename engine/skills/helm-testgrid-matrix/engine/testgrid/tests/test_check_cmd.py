@@ -22,6 +22,7 @@ import yaml
 
 from helm_testgrid_matrix.commands.check_cmd import (
     _build_scenario,
+    _print_results_table,
     _slugify_release,
     _validate_chart,
     _validate_release_name,
@@ -507,6 +508,29 @@ class TestCheckCmdIntegration:
         assert self._check(tmp_path, chart, success, [str(tmp_path / "missing.yaml")]) == 2
         assert calls == []
         assert not (tmp_path / "reports").exists()
+
+
+class TestPrintResultsTableWithoutAsserts:
+    def test_stopped_before_asserts_names_stage(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        result = tmp_path / "result.yaml"
+        result.write_text(
+            "status: FAIL\nfail_stage: cluster-up\nfail_msg: |\n  kind create failed\n"
+        )
+        assert _print_results_table(tmp_path, "myapp") is False
+        err = capsys.readouterr().err
+        assert "cluster-up" in err
+        assert "kind create failed" in err
+        assert f"Full results: {result}" in err
+        assert "No asserts list" not in err
+
+    def test_no_asserts_and_no_stage_keeps_old_message(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (tmp_path / "result.yaml").write_text("status: FAIL\n")
+        assert _print_results_table(tmp_path, "myapp") is False
+        assert "No asserts list" in capsys.readouterr().err
 
 
 def test_compiled_scenario_passes_real_schema(tmp_path: Path) -> None:

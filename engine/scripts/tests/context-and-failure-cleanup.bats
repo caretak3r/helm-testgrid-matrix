@@ -3,6 +3,9 @@
 #   - Context pinning: cluster-up.sh defers context restore to run-scenario.sh
 #   - KEEP_CLUSTER semantics: tear-down on failure/signal unless KEEP_ON_FAILURE=1
 #   - Original context restore after run-scenario.sh exits
+# Behavioral coverage for context pinning and KEEP_* semantics lives in
+# run-scenario-lifecycle.bats (plan 018); only non-runner and usage-banner
+# checks remain here.
 
 setup() {
   SCRIPT_DIR="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)/.."
@@ -70,11 +73,6 @@ _has_modern_bash() {
   grep -q 'CTS_NO_CONTEXT_RESTORE=1' "$SCRIPT_DIR/run-scenario.sh"
 }
 
-@test "run-scenario.sh saves and restores original kubecontext" {
-  grep -q 'ORIGINAL_KUBE_CONTEXT=' "$SCRIPT_DIR/run-scenario.sh"
-  grep -q "trap 'restore_original_context' EXIT" "$SCRIPT_DIR/run-scenario.sh"
-}
-
 @test "run-scenario.sh restores caller context AFTER cluster-down" {
   # The EXIT trap that restores context must fire after cluster-down in all paths.
   # Verify that restore_original_context is an EXIT trap (not INT/TERM)
@@ -90,11 +88,6 @@ _has_modern_bash() {
   # Check cleanup_on_signal() calls cluster-down.sh before exit
   # (use -A25 for safety since _interrupted guard added a few lines)
   grep -A25 '^cleanup_on_signal()' "$SCRIPT_DIR/run-scenario.sh" | grep -q 'cluster-down.sh'
-}
-
-@test "run-scenario.sh explicitly sets kubectl context to scenario cluster after cluster-up" {
-  # After cluster-up.sh returns, run-scenario.sh must pin the context
-  grep -q 'kubectl config use-context.*KUBE_CONTEXT' "$SCRIPT_DIR/run-scenario.sh"
 }
 
 @test "run-scenario.sh uses explicit --context on all kubectl calls via kubectl_ctx" {
@@ -128,29 +121,6 @@ _has_modern_bash() {
 }
 
 # ---------------------------------------------------------------------------
-# KEEP_CLUSTER semantics: failure path
-# ---------------------------------------------------------------------------
-
-@test "run-scenario.sh fails tear down by default (KEEP_ON_FAILURE=0)" {
-  # On failure, cluster-down.sh is called when KEEP_ON_FAILURE != 1
-  grep -q 'if \[ "\$KEEP_ON_FAILURE" != "1" \]' "$SCRIPT_DIR/run-scenario.sh"
-  grep -q 'Tearing down cluster after failure' "$SCRIPT_DIR/run-scenario.sh"
-}
-
-@test "run-scenario.sh KEEP_ON_FAILURE=1 keeps cluster on failure" {
-  # KEEP_ON_FAILURE=1 skips the tear-down in fail()
-  grep -q 'Keeping cluster after failure (KEEP_ON_FAILURE=1)' "$SCRIPT_DIR/run-scenario.sh"
-}
-
-@test "run-scenario.sh KEEP_CLUSTER does NOT prevent tear-down on failure" {
-  # The fail() function uses KEEP_ON_FAILURE, NOT KEEP_CLUSTER
-  # Verify that fail() does NOT check KEEP_CLUSTER
-  run bash -c "grep -A15 '^fail()' '$SCRIPT_DIR/run-scenario.sh' | grep -c KEEP_CLUSTER || true"
-  # KEEP_CLUSTER should NOT appear in fail() — only KEEP_ON_FAILURE
-  [ "$output" = "0" ] || [ "$output" = "" ]
-}
-
-# ---------------------------------------------------------------------------
 # KEEP_CLUSTER semantics: success path
 # ---------------------------------------------------------------------------
 
@@ -161,27 +131,9 @@ _has_modern_bash() {
   grep -q 'Keeping cluster (KEEP_CLUSTER=' "$SCRIPT_DIR/run-scenario.sh"
 }
 
-@test "run-scenario.sh KEEP_CLUSTER=0 tears down cluster on success" {
-  grep -q 'Tearing down cluster (KEEP_CLUSTER=0)' "$SCRIPT_DIR/run-scenario.sh"
-}
-
 # ---------------------------------------------------------------------------
 # KEEP_CLUSTER semantics: signal path
 # ---------------------------------------------------------------------------
-
-@test "run-scenario.sh SIGINT/SIGTERM tears down by default" {
-  # cleanup_on_signal() tears down regardless of KEEP_CLUSTER
-  grep -q 'Tearing down cluster after interrupt' "$SCRIPT_DIR/run-scenario.sh"
-}
-
-@test "run-scenario.sh SIGINT/SIGTERM respects KEEP_ON_FAILURE=1 override" {
-  # cleanup_on_signal() checks KEEP_ON_FAILURE, not KEEP_CLUSTER
-  grep -q 'Keeping cluster after interrupt (KEEP_ON_FAILURE=1)' "$SCRIPT_DIR/run-scenario.sh"
-}
-
-@test "run-scenario.sh SIGINT path writes INTERRUPTED status" {
-  grep -q 'status: INTERRUPTED' "$SCRIPT_DIR/run-scenario.sh"
-}
 
 @test "run-scenario.sh SIGINT path does NOT check KEEP_CLUSTER" {
   # cleanup_on_signal() uses KEEP_ON_FAILURE, not KEEP_CLUSTER

@@ -31,6 +31,7 @@ from pathlib import Path
 from shutil import which
 from typing import Any, NoReturn
 
+from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
 from helm_testgrid_matrix.commands.verdict import (
     classify,
     is_cloud_scenario,
@@ -276,16 +277,15 @@ def _write_chart_file(chart_dir: Path, relative_path: str, content: str) -> None
             f"Refusing to write {relative_path}: resolved path "
             f"{target} escapes chart directory {chart_root}"
         )
-    _validate_chart_write_path(relative_path)
+    _validate_chart_write_path(relative_path, target.relative_to(chart_root))
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     os.chmod(target, 0o644)
     _debug(f"Wrote chart file: {target}")
 
 
-def _validate_chart_write_path(relative_path: str) -> None:
-    """Validate that *relative_path* is an allowed non-executable chart file."""
-    rel_path = Path(relative_path)
+def _validate_chart_write_path(relative_path: str, rel_path: Path) -> None:
+    """Validate the resolved chart-relative *rel_path* (``relative_path`` is for messages only)."""
     parts = rel_path.parts
     if not parts:
         raise ValueError("Refusing to write empty chart path")
@@ -758,7 +758,7 @@ def fix_cmd(
       8. Rebuild dashboard
     """
     # ── 1. Resolve reports and project dirs ──────────────────────────────
-    resolved_reports = _resolve_reports_dir(reports_dir)
+    resolved_reports = _resolve_reports_dir(reports_dir, project_dir).resolve()
     resolved_project = _resolve_project_dir(project_dir)
 
     # ── 2. Read fix prompt ──────────────────────────────────────────────
@@ -872,22 +872,3 @@ def fix_cmd(
     )
 
     print(f"[fix] Done. {rec_id} → {new_status}")
-
-
-def _resolve_reports_dir(explicit: str | None) -> Path:
-    """Resolve the reports directory.
-
-    Precedence: *explicit* > ``REPORTS_DIR`` env > ``<repo_root>/reports``.
-    """
-    if explicit:
-        return Path(explicit).resolve()
-
-    env_reports = os.environ.get("REPORTS_DIR")
-    if env_reports:
-        return Path(env_reports).resolve()
-
-    # Default: repo root / reports
-    this_file = Path(__file__).resolve()
-    engine_dir = this_file.parents[3]  # commands → helm_testgrid_matrix → src → testgrid
-    root_dir = engine_dir.parents[1]  # testgrid → engine → root
-    return root_dir / "reports"

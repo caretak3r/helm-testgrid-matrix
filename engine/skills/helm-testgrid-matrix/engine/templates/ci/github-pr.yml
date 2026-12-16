@@ -43,8 +43,10 @@ jobs:
 
       - name: Install kind + yq
         run: |
-          curl -Lo /usr/local/bin/kind https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64 && chmod +x /usr/local/bin/kind
-          curl -L  https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64 -o /usr/local/bin/yq && chmod +x /usr/local/bin/yq
+          sudo curl -fsSL -o /usr/local/bin/kind https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64
+          sudo chmod +x /usr/local/bin/kind
+          sudo curl -fsSL -o /usr/local/bin/yq https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
 
       - name: Install uv (for dashboard build)
         uses: astral-sh/setup-uv@v5
@@ -69,6 +71,39 @@ jobs:
           # Roll results into scenario-matrix.csv + dashboard. Strict by default:
           # any FAIL/PARTIAL not tagged 'expected-fail' exits non-zero and fails the job.
           bash engine/scripts/aggregate.sh "$RUN_ID"
+
+      - name: Job summary
+        if: always()
+        # Never changes the job result: the verdict comes from the aggregate step.
+        continue-on-error: true
+        run: |
+          # Reads only the result.yaml files the engine wrote. It never prints PASS
+          # for a scenario it did not read.
+          {
+            echo "### helm-testgrid-matrix results"
+            echo
+            rows=""
+            while IFS= read -r f; do
+              if ! id=$(yq '.scenario_id // ""' "$f" 2>/dev/null); then
+                rows="$rows| $(dirname "$f" | xargs basename) | unreadable | result-parse | result.yaml does not parse |"$'\n'
+                continue
+              fi
+              [ -n "$id" ] || continue   # run-level result.yaml has no scenario_id
+              status=$(yq '.status // "unknown"' "$f")
+              stage=$(yq '.fail_stage // "-"' "$f")
+              msg=$(yq '.fail_msg // ""' "$f")
+              msg=${msg%%$'\n'*}
+              msg=${msg//|/\\|}
+              rows="$rows| $id | $status | $stage | ${msg:--} |"$'\n'
+            done < <(find "$REPORTS_DIR" -name result.yaml 2>/dev/null | sort)
+            if [ -n "$rows" ]; then
+              echo "| Scenario | Status | Fail stage | Failure message |"
+              echo "|---|---|---|---|"
+              printf '%s' "$rows"
+            else
+              echo "No result.yaml found: the run stopped before the engine wrote a verdict."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload dashboard + reports
         if: always()

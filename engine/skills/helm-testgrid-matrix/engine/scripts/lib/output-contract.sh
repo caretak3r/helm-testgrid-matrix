@@ -26,7 +26,7 @@ lookup_depth() {
   # Consumer registry wins (if it exists and declares this type).
   if [ -f "$consumer_registry" ] && command -v yq >/dev/null 2>&1; then
     local depth
-    depth=$(yq ".[\"$assert_type\"]" "$consumer_registry" 2>/dev/null) || true
+    depth=$(AT="$assert_type" yq '.[strenv(AT)]' "$consumer_registry" 2>/dev/null) || true
     if [ -n "$depth" ] && [ "$depth" != "null" ]; then
       echo "$depth"
       return
@@ -36,7 +36,7 @@ lookup_depth() {
   # Fall back to engine registry.
   if [ -f "$engine_registry" ] && command -v yq >/dev/null 2>&1; then
     local depth
-    depth=$(yq ".[\"$assert_type\"]" "$engine_registry" 2>/dev/null) || true
+    depth=$(AT="$assert_type" yq '.[strenv(AT)]' "$engine_registry" 2>/dev/null) || true
     if [ -n "$depth" ] && [ "$depth" != "null" ]; then
       echo "$depth"
     else
@@ -125,6 +125,12 @@ resolve_assert_script() {
   local atype="$1"
   local consumer_asserts_dir="${2:-${PROJECT_DIR:-}/chart-test/asserts}"
   local engine_asserts_dir="${3:-${ASSERTS_DIR:-${ENGINE_DIR:-}/asserts}}"
+
+  # atype is a path component below; refuse anything but a lowercase-hyphen token.
+  if ! [[ "$atype" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+    echo "FAIL:invalid assert type '$atype' (must match ^[a-z0-9][a-z0-9-]*\$)"
+    return 0
+  fi
 
   local consumer_assert="${consumer_asserts_dir}/${atype}.sh"
   local engine_assert="${engine_asserts_dir}/${atype}.sh"

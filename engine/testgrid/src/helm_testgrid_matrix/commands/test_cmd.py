@@ -25,10 +25,14 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn
 
+import yaml
+
 # ── Reused helpers (do not reimplement) ─────────────────────────────────────
+from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
 from helm_testgrid_matrix.commands.fix_cmd import (
     append_history_entry,
     apply_llm_suggestion,
@@ -49,6 +53,7 @@ from helm_testgrid_matrix.commands.verdict import (
     result_dirs,
     scenario_id_of,
 )
+from testgrid.recommendations import chart_path_from_scenario_file
 
 # ── Error helpers ───────────────────────────────────────────────────────────
 
@@ -184,26 +189,6 @@ def _rebuild_dashboard(reports_dir: Path, project_dir: Path) -> None:
 # ── Helper utilities ─────────────────────────────────────────────────────────
 
 
-def _resolve_reports_dir(explicit: str | None) -> Path:
-    """Resolve the reports directory.
-
-    Precedence: *explicit* > ``REPORTS_DIR`` env > ``<repo_root>/reports``.
-    """
-    if explicit:
-        return Path(explicit).resolve()
-
-    env_reports = os.environ.get("REPORTS_DIR")
-    if env_reports:
-        return Path(env_reports).resolve()
-
-    # Default: repo root / reports
-    this_file = Path(__file__).resolve()
-    # commands → helm_testgrid_matrix → src → testgrid → engine → root
-    testgrid_dir = this_file.parents[3]
-    root_dir = testgrid_dir.parents[1]
-    return root_dir / "reports"
-
-
 # ── Recommendation generation (reuses testgrid.recommendations) ──────────────
 
 
@@ -240,11 +225,31 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     Orchestrates verify → cluster up → discover → per-scenario run
     (with bounded fix loop) → progressive dashboard rebuild → summary
     → cluster teardown.
+
+    Exit codes: 0 when every scenario ended PASS, SKIP or (cloud) AUTHORED;
+    1 when any scenario ended FAIL, INTERRUPTED or without a result.yaml
+    status (same strict rule as aggregate.sh; ``expected-fail`` is exempt).
     """
     # ── 1. Resolve dirs ──────────────────────────────────────────────────
     resolved_project = _resolve_project_dir(project_dir)
-    resolved_reports = _resolve_reports_dir(reports_dir)
-    resolved_reports.mkdir(parents=True, exist_ok=True)
+    resolved_reports = _resolve_reports_dir(reports_dir, project_dir).resolve()
+    now = datetime.now(UTC)
+    # Scenario results live in a run dir so the dashboard's run listing sees them.
+    run_dir = resolved_reports / f"run-{now:%Y%m%d-%H%M%S}-test"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run-meta.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "run_id": run_dir.name,
+                "timestamp_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "num_agents": 1,
+                "suite": suite or "all",
+                "cluster_provider": "kind",
+                "project": {"name": resolved_project.name, "dir": str(resolved_project)},
+            },
+            sort_keys=False,
+        )
+    )
 
     # ── 2. Validate cluster name (before any subprocess) ─────────────────
     _validate_cluster_name(cluster_name)
@@ -294,7 +299,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     passed = 0
     failed = 0
     fixed = 0
-    open_count = 0
+    unclean: list[str] = []
     skipped = 0
     authored = 0
     scenario_index = 0
@@ -321,18 +326,19 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
             # Run the scenario (exit code no longer used for verdict)
             sid = scenario_id_of(scenario)
-            prior_runs = set(result_dirs(resolved_reports, sid))
+            prior_runs = set(result_dirs(run_dir, sid))
             _run_dispatch_scenario(
                 scenario,
                 cluster_name=cluster_name,
                 project_dir=resolved_project,
-                reports_dir=resolved_reports,
+                reports_dir=run_dir,
                 parallelism=parallelism,
             )
 
             # Classify from this run's result.yaml (never exit code, never a stale run)
-            status = read_result_status(resolved_reports, sid, ignore=prior_runs)
+            status = read_result_status(run_dir, sid, ignore=prior_runs)
             verdict = classify(status, cloud_provider=is_cloud_scenario(scenario))
+            final_verdict = verdict
 
             if verdict == "PASS":
                 passed += 1
@@ -364,15 +370,16 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
                     # Prepare fix prompt
                     rec_id = f"rec-{scenario_name}"
+                    chart_rel = chart_path_from_scenario_file(scenario)
                     write_fix_prompt_file(
                         reports_dir=resolved_reports,
                         rec_id=rec_id,
                         rec_data={"fix_prompt": _generate_fix_prompt_text(scenario_name)},
                         scenario_path=scenario_name,
-                        chart_path="chart",
+                        chart_path=chart_rel,
                     )
 
-                    chart_dir = resolved_project / "chart"
+                    chart_dir = resolved_project / chart_rel
 
                     for attempt in range(1, max_fix_attempts + 1):
                         print(f"    Fix attempt {attempt}/{max_fix_attempts}...")
@@ -399,17 +406,17 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
                         # Re-run scenario (exit code no longer used for verdict)
                         print(f"    Re-running {scenario_name}...")
-                        prior_runs = set(result_dirs(resolved_reports, sid))
+                        prior_runs = set(result_dirs(run_dir, sid))
                         _run_dispatch_scenario(
                             scenario,
                             cluster_name=cluster_name,
                             project_dir=resolved_project,
-                            reports_dir=resolved_reports,
+                            reports_dir=run_dir,
                             parallelism=parallelism,
                         )
 
                         # Classify re-run from its own result.yaml (never exit code)
-                        rerun_status = read_result_status(resolved_reports, sid, ignore=prior_runs)
+                        rerun_status = read_result_status(run_dir, sid, ignore=prior_runs)
                         rerun_verdict = classify(
                             rerun_status, cloud_provider=is_cloud_scenario(scenario)
                         )
@@ -430,18 +437,23 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                         if rerun_verdict == "PASS":
                             print("    ✓ Re-run PASS — recommendation fixed!")
                             scenario_fixed = True
+                            final_verdict = "PASS"
                             fixed += 1
                             failed -= 1  # WAS a failure, now fixed
                             update_recommendation_status(resolved_reports, rec_id, "PASS")
                             break
                         else:
                             # SKIP, INTERRUPTED, AUTHORED, or FAIL: not fixed
+                            final_verdict = rerun_verdict
                             print(f"    ✗ Re-run {rerun_verdict}")
                             update_recommendation_status(resolved_reports, rec_id, rerun_verdict)
 
-                    if not scenario_fixed and not no_fix:
-                        open_count += 1
+                    if not scenario_fixed:
                         print(f"    Recommendation remains OPEN after {max_fix_attempts} attempts")
+
+            # Final status decides, like aggregate.sh's strict policy.
+            if final_verdict not in _CLEAN_VERDICTS and not _is_expected_fail(scenario):
+                unclean.append(scenario_name)
 
             # ── Progressive dashboard rebuild ────────────────────────────
             if rebuild_interval > 0 and scenario_index % rebuild_interval == 0:
@@ -483,9 +495,29 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     print(f"  Authored (cloud):   {authored}")
     print(f"  FAIL:               {failed}")
     print(f"  Fixed:              {fixed}")
-    print(f"  Open:               {open_count}")
+    print(f"  Open:               {len(unclean)}")
     print(f"  Dashboard:          {dashboard_path}")
     print("=" * 60)
+    if unclean:
+        print(f"  Not clean: {', '.join(unclean)}", file=sys.stderr)
+        sys.exit(1)
+
+
+# aggregate.sh strict policy: only PASS, SKIP and cloud AUTHORED are clean.
+_CLEAN_VERDICTS = frozenset({"PASS", "SKIP", "AUTHORED"})
+
+
+def _is_expected_fail(scenario: Path) -> bool:
+    """True when the scenario is tagged ``expected-fail`` or has ``expected: fail``
+    (the exemption aggregate.sh applies)."""
+    try:
+        doc = yaml.safe_load(scenario.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return False
+    if not isinstance(doc, dict):
+        return False
+    tags = doc.get("tags") or []
+    return doc.get("expected") == "fail" or (isinstance(tags, list) and "expected-fail" in tags)
 
 
 def _filter_by_suite_tag(

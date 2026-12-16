@@ -178,12 +178,14 @@ CA_BASE64=$(base64 < "$TMPDIR/ca.crt" | tr -d '\n' 2>/dev/null || echo "")
 # Capture output via kubectl logs after the pod completes — more reliable than -i --rm.
 # Pre-delete any stale pod with the same name.
 kctl -n "${NS}" delete pod "${PROBE_POD}" --now --ignore-not-found >/dev/null 2>&1 || true
+# shellcheck disable=SC2016  # in-pod script is static on purpose: $1..$3 expand in the pod, scenario values arrive as argv
 kctl -n "${NS}" run "${PROBE_POD}" --restart=Never \
   --image="${CURL_IMAGE}" --pod-running-timeout="${PTIMEOUT}" -- \
-  sh -c "echo '${CA_BASE64}' | base64 -d > /tmp/ca.crt 2>/dev/null && \
-    curl -s -o /dev/null -w '%{http_code}' --cacert /tmp/ca.crt --max-time 15 \
-    --resolve '${TLS_HOST}:${TLS_PORT}:${SVC_IP}' \
-    'https://${TLS_HOST}:${TLS_PORT}/'" >/dev/null 2>&1 || true
+  sh -c 'printf "%s" "$1" | base64 -d > /tmp/ca.crt 2>/dev/null && \
+    curl -s -o /dev/null -w "%{http_code}" --cacert /tmp/ca.crt --max-time 15 \
+    --resolve "$2" "https://$3/"' \
+  sh "${CA_BASE64}" "${TLS_HOST}:${TLS_PORT}:${SVC_IP}" "${TLS_HOST}:${TLS_PORT}" \
+  >/dev/null 2>&1 || true
 
 # Poll until the pod reaches a terminal phase (up to 90s)
 _wait_s=0

@@ -27,11 +27,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 import re
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from .collect import Run, Scenario
 
@@ -222,6 +225,9 @@ class Recommendation:
         ISO 8601 timestamp of first creation.
     updated_at:
         ISO 8601 timestamp of last update.
+    chart_path:
+        Chart directory relative to the project root, taken from the failing
+        scenario's ``product.chart``; ``"chart"`` when absent or unsafe.
     """
 
     id: str
@@ -237,6 +243,7 @@ class Recommendation:
     dismissed_reason: str = ""
     created_at: str = ""
     updated_at: str = ""
+    chart_path: str = "chart"
 
 
 # ---------------------------------------------------------------------------
@@ -259,15 +266,32 @@ def _primary_fail_type(scenario: Scenario) -> str:
     return "unknown"
 
 
+def _pod_start_cause(scenario: Scenario) -> str | None:
+    """Pod-start cause from a ``product-install`` fail_msg, else ``None``.
+
+    Reads ``(cause: pod ...; events: ...)`` as written by the runner.
+    """
+    if scenario.fail_stage != "product-install":
+        return None
+    msg = scenario.fail_msg
+    start = msg.find("(cause: pod ")
+    if start < 0:
+        return None
+    cause = msg[start + len("(cause: ") :].split("; events: ", 1)[0]
+    return cause.strip().removesuffix(")").strip()
+
+
 def classify_failure(scenario: Scenario) -> str:
     """Classify a FAIL scenario into one of the four recommendation categories.
 
     Classification order (first match wins):
     1. ``gap-probe``  — scenario_id contains a known gap-probe pattern substring
     2. ``chart-fix``  — any failing assertion type is in CHART_FIX_ASSERT_TYPES
-    3. ``infrastructure`` — ``fail_msg`` (case-insensitive) contains an
+    3. ``chart-fix``  — a ``product-install`` failure whose ``fail_msg`` names a
+       pod-start cause (pods created but never started)
+    4. ``infrastructure`` — ``fail_msg`` (case-insensitive) contains an
        INFRASTRUCTURE_KEYWORDS substring
-    4. ``schema-missing`` — catch-all fallback
+    5. ``schema-missing`` — catch-all fallback
 
     Parameters
     ----------
@@ -292,13 +316,18 @@ def classify_failure(scenario: Scenario) -> str:
         if a.status == "FAIL" and a.type in CHART_FIX_ASSERT_TYPES:
             return "chart-fix"
 
-    # 3. Infrastructure check: keywords in fail_msg.
+    # 3. Pod-start cause: before the keyword scan, whose substrings would match pod
+    #    names and report paths inside fail_msg.
+    if _pod_start_cause(scenario):
+        return "chart-fix"
+
+    # 4. Infrastructure check: keywords in fail_msg.
     fail_msg_lower = scenario.fail_msg.lower()
     for keyword in INFRASTRUCTURE_KEYWORDS:
         if keyword in fail_msg_lower:
             return "infrastructure"
 
-    # 4. Fallback.
+    # 5. Fallback.
     return "schema-missing"
 
 
@@ -393,6 +422,9 @@ def _extract_affected_objects(scenario: Scenario) -> list[str]:
 def _generate_title(scenario: Scenario, category: str, fail_type: str) -> str:
     """Generate a short, human-readable recommendation title."""
     if category == "chart-fix":
+        cause = _pod_start_cause(scenario) if fail_type == "product-install" else None
+        if cause:
+            return f"Product chart pods did not start in scenario '{scenario.id}': {cause}"
         if fail_type == "labels-present":
             return f"Add missing labels to chart objects in scenario '{scenario.id}'"
         if fail_type == "annotations-present":
@@ -462,8 +494,7 @@ def _generate_fix_prompt(
     fail_type:
         The primary failure type (assert type or fail_stage).
     chart_path:
-        Path to the chart root (relative to project), e.g.
-        ``"examples/sample-product-chart/chart"``.
+        Path to the chart root (relative to project), e.g. ``"chart"``.
 
     Returns
     -------
@@ -571,10 +602,57 @@ def _generate_fix_prompt(
 # ---------------------------------------------------------------------------
 
 
+def latest_scenario_statuses(runs: list[Run]) -> dict[str, str]:
+    """Map each scenario id to its status in the newest run containing it.
+
+    Runs are ordered by ``(timestamp_utc, run_id)`` so the result does not
+    depend on the order of *runs* (directory names mix ``run-*`` and
+    ``fix-run-*`` prefixes).  Empty timestamps sort oldest.
+    """
+    latest: dict[str, str] = {}
+    for run in sorted(runs, key=lambda r: (r.timestamp_utc or "", r.run_id)):
+        for s in run.scenarios:
+            latest[s.id] = s.status
+    return latest
+
+
+def chart_path_from_scenario_file(scenario_file: Path, default: str = "chart") -> str:
+    """Return the scenario's ``product.chart`` as a project-relative path.
+
+    Falls back to *default* when the file is unreadable, the key is missing, or
+    the value is absolute, escapes the project dir, or is a URL/OCI reference
+    (the fix flow only edits a local directory inside the project).
+    """
+    try:
+        data = yaml.safe_load(scenario_file.read_text(encoding="utf-8"))
+        chart = data["product"]["chart"]
+    except Exception:
+        return default
+    if not isinstance(chart, str) or not chart.strip() or "://" in chart:
+        return default
+    norm = posixpath.normpath(chart.strip())
+    if posixpath.isabs(norm) or norm == ".." or norm.startswith("../"):
+        return default
+    return norm
+
+
+def _resolve_chart_path(
+    scenario_id: str, scenarios_dir: Path | None, default: str = "chart"
+) -> str:
+    """Chart path for *scenario_id*, read from its YAML under *scenarios_dir*."""
+    if scenarios_dir is not None:
+        for pattern in ("*.yaml", "*.yml"):
+            for f in sorted(scenarios_dir.rglob(pattern)):
+                if f.stem == scenario_id:
+                    return chart_path_from_scenario_file(f, default)
+    return default
+
+
 def generate_recommendations(
     runs: list[Run],
     existing: list[Recommendation] | None = None,
-    chart_path: str = "examples/sample-product-chart/chart",
+    chart_path: str = "chart",
+    scenarios_dir: Path | None = None,
 ) -> list[Recommendation]:
     """Scan FAIL scenario results across *runs* and emit a deduplicated list
     of :class:`Recommendation` objects.
@@ -583,17 +661,22 @@ def generate_recommendations(
     appearing in multiple runs produces a single recommendation whose
     ``run_refs`` lists all contributing run IDs.
 
-    Status preservation:
-    - Existing recommendations whose ``(scenario_id, failure_type)`` is
-      still failing in *runs* preserve their current ``status``, ``dismissed_reason``,
-      and ``created_at``.
-    - Existing recommendations with status ``"open"`` or ``"in_progress"``
-      that are no longer failing have their ``status`` set to ``"fixed"``.
-    - Existing recommendations with status ``"dismissed"`` are preserved
-      as-is — the user explicitly dismissed them and they should not
-      silently vanish.
-    - Existing recommendations with status ``"fixed"`` stay ``"fixed"``.
-    - New failures create new recommendations with ``status = "open"``.
+    Lifecycle: ``open ⇄ fixed`` is driven by the status of the scenario in the
+    newest run containing it (see :func:`latest_scenario_statuses`);
+    ``dismissed`` is sticky; ``run_refs`` is history only.
+
+    - Newest status ``PASS`` → ``"fixed"``.
+    - Newest status ``FAIL`` → a ``"fixed"`` recommendation is reopened as
+      ``"open"``; ``"open"``/``"in_progress"`` are kept.
+    - Any other newest status (``INTERRUPTED``, ``SKIP``, ``UNTESTED``, …)
+      is not a verdict and changes nothing.
+    - Existing recommendations keep ``dismissed_reason`` and ``created_at``.
+    - Existing ``"open"``/``"in_progress"`` recommendations that no longer
+      fail in any run become ``"fixed"``, unless the scenario's newest
+      status is not a verdict.
+    - ``"dismissed"`` recommendations are preserved as-is.
+    - New failures create new recommendations with ``status = "open"``
+      (``"fixed"`` if the scenario has since passed).
 
     Parameters
     ----------
@@ -603,7 +686,11 @@ def generate_recommendations(
         Previously-persisted recommendations (from :func:`load_recommendations`).
         Pass ``None`` or ``[]`` on first run.
     chart_path:
-        Relative path to the chart root used in fix-prompt generation.
+        Fallback chart path (relative to the project root) for scenarios whose
+        YAML does not declare a usable ``product.chart``.
+    scenarios_dir:
+        Directory holding the scenario YAMLs; each recommendation's chart path
+        is read from the failing scenario's ``product.chart``.
 
     Returns
     -------
@@ -611,6 +698,7 @@ def generate_recommendations(
         Deduplicated, merged recommendation list.
     """
     now = datetime.now(UTC).isoformat()
+    latest = latest_scenario_statuses(runs)
 
     # Build a lookup from existing recommendations by ID.
     existing_by_id: dict[str, Recommendation] = {}
@@ -642,11 +730,18 @@ def generate_recommendations(
                 title = _generate_title(scenario, category, fail_type)
                 detail = _generate_detail(scenario)
                 affected_objects = _extract_affected_objects(scenario)
-                fix_prompt = _generate_fix_prompt(scenario, category, fail_type, chart_path)
+                rec_chart = _resolve_chart_path(scenario.id, scenarios_dir, chart_path)
+                fix_prompt = _generate_fix_prompt(scenario, category, fail_type, rec_chart)
 
                 # Preserve status/reason/created_at from existing recommendation.
                 existing_rec = existing_by_id.get(rec_id)
                 status = existing_rec.status if existing_rec else "open"
+                if status != "dismissed":
+                    newest = latest.get(scenario.id)
+                    if newest == "PASS":
+                        status = "fixed"
+                    elif newest == "FAIL" and status == "fixed":
+                        status = "open"
                 dismissed_reason = existing_rec.dismissed_reason if existing_rec else ""
                 created_at = existing_rec.created_at if existing_rec else now
 
@@ -664,6 +759,7 @@ def generate_recommendations(
                     dismissed_reason=dismissed_reason,
                     created_at=created_at,
                     updated_at=now,
+                    chart_path=rec_chart,
                 )
 
     # Carry forward existing recommendations whose failures are no longer
@@ -672,7 +768,9 @@ def generate_recommendations(
         if rec_id not in new_recs:
             d = asdict(existing_rec)
             d["updated_at"] = now
-            if existing_rec.status in ("open", "in_progress"):
+            if existing_rec.status in ("open", "in_progress") and latest.get(
+                existing_rec.scenario_id, "PASS"
+            ) in ("PASS", "FAIL"):
                 # No longer failing — mark as "fixed".
                 d["status"] = "fixed"
             # "dismissed" recommendations are preserved as-is — the user
@@ -720,6 +818,7 @@ def load_recommendations(reports_dir: Path) -> list[Recommendation]:
                     dismissed_reason=str(r.get("dismissed_reason", "")),
                     created_at=str(r.get("created_at", "")),
                     updated_at=str(r.get("updated_at", "")),
+                    chart_path=str(r.get("chart_path", "chart")),
                 )
             )
         return recs

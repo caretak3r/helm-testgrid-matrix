@@ -210,13 +210,152 @@ kind: ConfigMap
 metadata:
   annotations:
     grafana_folder: Demo
----
-apiVersion: v1
-kind: Secret
 EOF
   run bash "$SCAN" "$CHART"
   [ "$status" -eq 0 ]
   [ "$(jq -c '.signals' <<<"$output")" = '["workload"]' ]
+}
+
+@test "a Secret, secretKeyRef, envFrom secretRef or secret volume maps to the secrets signal" {
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: demo\n' > "$CHART/templates/secret.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["secrets"]' ]
+  [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = '["security/external-secrets"]' ]
+
+  rm "$CHART/templates/secret.yaml"
+  cat > "$CHART/templates/app.yaml" <<'EOF'
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+    - name: app
+      env:
+        - name: PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: db
+              key: password
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$(jq -c '.signals' <<<"$output")" = '["secrets"]' ]
+
+  printf 'apiVersion: v1\nkind: Pod\nspec:\n  containers:\n    - name: app\n      envFrom:\n        - secretRef:\n            name: db\n' > "$CHART/templates/app.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$(jq -c '.signals' <<<"$output")" = '["secrets"]' ]
+
+  printf 'apiVersion: v1\nkind: Pod\nspec:\n  volumes:\n    - name: certs\n      secret:\n        secretName: db\n' > "$CHART/templates/app.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$(jq -c '.signals' <<<"$output")" = '["secrets"]' ]
+}
+
+@test "secret-looking names and values do not trigger the secrets signal" {
+  printf 'secret:\n  enabled: true\n# secretKeyRef\n' > "$CHART/values.yaml"
+  cat > "$CHART/templates/cm.yaml" <<'EOF'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: secret-config
+  # secretRef: not a reference
+data:
+  note: a secret ingredient
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '[]' ]
+}
+
+@test "a securityContext that sets something maps to the policy primers" {
+  cat > "$CHART/templates/app.yaml" <<'EOF'
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+    - name: app
+      securityContext:
+        runAsNonRoot: true
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["security-context"]' ]
+  [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = '["policy/kyverno","policy/opa-gatekeeper"]' ]
+
+  printf 'apiVersion: v1\nkind: Pod\nspec:\n  securityContext: { runAsUser: 1000 }\n' > "$CHART/templates/app.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$(jq -c '.signals' <<<"$output")" = '["security-context"]' ]
+}
+
+@test "a value-driven securityContext counts only when values.yaml sets it" {
+  cat > "$CHART/templates/app.yaml" <<'EOF'
+apiVersion: v1
+kind: Pod
+spec:
+  securityContext:
+    {{- toYaml .Values.podSecurityContext | nindent 4 }}
+  containers:
+    - name: app
+      securityContext: {{- toYaml .Values.securityContext | nindent 8 }}
+EOF
+  printf 'podSecurityContext: {}\nsecurityContext: {}\n' > "$CHART/values.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '[]' ]
+
+  printf 'podSecurityContext: {}\nsecurityContext:\n  runAsNonRoot: true\n' > "$CHART/values.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$(jq -c '.signals' <<<"$output")" = '["security-context"]' ]
+}
+
+@test "an empty or commented securityContext does not trigger security-context" {
+  cat > "$CHART/templates/app.yaml" <<'EOF'
+apiVersion: v1
+kind: Pod
+spec:
+  securityContext: {}
+  containers:
+    - name: app
+      # securityContext:
+      #   runAsNonRoot: true
+      securityContext: {}
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '[]' ]
+}
+
+@test "HPA, VPA and KEDA ScaledObject map to the autoscaling signal" {
+  for kind in HorizontalPodAutoscaler VerticalPodAutoscaler ScaledObject; do
+    printf 'apiVersion: v1\nkind: %s\n' "$kind" > "$CHART/templates/scale.yaml"
+    run bash "$SCAN" "$CHART"
+    [ "$status" -eq 0 ]
+    [ "$(jq -c '.signals' <<<"$output")" = '["autoscaling"]' ]
+  done
+  # No primer fits autoscaling yet, so the plan has none.
+  [ "$(jq -c '.integrations' <<<"$output")" = '[]' ]
+}
+
+@test "autoscaling values without an autoscaler template do not trigger autoscaling" {
+  printf 'autoscaling:\n  enabled: false\n  minReplicas: 1\n' > "$CHART/values.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: autoscaling-notes\n' > "$CHART/templates/cm.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '[]' ]
+}
+
+@test "a PodDisruptionBudget maps to the disruption-budget signal" {
+  printf 'apiVersion: policy/v1\nkind: PodDisruptionBudget\n' > "$CHART/templates/pdb.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["disruption-budget"]' ]
+  [ "$(jq -c '.integrations' <<<"$output")" = '[]' ]
+}
+
+@test "a disruption budget value without a PodDisruptionBudget template does not trigger disruption-budget" {
+  printf 'podDisruptionBudget:\n  enabled: false\n' > "$CHART/values.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: pdb\n' > "$CHART/templates/cm.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '[]' ]
 }
 
 @test "signals.yaml and the primer tree name the same primers" {
@@ -225,4 +364,27 @@ EOF
   diff <(echo "$primers") <(echo "$mapped")
   # authored_only may only name mapped primers
   [ "$(comm -23 <(yq '.authored_only[]' "$MAP" | sort) <(echo "$mapped"))" = "" ]
+}
+
+@test "a comment-only template does not stop the scan or hide the other templates" {
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: demo\n' > "$CHART/templates/deployment.yaml"
+  printf '# nothing to render here\n' > "$CHART/templates/notes.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.kinds' <<<"$output")" = '["Deployment"]' ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["workload"]' ]
+}
+
+@test "a chart whose only template has no top-level kind scans cleanly with no kinds" {
+  printf '{{- include "demo.thing" . }}\n' > "$CHART/templates/thing.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.kinds, .signals, .integrations]' <<<"$output")" = '[[],[],[]]' ]
+}
+
+@test "a kind nested in a List wrapper is not read as a top-level kind" {
+  printf 'apiVersion: v1\nkind: List\nitems:\n  - kind: ConfigMap\n    metadata:\n      name: demo\n' > "$CHART/templates/list.yaml"
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.kinds, .signals, .integrations]' <<<"$output")" = '[["List"],[],[]]' ]
 }

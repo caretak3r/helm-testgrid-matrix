@@ -182,15 +182,18 @@ check_live_probes() {
   # Build release selector
   local release_sel="app.kubernetes.io/instance=${RELEASE}"
 
-  # Step 1 (L1): Check probe field presence on live Deployment specs
+  # Step 1 (L1): Check probe field presence on live workload specs (Deployment, StatefulSet, DaemonSet)
   local dep_yaml
-  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy -n "$NS" -l "$release_sel" -o yaml 2>/dev/null || echo "items: []")
+  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy,statefulset,daemonset -n "$NS" -l "$release_sel" -o yaml 2>/dev/null || echo "items: []")
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   local i=0
   while [ "$i" -lt "$dep_count" ]; do
     local dname
     dname=$(printf '%s' "$dep_yaml" | yq ".items[$i].metadata.name // \"\"" 2>/dev/null || echo "")
+    local wkind
+    wkind=$(printf '%s' "$dep_yaml" | yq ".items[$i].kind // \"Deployment\"" 2>/dev/null || echo "Deployment")
+    echo "  checking $wkind/$dname"
     workload_count=$((workload_count + 1))
 
     local ctr_count; ctr_count=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers | length" 2>/dev/null || echo "0")
@@ -203,7 +206,7 @@ check_live_probes() {
           local rprobe
           rprobe=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers[$ci].readinessProbe // null" 2>/dev/null || echo "null")
           if [ "$rprobe" = "null" ] || [ -z "$rprobe" ]; then
-            echo "  Deployment/$dname container/$ctr_name: missing readinessProbe" >&2
+            echo "  $wkind/$dname container/$ctr_name: missing readinessProbe" >&2
             fail_count=$((fail_count + 1))
           fi
         fi
@@ -211,7 +214,7 @@ check_live_probes() {
           local lprobe
           lprobe=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers[$ci].livenessProbe // null" 2>/dev/null || echo "null")
           if [ "$lprobe" = "null" ] || [ -z "$lprobe" ]; then
-            echo "  Deployment/$dname container/$ctr_name: missing livenessProbe" >&2
+            echo "  $wkind/$dname container/$ctr_name: missing livenessProbe" >&2
             fail_count=$((fail_count + 1))
           fi
         fi
@@ -219,7 +222,7 @@ check_live_probes() {
           local sprobe
           sprobe=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers[$ci].startupProbe // null" 2>/dev/null || echo "null")
           if [ "$sprobe" = "null" ] || [ -z "$sprobe" ]; then
-            echo "  Deployment/$dname container/$ctr_name: missing startupProbe" >&2
+            echo "  $wkind/$dname container/$ctr_name: missing startupProbe" >&2
             fail_count=$((fail_count + 1))
           fi
         fi
@@ -229,7 +232,7 @@ check_live_probes() {
           local rprobe
           rprobe=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers[$ci].readinessProbe // null" 2>/dev/null || echo "null")
           if [ "$rprobe" != "null" ] && [ -n "$rprobe" ]; then
-            echo "  Deployment/$dname container/$ctr_name: unexpected readinessProbe present" >&2
+            echo "  $wkind/$dname container/$ctr_name: unexpected readinessProbe present" >&2
             fail_count=$((fail_count + 1))
           fi
         fi
@@ -237,7 +240,7 @@ check_live_probes() {
           local lprobe
           lprobe=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers[$ci].livenessProbe // null" 2>/dev/null || echo "null")
           if [ "$lprobe" != "null" ] && [ -n "$lprobe" ]; then
-            echo "  Deployment/$dname container/$ctr_name: unexpected livenessProbe present" >&2
+            echo "  $wkind/$dname container/$ctr_name: unexpected livenessProbe present" >&2
             fail_count=$((fail_count + 1))
           fi
         fi
@@ -245,7 +248,7 @@ check_live_probes() {
           local sprobe
           sprobe=$(printf '%s' "$dep_yaml" | yq ".items[$i].spec.template.spec.containers[$ci].startupProbe // null" 2>/dev/null || echo "null")
           if [ "$sprobe" != "null" ] && [ -n "$sprobe" ]; then
-            echo "  Deployment/$dname container/$ctr_name: unexpected startupProbe present" >&2
+            echo "  $wkind/$dname container/$ctr_name: unexpected startupProbe present" >&2
             fail_count=$((fail_count + 1))
           fi
         fi

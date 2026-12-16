@@ -1,0 +1,125 @@
+#!/usr/bin/env bats
+# probes-present.bats — live mode must evaluate StatefulSet and DaemonSet
+# workloads, not only Deployments. kubectl is stubbed; the stub honours the
+# resource list in `kubectl get <kinds>` so a Deployment-only query cannot
+# see StatefulSets.
+
+REPO_ROOT="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)/../../.."
+ASSERTS_DIR="$REPO_ROOT/engine/asserts"
+
+setup() {
+  TEST_TMPDIR="$(mktemp -d /tmp/probes-present-bats-XXXXXX)"
+  STUB_BIN="$TEST_TMPDIR/bin"
+  mkdir -p "$STUB_BIN"
+  export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
+  export LIVE_YAML="$TEST_TMPDIR/live.yaml"
+  cat > "$STUB_BIN/kubectl" <<'STUB'
+#!/usr/bin/env bash
+[ -n "${KUBECTL_FAIL:-}" ] && exit 1
+[ "$1" = "get" ] || exit 0
+case " $* " in
+  *" -o yaml "*)
+    kinds=""
+    IFS=, read -ra want <<< "$2"
+    for k in "${want[@]}"; do
+      case "$k" in
+        deploy|deployment|deployments) kinds="$kinds Deployment" ;;
+        sts|statefulset|statefulsets) kinds="$kinds StatefulSet" ;;
+        ds|daemonset|daemonsets) kinds="$kinds DaemonSet" ;;
+      esac
+    done
+    KINDS="$kinds" yq '.items |= map(select(.kind as $k | env(KINDS) | contains($k)))' "$LIVE_YAML"
+    ;;
+  *"-o name"*) echo "pod/x-0" ;;
+  *jsonpath*) echo "True" ;;
+  *--no-headers*) echo "x-0 1/1 Running 0 1m" ;;
+  *) echo "NAME READY"; echo "x-0 1/1" ;;
+esac
+STUB
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+teardown() {
+  rm -rf "${TEST_TMPDIR:-/tmp/probes-present-dummy}" 2>/dev/null || true
+}
+
+# workload KIND NAME [with-readiness]: append one item to the live fixture.
+workload() {
+  local kind="$1" name="$2" probe="${3:-}"
+  [ -s "$LIVE_YAML" ] || printf 'items:\n' > "$LIVE_YAML"
+  {
+    printf '  - kind: %s\n    metadata:\n      name: %s\n' "$kind" "$name"
+    printf '    spec:\n      template:\n        spec:\n          containers:\n'
+    printf '            - name: app\n'
+    if [ -n "$probe" ]; then
+      printf '              readinessProbe:\n                tcpSocket:\n                  port: 80\n'
+      printf '              livenessProbe:\n                tcpSocket:\n                  port: 80\n'
+    fi
+  } >> "$LIVE_YAML"
+}
+
+run_live() {
+  local s="$TEST_TMPDIR/scenario.yaml"
+  cat > "$s" <<'EOF2'
+id: probes-live
+name: probes live
+cluster:
+  provider: kind
+product:
+  chart: /nonexistent/chart
+  release: rel
+  namespace: ns
+asserts:
+  - type: probes-present
+    namespace: ns
+    source: live
+    expect_present: true
+EOF2
+  run "$ASSERTS_DIR/probes-present.sh" "$s" 0
+}
+
+@test "probes-present live: StatefulSet-only release with probes PASSes and names the StatefulSet" {
+  workload StatefulSet db probe
+  run_live
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"StatefulSet/db"* ]]
+  [[ "$output" == *"PASS"* ]]
+}
+
+@test "probes-present live: StatefulSet without readinessProbe FAILs naming the StatefulSet" {
+  workload StatefulSet db
+  run_live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"StatefulSet/db container/app: missing readinessProbe"* ]]
+}
+
+@test "probes-present live: DaemonSet-only release is evaluated" {
+  workload DaemonSet agent
+  run_live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"DaemonSet/agent container/app: missing readinessProbe"* ]]
+  [[ "$output" != *"no live workload objects found"* ]]
+}
+
+@test "probes-present live: mixed Deployment and StatefulSet are both evaluated" {
+  workload Deployment web probe
+  workload StatefulSet db
+  run_live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"StatefulSet/db"*"missing readinessProbe"* ]]
+  [[ "$output" != *"Deployment/web container/app: missing"* ]]
+}
+
+@test "probes-present live: no workloads at all still FAILs" {
+  printf 'items: []\n' > "$LIVE_YAML"
+  run_live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no live workload objects found"* ]]
+}
+
+@test "probes-present live: kubectl lookup error is a FAIL, not a pass" {
+  workload StatefulSet db probe
+  KUBECTL_FAIL=1 run_live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no live workload objects found"* ]]
+}

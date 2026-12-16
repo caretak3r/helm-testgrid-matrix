@@ -1,0 +1,125 @@
+"""``helm-testgrid-matrix init`` — create the chart-test/ skeleton in a chart project."""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import sys
+from pathlib import Path
+
+import yaml
+
+CONFIG_TMPL = """\
+schema_version: 1
+project: {{ name: {name} }}
+scenarios_dir: chart-test/scenarios
+suites:
+  pr-subset:        {{ tag_filter: [pr-subset],        max_minutes: 15 }}
+  nightly-full:     {{ tag_filter: [nightly] }}
+  customer-replica: {{ tag_filter: [customer-replica] }}
+"""
+
+SCENARIO_TMPL = """\
+id: minimal
+name: "Minimal install"
+description: "Baseline: the chart installs and its pods become ready on a stock kind cluster."
+cluster:
+  provider: kind
+  k8s_version: v1.30.0
+product:
+  chart: {chart}
+  release: {name}
+  namespace: {name}
+asserts:
+  - {{ type: pods-ready, namespace: {name}, timeout: 5m }}
+tags: [pr-subset, nightly]
+"""
+
+
+def _fail(message: str) -> None:
+    print(f"ERROR: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _dns_label(raw: object) -> str:
+    label = re.sub(r"[^a-z0-9-]", "-", str(raw or "").lower()).strip("-")
+    return label[:63].strip("-") or "chart"
+
+
+def _find_chart(project: Path, chart: str | None) -> str:
+    candidates = [chart] if chart else [".", "chart"]
+    for rel in candidates:
+        if (project / rel / "Chart.yaml").is_file():
+            return os.path.relpath(project / rel, project)
+    if chart:
+        _fail(f"no Chart.yaml found at {project / chart / 'Chart.yaml'}. Pass --chart PATH.")
+    _fail(
+        f"no Chart.yaml found at {project / 'Chart.yaml'} or "
+        f"{project / 'chart' / 'Chart.yaml'}. Pass --chart PATH."
+    )
+    raise AssertionError  # unreachable: _fail exits
+
+
+HELMIGNORE_ENTRIES = ("chart-test/", "helm-testgrid-matrix.yaml")
+
+
+def _ensure_helmignore(project: Path) -> str | None:
+    """Make .helmignore exclude init's files; return the line to print, or None if unchanged."""
+    path = project / ".helmignore"
+    existed = path.exists()
+    text = path.read_text() if existed else ""
+    have = {line.strip() for line in text.splitlines()}
+    if have & {"chart-test", "/chart-test/"}:
+        have.add("chart-test/")
+    missing = [entry for entry in HELMIGNORE_ENTRIES if entry not in have]
+    if not missing:
+        return None
+    sep = "" if not text or text.endswith("\n") else "\n"
+    path.write_text(text + sep + "".join(f"{entry}\n" for entry in missing))
+    if not existed:
+        return "created .helmignore"
+    return f"updated .helmignore (added {', '.join(missing)})"
+
+
+def init_cmd(project_dir: str | None, chart: str | None) -> None:
+    project = Path(project_dir or ".").resolve()
+    chart_rel = _find_chart(project, chart)
+    chart_yaml = yaml.safe_load((project / chart_rel / "Chart.yaml").read_text()) or {}
+    name = _dns_label(chart_yaml.get("name") if isinstance(chart_yaml, dict) else None)
+
+    scenarios = project / "chart-test" / "scenarios"
+    has_scenario = scenarios.is_dir() and any(scenarios.glob("*.y*ml"))
+    files: list[tuple[Path, str]] = [
+        (project / "helm-testgrid-matrix.yaml", CONFIG_TMPL.format(name=name)),
+        (project / "chart-test" / ".gitignore", "reports/\n"),
+    ]
+    if not has_scenario:
+        files.append((scenarios / "minimal.yaml", SCENARIO_TMPL.format(chart=chart_rel, name=name)))
+
+    created: list[Path] = []
+    for sub in ("fixtures", "assertions"):
+        directory = project / "chart-test" / sub
+        if not directory.is_dir():
+            directory.mkdir(parents=True)
+            created.append(directory)
+    for path, content in files:
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+            created.append(path)
+
+    # The one deliberate edit of an existing file: in the root layout Helm would pack
+    # chart-test/ and the config into the release, so .helmignore must exclude them.
+    helmignore = _ensure_helmignore(project) if chart_rel == "." else None
+
+    if not created and not helmignore:
+        print(f"Project already initialized in {project}. Nothing changed.")
+        return
+    for path in created:
+        print(f"+ {path.relative_to(project)}{'/' if path.is_dir() else ''}")
+    if helmignore:
+        print(helmignore)
+    flag = f" --project-dir {shlex.quote(project_dir)}" if project_dir else ""
+    # `run` only writes agent briefs; `test` is the command that executes scenarios.
+    print(f"\nNext: helm-testgrid-matrix test --suite pr-subset --no-fix{flag}")

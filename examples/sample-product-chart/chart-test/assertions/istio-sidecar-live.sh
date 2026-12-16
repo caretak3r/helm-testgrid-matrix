@@ -12,8 +12,13 @@
 #   VAL-MSH-004: result status PASS; artifacts include 2-container
 #                pod manifest, applied-overrides with inject: true
 #
-# Receives: RELEASE, NAMESPACE, KUBECONFIG, KUBE_CONTEXT, PROJECT_DIR
+# Receives: RELEASE, NAMESPACE, KUBECONFIG, KUBE_CONTEXT, ARTIFACTS_DIR
 set -euo pipefail
+
+if [ -z "${ARTIFACTS_DIR:-}" ] || [ ! -d "${ARTIFACTS_DIR}/manifests" ]; then
+  echo "FAIL: ARTIFACTS_DIR must point to the current scenario's existing artifacts directory" >&2
+  exit 1
+fi
 
 NS="${NAMESPACE:-sample}"
 RELEASE="${RELEASE:-sample}"
@@ -94,15 +99,9 @@ echo "PASS: every Running product pod has exactly 2 containers including istio-p
 # Capture pod manifest for artifact bundle (VAL-MSH-004).
 # The deployment manifest won't show the injected sidecar; we need the
 # live pod manifest to capture the 2-container (app + istio-proxy) shape.
-if [ -d "${PROJECT_DIR:-.}/chart-test/reports" ]; then
-  # Find the latest report dir for this scenario
-  LATEST_REPORT=$(find "${PROJECT_DIR}/chart-test/reports" -maxdepth 1 -type d -name 'scenario-service-mesh-istio-sidecar-live-*' 2>/dev/null | sort -r | head -1 || echo "")
-  if [ -n "$LATEST_REPORT" ] && [ -d "$LATEST_REPORT/artifacts/manifests" ]; then
-    echo "  Capturing pod manifest with istio-proxy sidecar to artifacts"
-    kctl -n "${NS}" get pods -l app.kubernetes.io/instance="${RELEASE}" -o yaml \
-      > "$LATEST_REPORT/artifacts/manifests/pods.yaml" 2>/dev/null || true
-  fi
-fi
+echo "  Capturing pod manifest with istio-proxy sidecar to current artifacts"
+kctl -n "${NS}" get pods -l app.kubernetes.io/instance="${RELEASE}" -o yaml \
+  > "${ARTIFACTS_DIR}/manifests/pods.yaml"
 
 # ──────────────────────────────────────────────────────────────────
 # VAL-MSH-003: in-mesh traffic returns 200 + mTLS confirmed

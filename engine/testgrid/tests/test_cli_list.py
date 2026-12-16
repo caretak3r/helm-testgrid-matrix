@@ -11,9 +11,12 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from helm_testgrid_matrix.main import app
+
+pytestmark = pytest.mark.usefixtures("use_sample_project")
 
 runner = CliRunner()
 

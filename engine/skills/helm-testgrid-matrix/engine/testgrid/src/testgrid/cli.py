@@ -90,7 +90,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     # f3-1: Generate recommendations from FAIL scenario results across all runs.
     existing_recs = load_recommendations(reports)
-    recs = generate_recommendations(all_runs, existing=existing_recs)
+    recs = generate_recommendations(all_runs, existing=existing_recs, scenarios_dir=scenarios_dir)
     if recs:
         rec_path = save_recommendations(reports, recs)
         print(

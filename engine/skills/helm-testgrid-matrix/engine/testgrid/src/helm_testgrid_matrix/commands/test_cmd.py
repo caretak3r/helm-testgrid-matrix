@@ -49,6 +49,7 @@ from helm_testgrid_matrix.commands.verdict import (
     result_dirs,
     scenario_id_of,
 )
+from testgrid.recommendations import chart_path_from_scenario_file
 
 # ── Error helpers ───────────────────────────────────────────────────────────
 
@@ -364,15 +365,16 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
                     # Prepare fix prompt
                     rec_id = f"rec-{scenario_name}"
+                    chart_rel = chart_path_from_scenario_file(scenario)
                     write_fix_prompt_file(
                         reports_dir=resolved_reports,
                         rec_id=rec_id,
                         rec_data={"fix_prompt": _generate_fix_prompt_text(scenario_name)},
                         scenario_path=scenario_name,
-                        chart_path="chart",
+                        chart_path=chart_rel,
                     )
 
-                    chart_dir = resolved_project / "chart"
+                    chart_dir = resolved_project / chart_rel
 
                     for attempt in range(1, max_fix_attempts + 1):
                         print(f"    Fix attempt {attempt}/{max_fix_attempts}...")

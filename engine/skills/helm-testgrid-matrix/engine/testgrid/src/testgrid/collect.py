@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -190,16 +191,24 @@ def load_run_meta(run_dir: Path) -> dict[str, Any]:
         return {}
 
 
+def _normalize_status(raw: object, context: str) -> str:
+    """Strip *raw* and return it if known, else warn and return ``UNKNOWN``."""
+    status = str(raw).strip()
+    if status in KNOWN_STATUSES:
+        return status
+    print(
+        f"warn: unknown status '{status}' in {context} — normalizing to UNKNOWN",
+        file=sys.stderr,
+    )
+    return "UNKNOWN"
+
+
 def _scenario_from_result(doc: dict[str, Any], agent: int | None) -> Scenario:
     """Build a Scenario record from a single result.yaml document."""
-    raw_status = (doc.get("status") or "UNTESTED").strip()
-    if raw_status not in KNOWN_STATUSES:
-        print(
-            f"warn: unknown status '{raw_status}' in result.yaml"
-            f" (scenario_id={doc.get('scenario_id', '?')}) — normalizing to UNKNOWN",
-            file=sys.stderr,
-        )
-        raw_status = "UNKNOWN"
+    raw_status = _normalize_status(
+        doc.get("status") or "UNTESTED",
+        f"result.yaml (scenario_id={doc.get('scenario_id', '?')})",
+    )
     asserts = [
         Assertion(
             type=a.get("type", ""),
@@ -294,7 +303,10 @@ def load_scenario_results(run_dir: Path) -> list[tuple[Scenario, Path]]:
                     (
                         Scenario(
                             id=scenario_id,
-                            status=fallback[scenario_id],
+                            status=_normalize_status(
+                                fallback[scenario_id],
+                                f"aggregate result.yaml (scenario_id={scenario_id})",
+                            ),
                             agent=None,
                             log_dir="",
                             fail_msg="result.yaml had parse errors; status from aggregate",
@@ -322,7 +334,11 @@ def load_scenario_results(run_dir: Path) -> list[tuple[Scenario, Path]]:
         if sid not in parsed_ids:
             out.append(
                 (
-                    Scenario(id=sid, status=sst, agent=None),
+                    Scenario(
+                        id=sid,
+                        status=_normalize_status(sst, f"aggregate result.yaml (scenario_id={sid})"),
+                        agent=None,
+                    ),
                     run_dir / "artifacts",  # fallback, may not exist
                 )
             )
@@ -333,29 +349,14 @@ def load_scenario_results(run_dir: Path) -> list[tuple[Scenario, Path]]:
 def _extract_scenario_id_from_dir(dir_name: str) -> str:
     """Extract the scenario id from a ``scenario-<id>-<ts>`` directory name.
 
-    The timestamp suffix is the last two hyphen-separated parts
-    (date + time, e.g. ``20260602-234626``). Everything between
-    ``scenario-`` and the timestamp is the scenario id with hyphens
-    restored.
+    The suffix is ``<YYYYMMDD>-<HHMMSS>`` with an optional ``-<n>`` collision
+    counter appended by ``run-scenario.sh``. Names that do not match return ``""``.
 
     Example: ``scenario-ingress-controllers-contour-basic-httpproxy-20260602-235135``
     → ``ingress-controllers-contour-basic-httpproxy``
     """
-    if not dir_name.startswith("scenario-"):
-        return ""
-    body = dir_name[len("scenario-") :]
-    # The timestamp suffix is <YYYYMMDD>-<HHMMSS> — the last two parts.
-    parts = body.rsplit("-", 2)
-    if len(parts) < 3:
-        return ""
-    # parts[0] is the scenario id, parts[1] and parts[2] are the timestamp.
-    # Validate that the last two parts look like a timestamp.
-    ts_candidate = f"{parts[-2]}-{parts[-1]}"
-    if len(ts_candidate) == 15 and ts_candidate[8] == "-":
-        return parts[0]
-    # Fallback: if the timestamp doesn't match, return the whole body
-    # minus the last two parts.
-    return body[: -(len(parts[-1]) + len(parts[-2]) + 2)]
+    m = re.fullmatch(r"scenario-(.+)-\d{8}-\d{6}(?:-\d+)?", dir_name)
+    return m.group(1) if m else ""
 
 
 def _collect_artifact_links(artifact_dir: Path) -> dict[str, Any]:

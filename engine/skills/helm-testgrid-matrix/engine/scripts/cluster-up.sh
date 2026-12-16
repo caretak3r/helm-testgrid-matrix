@@ -120,9 +120,18 @@ if [ "${CTS_CNI:-}" = "cilium" ] && [ "$PROVIDER" != "kind" ]; then
   exit 1
 fi
 
+# kind and k3d need a running Docker daemon; without this check kind prints a JSON dump instead of an instruction.
+require_docker() {
+  # No docker CLI: kind can use podman or nerdctl, k3d uses the Docker API socket.
+  command -v docker >/dev/null 2>&1 || return 0
+  docker info >/dev/null 2>&1 || { echo "ERROR: Docker is not running. Start Docker, then run the command again." >&2; exit 1; }
+}
+
 case "$PROVIDER" in
   kind)
     command -v kind >/dev/null 2>&1 || { echo "ERROR: kind not installed (brew install kind)" >&2; exit 1; }
+    # kind can also run on podman/nerdctl
+    [ "${KIND_EXPERIMENTAL_PROVIDER:-docker}" = "docker" ] && require_docker
 
     # ---- Cilium CNI support ----
     if [ "${CTS_CNI:-}" = "cilium" ]; then
@@ -206,6 +215,7 @@ case "$PROVIDER" in
 
   k3d)
     command -v k3d >/dev/null 2>&1 || { echo "ERROR: k3d not installed (brew install k3d)" >&2; exit 1; }
+    require_docker
 
     if k3d cluster list -o json 2>/dev/null | jq -e --arg n "$CLUSTER_NAME" '.[] | select(.name==$n)' >/dev/null; then
       echo "==> k3d cluster '$CLUSTER_NAME' already exists"

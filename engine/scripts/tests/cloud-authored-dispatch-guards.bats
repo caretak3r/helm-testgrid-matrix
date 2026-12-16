@@ -128,10 +128,12 @@ setup() {
     # Run with tracing enabled, capture stderr (where set -x goes)
     output=$("$BASH_CMD" -x "$ENGINE_DIR/scripts/run-scenario.sh" "$cloud_scen" 2>&1) || true
 
-    # Simpler check: the trace should not contain 'kind create' or 'minikube start' or 'kubectl --context'
-    echo "$output" | grep -qE 'kind (create|delete)' && false || true
-    echo "$output" | grep -qE 'minikube (start|delete)' && false || true
-    echo "$output" | grep -qE 'kubectl --context' && false || true
+    # An early crash must not vacuously pass: the trace must exist...
+    [ -n "$output" ]
+    # ...and show zero provisioning or context-pinning commands.
+    [ "$(echo "$output" | grep -cE 'kind (create|delete)')" -eq 0 ]
+    [ "$(echo "$output" | grep -cE 'minikube (start|delete)')" -eq 0 ]
+    [ "$(echo "$output" | grep -cE 'kubectl --context')" -eq 0 ]
 }
 
 # ── VAL-CLOUDX-009: default run --all excludes cloud-authored scenarios ──

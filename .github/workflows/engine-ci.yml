@@ -25,7 +25,8 @@ jobs:
       # The suite is hermetic: no cluster is created and CTS_BATS_REAL_CLUSTERS is
       # deliberately left unset. kind/helm/kubectl/yq are still needed as *binaries* —
       # several tests shell out to `kind version -q` and `helm template` and would
-      # silently skip themselves if the binary were missing.
+      # silently skip themselves if the binary were missing. Real-cluster tests are
+      # gated behind CTS_BATS_REAL_CLUSTERS=1 and skip here.
       - name: Install bats
         run: sudo apt-get update && sudo apt-get install -y bats
 

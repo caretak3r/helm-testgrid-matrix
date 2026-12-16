@@ -13,10 +13,10 @@ require_cmd() {
 }
 
 log "checking required tools..."
-for cmd in docker kubectl helm kind minikube uv ruff mypy pytest bats shellcheck yamllint jq yq curl make openssl jsonschema; do
-  require_cmd "$cmd"
-done
-log "all 16 required tools present"
+required=(docker kubectl helm kind uv ruff mypy pytest bats shellcheck yamllint jq yq curl make openssl check-jsonschema)
+for cmd in "${required[@]}"; do require_cmd "$cmd"; done
+log "all ${#required[@]} required tools present"
+command -v minikube >/dev/null 2>&1 || log "WARN: minikube not found — minikube-provider scenarios unavailable (kind is sufficient; see engine/scripts/verify.sh)"
 
 log "checking Docker Desktop is running..."
 docker info >/dev/null 2>&1 || fail "docker is installed but daemon not reachable (start Docker Desktop)"
@@ -34,7 +34,7 @@ log "syncing Python deps in $TESTGRID_DIR..."
 if [ -f "$TESTGRID_DIR/pyproject.toml" ]; then
   uv sync --directory "$TESTGRID_DIR"
 else
-  log "WARN: $TESTGRID_DIR/pyproject.toml not yet present (F1.5 will create it)"
+  log "WARN: $TESTGRID_DIR/pyproject.toml not present; skipping Python dep sync"
 fi
 
 log "ensuring helm-testgrid-matrix- (and legacy chart-test-swarm-) residue is clean before mission start..."

@@ -1825,3 +1825,126 @@ class TestRunVisibility:
         assert resolve(None, None) == dashboard_cmd._resolve_reports_dir(None, None)
         monkeypatch.delenv("PROJECT_DIR")
         assert resolve(None, None) == REPO_ROOT / "reports"
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# fy2.7: shared cluster by default, one cluster per scenario run with --isolate
+# ═══════════════════════════════════════════════════════════════════════════════
+
+_SHARE_NOTE = "NOTE: all scenarios share one cluster. A result can depend on an earlier scenario."
+_LIFECYCLE = ("cluster-up.sh", "run-scenario.sh", "cluster-down.sh")
+
+
+def _lifecycle(tmp_path: Path) -> list[str]:
+    """Names of the cluster and scenario script calls, in call order."""
+    names = [line.split()[0] for line in _read_invocation_log(tmp_path)]
+    return [n for n in names if n in _LIFECYCLE]
+
+
+def _run_test(tmp_path: Path, scripts: Path, scenarios: list[str], *args: str, **env_extra: str):
+    proj = _setup_stub_project(tmp_path, scenarios)
+    env = _build_env(
+        scripts, _setup_llm_mock(tmp_path), REPORTS_DIR=str(tmp_path / "reports"), **env_extra
+    )
+    return runner.invoke(
+        app,
+        ["test", "--project-dir", str(proj), "--reports-dir", str(tmp_path / "reports"), *args],
+        env=env,
+    )
+
+
+class TestClusterPerScenario:
+    """Default: one shared cluster, NOTE on stderr. --isolate: one cluster per run."""
+
+    SHARED = ["cluster-up.sh", "run-scenario.sh", "run-scenario.sh", "cluster-down.sh"]
+    ISOLATED = ["cluster-up.sh", "run-scenario.sh", "cluster-down.sh"] * 2
+
+    def test_isolate_gives_each_scenario_its_own_cluster(self, tmp_path: Path) -> None:
+        scripts = _setup_engine_stubs(tmp_path)
+        result = _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"], "--isolate")
+        assert result.exit_code == 0, result.stderr
+        assert _lifecycle(tmp_path) == self.ISOLATED
+        assert _SHARE_NOTE not in result.stderr
+
+    def test_default_shares_one_cluster_and_says_so_once(self, tmp_path: Path) -> None:
+        scripts = _setup_engine_stubs(tmp_path)
+        result = _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"])
+        assert result.exit_code == 0, result.stderr
+        assert _lifecycle(tmp_path) == self.SHARED
+        assert result.stderr.count(_SHARE_NOTE) == 1
+
+    def test_one_scenario_has_nothing_to_share(self, tmp_path: Path) -> None:
+        scripts = _setup_engine_stubs(tmp_path)
+        result = _run_test(tmp_path, scripts, ["a.yaml"])
+        assert _SHARE_NOTE not in result.stderr
+
+    def test_failing_scenario_is_torn_down_and_next_still_runs(self, tmp_path: Path) -> None:
+        scripts = _setup_engine_stubs(tmp_path, result_status="AUTO")
+        _write_stub(
+            scripts,
+            "dispatch-swarm.sh",
+            f"#!/usr/bin/env bash\necho dispatch-swarm.sh >> {tmp_path}/invocation.log\nexit 1\n",
+        )
+        result = _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"], "--isolate", "--no-fix")
+        assert result.exit_code == 1
+        assert _lifecycle(tmp_path) == self.ISOLATED
+
+    def test_cluster_up_failure_still_runs_cluster_down(self, tmp_path: Path) -> None:
+        scripts = _setup_engine_stubs(tmp_path)
+        _write_stub(
+            scripts,
+            "cluster-up.sh",
+            f"#!/usr/bin/env bash\necho cluster-up.sh >> {tmp_path}/invocation.log\nexit 1\n",
+        )
+        result = _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"], "--isolate")
+        assert result.exit_code != 0
+        assert _lifecycle(tmp_path) == ["cluster-up.sh", "cluster-down.sh"]
+
+    @pytest.mark.parametrize("flags", [[], ["--isolate"]])
+    def test_cluster_name_from_env_reaches_every_call(
+        self, tmp_path: Path, flags: list[str]
+    ) -> None:
+        scripts = _setup_engine_stubs(tmp_path)
+        for name in _LIFECYCLE:
+            _write_stub(
+                scripts,
+                name,
+                f'#!/usr/bin/env bash\necho "{name} $CLUSTER_NAME" >> {tmp_path}/invocation.log\n',
+            )
+        _run_test(
+            tmp_path, scripts, ["a.yaml", "b.yaml"], *flags, "--no-fix",
+            CLUSTER_NAME="helm-testgrid-matrix-fromenv",
+        )  # fmt: skip
+        calls = [
+            line.split() for line in _read_invocation_log(tmp_path) if line.split()[0] in _LIFECYCLE
+        ]
+        assert len(calls) == len(self.ISOLATED if flags else self.SHARED)
+        assert {c[1] for c in calls} == {"helm-testgrid-matrix-fromenv"}
+
+    def test_fix_rerun_gets_its_own_cluster(self, tmp_path: Path) -> None:
+        scripts = _setup_engine_stubs(tmp_path, result_status="AUTO")
+        counter = tmp_path / "dispatch-counter.txt"
+        counter.write_text("0")
+        _write_stub(
+            scripts,
+            "dispatch-swarm.sh",
+            dedent(f"""\
+                #!/usr/bin/env bash
+                echo dispatch-swarm.sh >> {tmp_path}/invocation.log
+                CNT=$(( $(cat "{counter}") + 1 ))
+                echo "$CNT" > "{counter}"
+                # first run fails, the fix re-run passes
+                [ "$CNT" -ge 2 ]
+            """),
+        )
+        result = _run_test(tmp_path, scripts, ["a.yaml"], "--isolate", "--max-fix-attempts", "1")
+        assert result.exit_code == 0, result.stderr
+        assert _lifecycle(tmp_path) == self.ISOLATED
+
+    def test_keep_cluster_keeps_only_the_last_scenario(self, tmp_path: Path) -> None:
+        scripts = _setup_engine_stubs(tmp_path)
+        _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"], "--isolate", "--keep-cluster")
+        assert _lifecycle(tmp_path) == [
+            "cluster-up.sh", "run-scenario.sh", "cluster-down.sh",
+            "cluster-up.sh", "run-scenario.sh",
+        ]  # fmt: skip

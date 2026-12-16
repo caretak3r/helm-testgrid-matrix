@@ -79,9 +79,10 @@ The CLI auto-fixes with no human intervention. All fixes are bounded by
 | `--no-fix` | off | Run and report only; never invoke LLM |
 | `--rebuild-interval N` | 5 | Rebuild dashboard every N scenarios |
 | `--parallelism N` | 1 | Concurrent scenarios for plain runs |
-| `--cluster-name NAME` | helm-testgrid-matrix-default | Cluster name |
+| `--cluster-name NAME` | `CLUSTER_NAME` env, else helm-testgrid-matrix-default | Cluster name |
 | `--backend PROVIDER` | kind | kind \| minikube \| k3d |
-| `--keep-cluster` | off | Skip teardown at the end |
+| `--keep-cluster` | off | Skip teardown at the end (with `--isolate`: only the last scenario's cluster stays) |
+| `--isolate` | off | Give each scenario run its own new cluster (slower). Default: all scenarios share one cluster |
 | `--project-dir DIR` | cwd | Consumer chart project root |
 | `--reports-dir DIR` | auto | Reports root override |
 

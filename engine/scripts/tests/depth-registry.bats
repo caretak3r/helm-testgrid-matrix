@@ -826,3 +826,25 @@ YAML
   [[ "${output}" == *"depth enforcement passed"* ]]
   rm -rf "$dir"
 }
+
+# ── dynamic is valid in a consumer registry (plan 021) ──
+@test "consumer registry with depth value 'dynamic' is accepted" {
+  local dir; dir=$(make_project_with_consumer_reg \
+    'my-probe: dynamic' \
+    'id: test-dynamic
+cluster:
+  provider: kind
+product:
+  chart: chart/
+  release: test
+  namespace: test
+asserts:
+  - type: my-probe
+')
+  _DR_TEMPFILES+=("$dir")
+  run bash "$SWEEP" --root "$dir"
+  [ "$status" -eq 0 ]
+  [[ "${output}" != *"invalid depth"* ]]
+  [[ "${output}" != *"unregistered assert type"* ]]
+  rm -rf "$dir"
+}

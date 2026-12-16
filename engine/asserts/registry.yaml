@@ -9,8 +9,8 @@
 #         (readiness, connectivity, process execution).
 #   L3 — behavioral / traffic / enforcement: exercises real traffic, validates
 #         policy enforcement, proves actual behavior beyond mere object presence.
-#   dynamic — the depth depends on the wrapped consumer script. Engine registry only:
-#         consumer registries and scenarios stay L0-L3.
+#   dynamic — the depth depends on the wrapped consumer script. Valid in the engine
+#         registry, in a consumer registry and in a `# DEPTH:` script header.
 #
 # Every engine assert script MUST carry a `# DEPTH: Lx` header matching its entry here.
 # sweep-scenarios.sh enforces header/registry consistency and blocks scenarios that

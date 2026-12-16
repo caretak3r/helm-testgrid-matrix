@@ -167,7 +167,7 @@ else
 
   # ── Consumer registry depth validation (VAL-PLUGGABLE-035) ──
   # Validate that every consumer registry (if present for a project) contains
-  # only L0-L3 depth values. Out-of-taxonomy values are rejected.
+  # only L0-L3 or dynamic depth values. Out-of-taxonomy values are rejected.
   echo "── Validating consumer registry depth values ──"
   declare -A _SEEN_CONSUMER_REGISTRIES=()
   for _cr_f in "${SCENARIOS[@]}"; do
@@ -181,8 +181,8 @@ else
         _crdepth="${_crdepth// /}"
         [ -z "$_crtype" ] && continue
         case "$_crdepth" in
-          L0|L1|L2|L3) ;;
-          *) echo "  FAIL: consumer registry type '$_crtype' has invalid depth '$_crdepth' (expected L0|L1|L2|L3)" >&2; DEPTH_FAIL=$((DEPTH_FAIL + 1)) ;;
+          L0|L1|L2|L3|dynamic) ;;
+          *) echo "  FAIL: consumer registry type '$_crtype' has invalid depth '$_crdepth' (expected L0|L1|L2|L3|dynamic)" >&2; DEPTH_FAIL=$((DEPTH_FAIL + 1)) ;;
         esac
       done < <(yq 'to_entries[] | "\(.key):\(.value)"' "$_consumer_reg" 2>/dev/null || echo "")
     fi
@@ -206,7 +206,7 @@ else
         # Reject out-of-taxonomy consumer depths even when already validated
         # above — a null/empty consumer value means try the engine fallback
         case "$depth" in
-          L0|L1|L2|L3) ;;
+          L0|L1|L2|L3|dynamic) ;;
           *) depth="" ;;  # not a valid depth → fall through to engine registry
         esac
       fi

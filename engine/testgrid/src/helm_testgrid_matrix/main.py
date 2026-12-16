@@ -848,6 +848,10 @@ def test_cmd(
     automatically fix failures via LLM (bounded attempts), progressively
     rebuild the dashboard, print a summary, and tear down the cluster.
 
+    Exit codes:
+      0 — Every scenario ended PASS, SKIP or (cloud) AUTHORED
+      1 — Any scenario ended FAIL, INTERRUPTED or without a result status
+
     \b
     Examples:
         helm-testgrid-matrix test

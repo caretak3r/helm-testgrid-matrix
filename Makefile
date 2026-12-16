@@ -83,7 +83,7 @@ swarm:
 	bash $(SCRIPTS)/dispatch-swarm.sh "$(PROJECT)" "$(SUITE)" "$(NUM_AGENTS)" "$$RUN_ID"; \
 	echo ""; \
 	echo "==> NEXT: spawn $(NUM_AGENTS) helm-engineer agent(s)."; \
-	echo "==> Each reads its brief at reports/$$RUN_ID/agent-N/brief.md"; \
+	echo "==> Each reads its brief at $(PROJECT)/chart-test/reports/$$RUN_ID/agent-N/brief.md"; \
 	echo "==> When all return, run: make aggregate RUN=$$RUN_ID"
 
 aggregate:
@@ -91,7 +91,7 @@ aggregate:
 	  echo "ERROR: pass RUN=<run-id>, e.g. make aggregate RUN=run-20260520-101500"; \
 	  exit 1; \
 	fi
-	bash $(SCRIPTS)/aggregate.sh $(RUN)
+	PROJECT_DIR="$(PROJECT)" bash $(SCRIPTS)/aggregate.sh $(RUN)
 
 dashboard:
 	bash $(SCRIPTS)/build-dashboard.sh
@@ -105,26 +105,27 @@ publish-dashboard:
 	bash $(SCRIPTS)/build-dashboard.sh
 
 dashboard-open:
-	@open $(TESTGRID)/dist/index.html 2>/dev/null || xdg-open $(TESTGRID)/dist/index.html 2>/dev/null || \
-	  echo "open $(TESTGRID)/dist/index.html manually"
+	@open $(REPORTS)/dist/index.html 2>/dev/null || xdg-open $(REPORTS)/dist/index.html 2>/dev/null || \
+	  echo "open $(REPORTS)/dist/index.html manually"
 
 swarm-status:
-	@found=0; \
-	for d in $(REPORTS)/run-*; do \
+	@root="$(PROJECT)/chart-test/reports"; [ -d "$$root" ] || root="$(REPORTS)"; \
+	found=0; \
+	for d in $$root/run-*; do \
 	  [ -d "$$d" ] || continue; \
 	  found=1; \
 	  rid=$$(basename $$d); \
 	  csv="$$d/scenario-matrix.csv"; \
 	  if [ -f "$$csv" ]; then \
-	    pass=$$(awk -F, 'NR>1 && $$3=="PASS"{c++} END{print c+0}' "$$csv"); \
-	    fail=$$(awk -F, 'NR>1 && $$3=="FAIL"{c++} END{print c+0}' "$$csv"); \
-	    part=$$(awk -F, 'NR>1 && $$3=="PARTIAL"{c++} END{print c+0}' "$$csv"); \
+	    pass=$$(awk -F, 'NR>1 && $$2=="PASS"{c++} END{print c+0}' "$$csv"); \
+	    fail=$$(awk -F, 'NR>1 && $$2=="FAIL"{c++} END{print c+0}' "$$csv"); \
+	    part=$$(awk -F, 'NR>1 && $$2=="PARTIAL"{c++} END{print c+0}' "$$csv"); \
 	    printf "  %-30s  PASS=%-3d FAIL=%-3d PARTIAL=%-3d\n" "$$rid" $$pass $$fail $$part; \
 	  else \
 	    printf "  %-30s  (no scenario-matrix.csv — not aggregated)\n" "$$rid"; \
 	  fi; \
 	done; \
-	[ $$found -eq 1 ] || echo "  (no runs under $(REPORTS)/)"
+	[ $$found -eq 1 ] || echo "  (no runs under $$root/)"
 
 clean:
 	-CLUSTER_NAME=$(CLUSTER_NAME) bash $(SCRIPTS)/cluster-down.sh

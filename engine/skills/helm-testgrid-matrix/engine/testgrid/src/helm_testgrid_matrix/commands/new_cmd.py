@@ -300,6 +300,18 @@ def _report_placeholders(files: list[Path], root: Path) -> None:
 # ── Template generation ────────────────────────────────────────────────────
 
 
+_K8S_VERSION_NOTE = (
+    "# Optional: k8s_version pins the Kubernetes version. Without it the engine default "
+    "is used (chart-test/versions.yaml, then the engine defaults)."
+)
+
+
+def _dump_scenario(doc: dict[str, object]) -> str:
+    text = yaml.dump(doc, sort_keys=False, default_flow_style=False, width=200)
+    # yaml.dump cannot write comments, so add the note under the cluster provider.
+    return text.replace("  provider: kind\n", f"  provider: kind\n  {_K8S_VERSION_NOTE}\n", 1)
+
+
 def _generate_integration_scenario(
     *,
     category: str,
@@ -331,7 +343,6 @@ def _generate_integration_scenario(
         "labels": {"customer": "any", "profile": "integration"},
         "cluster": {
             "provider": "kind",
-            "k8s_version": "v1.30.0",
             "preinstall": [
                 {
                     "kind": "helm",
@@ -368,7 +379,7 @@ def _generate_integration_scenario(
         },
     }
 
-    return yaml.dump(doc, sort_keys=False, default_flow_style=False, width=200)
+    return _dump_scenario(doc)
 
 
 def _generate_capability_scenario(
@@ -422,10 +433,7 @@ def _generate_capability_scenario(
             f"overrides and assertion parameters as needed."
         ),
         "labels": {"customer": "enterprise", "profile": "compliance"},
-        "cluster": {
-            "provider": "kind",
-            "k8s_version": "v1.30.0",
-        },
+        "cluster": {"provider": "kind"},
         "product": {
             "chart": chart,
             "release": release,
@@ -448,7 +456,7 @@ def _generate_capability_scenario(
         },
     }
 
-    return yaml.dump(doc, sort_keys=False, default_flow_style=False, width=200)
+    return _dump_scenario(doc)
 
 
 def _generate_fixture_values(

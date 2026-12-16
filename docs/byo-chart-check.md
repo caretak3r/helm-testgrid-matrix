@@ -38,7 +38,7 @@ helm-testgrid-matrix check CHART \
 - `--namespace NS`: Kubernetes namespace (default: the release name)
 - `--k8s-version V`: Kubernetes version for the kind cluster (default: from engine defaults)
 - `--keep-cluster`: keep the kind cluster running after tests complete
-- `--reports-dir DIR`: directory where test results are written (default: `reports/`)
+- `--reports-dir DIR`: directory where test results are written (default: `reports/` in the current directory; keep it outside the chart directory, or `helm package` ships the reports)
 
 ## Success manifest reference (v1)
 
@@ -66,6 +66,29 @@ success:
     http_root: ./scripts/http-root.sh
     replicas_ready: ./scripts/replicas-ready.sh
 ```
+
+### Example for a chart made with `helm create`
+
+This manifest and script passed in a live run on a chart made with `helm create myapp`. The script finds the Deployment by label, so it does not depend on the Deployment name.
+
+```yaml
+# success.yaml
+success:
+  tests:
+    deploy_exists: ./scripts/http-root.sh
+```
+
+```bash
+#!/bin/bash
+# scripts/http-root.sh (make it executable: chmod +x)
+kubectl --context "$KUBE_CONTEXT" -n "$NAMESPACE" get deploy -l app.kubernetes.io/instance="$RELEASE" -o name | grep -q deployment
+```
+
+```bash
+helm-testgrid-matrix check ./myapp --success success.yaml
+```
+
+If your script uses the Deployment name, note the naming rule. A chart from `helm create` names the Deployment `<release>` when the release name contains the chart name. The default release is `myapp`, so the Deployment is `myapp`, not `myapp-myapp`.
 
 ## Test script environment contract
 

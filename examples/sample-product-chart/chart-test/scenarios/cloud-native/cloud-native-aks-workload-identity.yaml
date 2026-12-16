@@ -21,7 +21,7 @@ product:
   release: sample
   namespace: sample
   set:
-    aks.workloadIdentity.enabled: "true"
+    aks.workloadIdentity.enabled: true
     aks.workloadIdentity.clientId: "<REPLACE_WITH_AZURE_CLIENT_ID>"
 asserts:
   - type: helm-status-deployed

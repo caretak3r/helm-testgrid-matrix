@@ -45,7 +45,7 @@ product:
   release: sample
   namespace: sample
   set:
-    ingress.enabled: "true"
+    ingress.enabled: true
     ingress.className: "azure/application-gateway"
     ingress.annotations.appgw.ingress.kubernetes.io/ssl-redirect: "true"
     ingress.annotations.appgw.ingress.kubernetes.io/appgw-ssl-certificate: "<REPLACE_WITH_CERT_NAME>"

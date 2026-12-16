@@ -58,7 +58,7 @@ product:
   set:
     image.repository: "public.ecr.aws/nginx/nginx"
     image.tag: "1.27-alpine"
-    ingress.enabled: "false"
+    ingress.enabled: false
 asserts:
   - type: helm-status-deployed
     release: sample

@@ -77,7 +77,7 @@ template with:
 ```yaml
 product:
   set:
-    ingress.enabled: "true"
+    ingress.enabled: true
     ingress.className: "nginx"
     ingress.host: "sample.test.local"
 ```

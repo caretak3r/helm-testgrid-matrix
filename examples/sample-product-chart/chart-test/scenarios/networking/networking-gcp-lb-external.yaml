@@ -20,7 +20,7 @@ product:
   release: sample
   namespace: sample
   set:
-    ingress.enabled: "true"
+    ingress.enabled: true
     ingress.className: "gce"
     ingress.annotations.networking.gke.io/managed-certificates: "<REPLACE_WITH_CERT_NAME>"
     ingress.annotations.kubernetes.io/ingress.global-static-ip-name: "<REPLACE_WITH_STATIC_IP_NAME>"

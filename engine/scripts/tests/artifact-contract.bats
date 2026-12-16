@@ -274,12 +274,12 @@ teardown() {
 # ---------------------------------------------------------------------------
 # VAL-CROSS-029: Escaped dots survive round-trip in applied-overrides.yaml
 # ---------------------------------------------------------------------------
-@test "run-scenario.sh preserves escaped-dot keys in product.set through helm --set" {
+@test "run-scenario.sh preserves escaped-dot keys in product.set through helm --set-json" {
   script="$ENGINE_DIR/scripts/run-scenario.sh"
   [ -f "$script" ]
 
-  # The script must use --set with the key as-is from product.set
-  grep -qE '\-\-set.*\$k=\$v|helm_args.*\-\-set' "$script"
+  # The script must use --set-json with the key as-is from product.set
+  grep -qE 'helm_args\+=\(--set-json "\$\{_k\}=' "$script"
 }
 
 # ---------------------------------------------------------------------------

@@ -50,7 +50,7 @@ product:
   set:
     image.repository: "public.ecr.aws/nginx/nginx"
     image.tag: "1.27-alpine"
-    gatewayRoute.enabled: "false"
+    gatewayRoute.enabled: false
     gatewayRoute.parentRef.name: "sample-gw"
     gatewayRoute.parentRef.sectionName: "http"
 asserts:

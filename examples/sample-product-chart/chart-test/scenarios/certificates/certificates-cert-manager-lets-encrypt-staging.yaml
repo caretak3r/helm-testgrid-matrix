@@ -32,9 +32,9 @@ product:
   release: sample
   namespace: sample
   set:
-    tls.enabled: "true"
+    tls.enabled: true
     tls.secretName: sample-tls
-    tls.servicePort: "443"
+    tls.servicePort: 443
 asserts:
   - type: helm-status-deployed
     release: sample

@@ -543,7 +543,8 @@ helm-testgrid-matrix generate pick --category certificates --integration cert-ma
 # Install Python dependencies
 uv sync --directory engine/testgrid
 
-# Shell tests (bats)
+# Shell tests (bats). Tests that create real kind clusters (curated-live-dispatch.bats)
+# skip unless CTS_BATS_REAL_CLUSTERS=1 is set; CI runs that file in its own step.
 bats engine/scripts/tests engine/asserts/tests
 
 # Python tests (pytest)

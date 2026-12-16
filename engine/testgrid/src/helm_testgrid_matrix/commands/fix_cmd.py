@@ -277,16 +277,15 @@ def _write_chart_file(chart_dir: Path, relative_path: str, content: str) -> None
             f"Refusing to write {relative_path}: resolved path "
             f"{target} escapes chart directory {chart_root}"
         )
-    _validate_chart_write_path(relative_path)
+    _validate_chart_write_path(relative_path, target.relative_to(chart_root))
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     os.chmod(target, 0o644)
     _debug(f"Wrote chart file: {target}")
 
 
-def _validate_chart_write_path(relative_path: str) -> None:
-    """Validate that *relative_path* is an allowed non-executable chart file."""
-    rel_path = Path(relative_path)
+def _validate_chart_write_path(relative_path: str, rel_path: Path) -> None:
+    """Validate the resolved chart-relative *rel_path* (``relative_path`` is for messages only)."""
     parts = rel_path.parts
     if not parts:
         raise ValueError("Refusing to write empty chart path")

@@ -225,6 +225,10 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     Orchestrates verify → cluster up → discover → per-scenario run
     (with bounded fix loop) → progressive dashboard rebuild → summary
     → cluster teardown.
+
+    Exit codes: 0 when every scenario ended PASS, SKIP or (cloud) AUTHORED;
+    1 when any scenario ended FAIL, INTERRUPTED or without a result.yaml
+    status (same strict rule as aggregate.sh; ``expected-fail`` is exempt).
     """
     # ── 1. Resolve dirs ──────────────────────────────────────────────────
     resolved_project = _resolve_project_dir(project_dir)
@@ -295,7 +299,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     passed = 0
     failed = 0
     fixed = 0
-    open_count = 0
+    unclean: list[str] = []
     skipped = 0
     authored = 0
     scenario_index = 0
@@ -334,6 +338,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
             # Classify from this run's result.yaml (never exit code, never a stale run)
             status = read_result_status(run_dir, sid, ignore=prior_runs)
             verdict = classify(status, cloud_provider=is_cloud_scenario(scenario))
+            final_verdict = verdict
 
             if verdict == "PASS":
                 passed += 1
@@ -432,18 +437,23 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                         if rerun_verdict == "PASS":
                             print("    ✓ Re-run PASS — recommendation fixed!")
                             scenario_fixed = True
+                            final_verdict = "PASS"
                             fixed += 1
                             failed -= 1  # WAS a failure, now fixed
                             update_recommendation_status(resolved_reports, rec_id, "PASS")
                             break
                         else:
                             # SKIP, INTERRUPTED, AUTHORED, or FAIL: not fixed
+                            final_verdict = rerun_verdict
                             print(f"    ✗ Re-run {rerun_verdict}")
                             update_recommendation_status(resolved_reports, rec_id, rerun_verdict)
 
-                    if not scenario_fixed and not no_fix:
-                        open_count += 1
+                    if not scenario_fixed:
                         print(f"    Recommendation remains OPEN after {max_fix_attempts} attempts")
+
+            # Final status decides, like aggregate.sh's strict policy.
+            if final_verdict not in _CLEAN_VERDICTS and not _is_expected_fail(scenario):
+                unclean.append(scenario_name)
 
             # ── Progressive dashboard rebuild ────────────────────────────
             if rebuild_interval > 0 and scenario_index % rebuild_interval == 0:
@@ -485,9 +495,29 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     print(f"  Authored (cloud):   {authored}")
     print(f"  FAIL:               {failed}")
     print(f"  Fixed:              {fixed}")
-    print(f"  Open:               {open_count}")
+    print(f"  Open:               {len(unclean)}")
     print(f"  Dashboard:          {dashboard_path}")
     print("=" * 60)
+    if unclean:
+        print(f"  Not clean: {', '.join(unclean)}", file=sys.stderr)
+        sys.exit(1)
+
+
+# aggregate.sh strict policy: only PASS, SKIP and cloud AUTHORED are clean.
+_CLEAN_VERDICTS = frozenset({"PASS", "SKIP", "AUTHORED"})
+
+
+def _is_expected_fail(scenario: Path) -> bool:
+    """True when the scenario is tagged ``expected-fail`` or has ``expected: fail``
+    (the exemption aggregate.sh applies)."""
+    try:
+        doc = yaml.safe_load(scenario.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return False
+    if not isinstance(doc, dict):
+        return False
+    tags = doc.get("tags") or []
+    return doc.get("expected") == "fail" or (isinstance(tags, list) and "expected-fail" in tags)
 
 
 def _filter_by_suite_tag(

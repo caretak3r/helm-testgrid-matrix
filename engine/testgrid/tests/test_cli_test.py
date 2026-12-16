@@ -843,7 +843,7 @@ class TestFailFixLoop:
             ],
             env=env,
         )
-        assert result.exit_code == 0, f"Exit with: {result.stderr}"
+        assert result.exit_code == 1, f"Exit with: {result.stderr}"
         # LLM called exactly max-fix-attempts times
         assert _get_llm_call_count(tmp_path) == 2, (
             f"Expected 2 LLM calls, got {_get_llm_call_count(tmp_path)}"
@@ -1031,7 +1031,7 @@ class TestScenarioExecutionRegression:
             env=env,
         )
 
-        assert result.exit_code == 0, f"Exit: {result.exit_code}, stderr: {result.stderr}"
+        assert result.exit_code == 1, f"Exit: {result.exit_code}, stderr: {result.stderr}"
         assert marker.is_file(), "run-scenario.sh stub was not invoked"
         marker_text = marker.read_text()
         assert "scenario-fails.yaml" in marker_text
@@ -1461,7 +1461,7 @@ class TestArtifactVerdicts:
             ],
             env=env,
         )
-        assert result.exit_code == 0
+        assert result.exit_code == 1
         stdout = result.stdout
 
         # Must report 1 failed, 0 passed (old behavior would report 1 passed)
@@ -1567,7 +1567,7 @@ class TestArtifactVerdicts:
             ],
             env=env,
         )
-        assert result.exit_code == 0
+        assert result.exit_code == 1
         stdout = result.stdout
 
         # Must report 1 failed with specific message

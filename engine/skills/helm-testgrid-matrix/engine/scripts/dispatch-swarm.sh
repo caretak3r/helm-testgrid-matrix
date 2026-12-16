@@ -61,15 +61,19 @@ esac
 # ---- Parse flags from any argument position ----
 _DRY_RUN=0
 _EXECUTE_RUN=0
+_CLOUD_NATIVE_FLAG=0
 _args=()
 for _a in "$@"; do
   case "$_a" in
     --dry-run) _DRY_RUN=1 ;;
     --run)     _EXECUTE_RUN=1 ;;
+    --include-cloud-native) _CLOUD_NATIVE_FLAG=1 ;;
+    --*)       echo "ERROR: unknown option: $_a" >&2; exit 2 ;;
     *)         _args+=("$_a") ;;
   esac
 done
 set -- "${_args[@]}"
+[ "$_CLOUD_NATIVE_FLAG" -eq 1 ] && export CTS_INCLUDE_CLOUD_NATIVE=1
 
 # ---- Bash version preflight (VAL-ENGINE-039) ----
 if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
@@ -84,6 +88,7 @@ SUITE="${SUITE:-${2:-pr-subset}}"
 NUM_AGENTS="${NUM_AGENTS:-${3:-2}}"
 # Default RUN_ID includes PID ($$) for uniqueness across concurrent dispatches (VAL-CROSS-028)
 RUN_ID="${RUN_ID:-${4:-run-$(date +%Y%m%d-%H%M%S)-$$}}"
+case "$RUN_ID" in -*) echo "ERROR: RUN_ID must not start with '-': $RUN_ID" >&2; exit 2 ;; esac
 
 # Default cluster name satisfies ^helm-testgrid-matrix-[a-z0-9-]+$
 CLUSTER_NAME="${CLUSTER_NAME:-helm-testgrid-matrix-default}"

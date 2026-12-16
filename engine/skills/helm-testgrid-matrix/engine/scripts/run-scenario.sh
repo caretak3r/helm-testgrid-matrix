@@ -112,6 +112,11 @@ resolve_path() {
 }
 
 SCEN_ID=$(yq   '.id'              "$SCENARIO")
+# Same pattern as scenario.schema.json; SCEN_ID becomes a host path component.
+if ! [[ "$SCEN_ID" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+  echo "ERROR: scenario id must match ^[a-z0-9][a-z0-9-]*\$ (got: $SCEN_ID)" >&2
+  exit 1
+fi
 PROVIDER=$(yq  '.cluster.provider' "$SCENARIO")
 K8S_VER=$(yq  '.cluster.k8s_version // ""' "$SCENARIO")
 KIND_CFG=$(yq  '.cluster.config // ""'      "$SCENARIO")
@@ -143,7 +148,7 @@ _validate_assert_field() {
   fi
 
   case "$value" in
-    *\"*|*"'"*|*\`*|*\$*|*\;*|*\&*|*\|*|*\<*|*\>*|*\(*|*\)*)
+    *\"*|*"'"*|*\`*|*\$*|*\;*|*\&*|*\|*|*\<*|*\>*|*\(*|*\)*|*$'\n'*|*$'\r'*|*..*)
       echo "ERROR: assert field '$field' contains disallowed characters: $value" >&2
       return 1
       ;;
@@ -152,6 +157,7 @@ _validate_assert_field() {
 
 validate_assert_fields() {
   _validate_assert_field "product.release" "$PRODUCT_RELEASE"
+  _validate_assert_field "product.namespace" "$PRODUCT_NS"
 
   local assert_count
   assert_count=$(yq '.asserts // [] | length' "$SCENARIO")
@@ -159,7 +165,16 @@ validate_assert_fields() {
 
   local i field value
   for i in $(seq 0 $((assert_count - 1))); do
-    for field in namespace selector release; do
+    # type becomes a host path component (log name, script path) before it is resolved.
+    local atype_check
+    atype_check=$(yq ".asserts[$i].type // \"\"" "$SCENARIO")
+    if ! [[ "$atype_check" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+      echo "ERROR: asserts[$i].type must match ^[a-z0-9][a-z0-9-]*\$ (got: $atype_check)" >&2
+      return 1
+    fi
+    # shortcut: `path` is not blocklist-validated (legit query strings need & and ?);
+    # safe because probes pass it as argv, not a shell string. Revisit if a host-side sink appears.
+    for field in namespace selector release service port tls_host tls_secret gateway_host ingress_host; do
       value=$(yq ".asserts[$i].$field // \"\"" "$SCENARIO")
       _validate_assert_field "asserts[$i].$field" "$value"
     done
@@ -251,6 +266,12 @@ if [ -n "$_existing" ]; then
   LOG_DIR="$ARTIFACTS_DIR/logs"
 fi
 mkdir -p "$LOG_DIR" "$ARTIFACTS_DIR/fixtures" "$ARTIFACTS_DIR/manifests"
+# Helm repo state is invocation-scoped: scenario-declared repos land in the
+# run's artifacts, never in the user's global config. Children (cluster-up.sh,
+# apply-scenario.sh, install-cilium.sh) inherit it.
+export HELM_REPOSITORY_CONFIG="$ARTIFACTS_DIR/.helm/repositories.yaml"
+export HELM_REPOSITORY_CACHE="$ARTIFACTS_DIR/.helm/cache"
+mkdir -p "$HELM_REPOSITORY_CACHE"
 RESULT="$REPORT_DIR/result.yaml"
 echo "==> Scenario:   $SCEN_ID"
 echo "==> Report dir: $REPORT_DIR"
@@ -470,7 +491,7 @@ _resolve_versions() {
     elif [ -n "$merged_yaml" ]; then
       # Look up from merged versions config
       local config_version
-      config_version=$(echo "$merged_yaml" | yq ".preinstalls.\"$release\".version // \"\"" 2>/dev/null || echo "")
+      config_version=$(echo "$merged_yaml" | REL="$release" yq '.preinstalls.[strenv(REL)].version // ""' 2>/dev/null || echo "")
       if [ -n "$config_version" ] && [ "$config_version" != "null" ] && [ "$config_version" != "" ]; then
         _RESOLVED_VERSIONS["$release"]="$config_version"
         _RESOLVED_SOURCES["$release"]="versions-config"

@@ -119,13 +119,13 @@ for script in "${scripts[@]}"; do
 
   # Consumer registry first (layering: consumer wins)
   if [ -f "$consumer_reg" ]; then
-    registry_depth=$(yq ".[\"$type\"]" "$consumer_reg" 2>/dev/null || echo "")
+    registry_depth=$(AT="$type" yq '.[strenv(AT)]' "$consumer_reg" 2>/dev/null || echo "")
   fi
 
   # Engine registry fallback
   if [ -z "$registry_depth" ] || [ "$registry_depth" = "null" ]; then
     if [ -f "$ENGINE_REGISTRY" ]; then
-      registry_depth=$(yq ".[\"$type\"]" "$ENGINE_REGISTRY" 2>/dev/null || echo "")
+      registry_depth=$(AT="$type" yq '.[strenv(AT)]' "$ENGINE_REGISTRY" 2>/dev/null || echo "")
     fi
   fi
 

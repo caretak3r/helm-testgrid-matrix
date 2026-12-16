@@ -68,6 +68,22 @@ The PR template uploads dashboards as workflow artifacts only (no
 public publishing) — comment a link to the artifact from PR-bot if
 you want reviewers to see it inline.
 
+## Docker Hub rate limit
+
+A run can fail when kind pulls its node image:
+
+```text
+failed to fetch oauth token: unexpected status from POST request to https://auth.docker.io/token: 429 Too Many Requests
+```
+
+Cause: Docker Hub limits anonymous pulls for each runner address. Shared CI runners
+often reach that limit.
+
+Cure: make a Docker Hub access token. Add two repository secrets, `DOCKERHUB_USERNAME`
+and `DOCKERHUB_TOKEN`. Each template has a step `Log in to Docker Hub (optional)` before
+the first step that creates a cluster. The step runs only when both secrets are set.
+Without the secrets, the step is skipped and the job is unchanged.
+
 ## Secrets
 
 Scenarios are checked into source — never put credentials there.

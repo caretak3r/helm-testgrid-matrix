@@ -26,6 +26,10 @@ jobs:
       # One explicit reports root, shared by dispatch/aggregate/dashboard and the
       # upload step below. Absolute so it is stable regardless of working-directory.
       REPORTS_DIR: ${{ github.workspace }}/reports
+      # Optional. Set both repository secrets to log in to Docker Hub before kind
+      # pulls its node image. Without them the job runs as an anonymous pull.
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - name: Checkout consumer chart
         uses: actions/checkout@v4
@@ -54,6 +58,12 @@ jobs:
       - name: Preflight
         working-directory: engine
         run: make verify
+
+      # Anonymous Docker Hub pulls are rate limited (429 on auth.docker.io).
+      # `secrets` cannot be used in a step `if`, so the job env carries them.
+      - name: Log in to Docker Hub (optional)
+        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
+        run: echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
 
       - name: Compute run id
         run: echo "RUN_ID=run-$(date +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"

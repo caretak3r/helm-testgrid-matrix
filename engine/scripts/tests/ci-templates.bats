@@ -53,3 +53,18 @@ setup() {
     done <<< "$got"
   done
 }
+
+@test "ci templates: optional Docker Hub login is guarded and runs before the swarm step" {
+  for f in "$ENGINE_DIR"/templates/ci/github-*.yml; do
+    # yq prints the step index of each name; the login must exist and come first.
+    login="$(yq '.jobs.swarm.steps | to_entries | .[] | select(.value.name == "Log in to Docker Hub (optional)") | .key' "$f")"
+    run_idx="$(yq '.jobs.swarm.steps | to_entries | .[] | select(.value.name == "Run swarm*") | .key' "$f")"
+    [ -n "$login" ] || { echo "$f: no Docker Hub login step" >&2; return 1; }
+    [ "$login" -lt "$run_idx" ] || { echo "$f: login step is not before the swarm step" >&2; return 1; }
+    guard="$(yq ".jobs.swarm.steps[$login].if" "$f")"
+    [ "$guard" = "env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''" ] \
+      || { echo "$f: login step guard is '$guard'" >&2; return 1; }
+    [ "$(yq '.jobs.swarm.env.DOCKERHUB_TOKEN' "$f")" = '${{ secrets.DOCKERHUB_TOKEN }}' ] \
+      || { echo "$f: DOCKERHUB_TOKEN is not mapped from secrets" >&2; return 1; }
+  done
+}

@@ -101,8 +101,9 @@ jobs:
 
       # GitHub runners get 429 from auth.docker.io when kind pulls the node image.
       # The digest is the Docker Hub digest of that tag, so the content is the
-      # same; mirror.gcr.io needs no token. The consumer template has no such
-      # step yet (bead helm-testgrid-matrix-fy2.20). Never fails the job.
+      # same; mirror.gcr.io needs no token. The consumer templates do not mirror:
+      # they log in to Docker Hub when credentials exist (bead
+      # helm-testgrid-matrix-fy2.20). Never fails the job.
       - name: Pre-pull kind node image from mirror
         run: |
           tag=$(yq '.kubernetes.kind' examples/sample-product-chart/chart-test/versions.yaml || true)

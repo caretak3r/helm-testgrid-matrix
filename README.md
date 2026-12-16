@@ -32,8 +32,9 @@ To check the prerequisites, run this command:
 bash <engine-clone>/engine/scripts/verify.sh
 ```
 
-If all tools are present, it prints
+On a host that has kind and k3d, it prints this line:
 `OK: all required tools are installed (kubectl, helm, yq, jq). Cluster providers found: kind, k3d.`
+The provider list shows only the providers that are installed on your host.
 
 **Path A: check one chart (about 2 minutes, no project files).** Write a
 `success.yaml` that lists your test scripts. Then run `check`:

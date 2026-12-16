@@ -37,7 +37,7 @@ product:
   release: sample
   namespace: sample
   set:
-    eks.ack.enabled: "true"
+    eks.ack.enabled: true
     eks.ack.rdsInstanceIdentifier: "<REPLACE_WITH_DB_IDENTIFIER>"
 asserts:
   - type: helm-status-deployed

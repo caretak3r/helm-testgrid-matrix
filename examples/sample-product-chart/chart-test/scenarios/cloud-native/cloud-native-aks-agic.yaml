@@ -42,11 +42,11 @@ product:
   release: sample
   namespace: sample
   set:
-    aks.agic.enabled: "true"
+    aks.agic.enabled: true
     aks.agic.appgwName: "<REPLACE_WITH_APPGW_NAME>"
     aks.agic.appgwResourceGroup: "<REPLACE_WITH_APPGW_RG>"
     aks.agic.appgwSubnetCidr: "<REPLACE_WITH_APPGW_SUBNET>"
-    ingress.enabled: "true"
+    ingress.enabled: true
 asserts:
   - type: helm-status-deployed
     release: sample

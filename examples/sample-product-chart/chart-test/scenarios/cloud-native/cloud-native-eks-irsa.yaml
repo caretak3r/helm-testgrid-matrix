@@ -21,7 +21,7 @@ product:
   release: sample
   namespace: sample
   set:
-    eks.irsa.enabled: "true"
+    eks.irsa.enabled: true
     eks.irsa.roleArn: "<REPLACE_WITH_IAM_ROLE_ARN>"
 asserts:
   - type: helm-status-deployed

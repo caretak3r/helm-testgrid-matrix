@@ -17,9 +17,9 @@ product:
   release: sample
   namespace: sample
   set:
-    eks.fargate.enabled: "true"
+    eks.fargate.enabled: true
     eks.fargate.fargateProfileName: "<REPLACE_WITH_FARGATE_PROFILE_NAME>"
-    podSecurityContext.fsGroup: "65534"
+    podSecurityContext.fsGroup: 65534
     resources.requests.cpu: "256m"
     resources.requests.memory: "512Mi"
     resources.limits.cpu: "512m"

@@ -74,7 +74,7 @@ product:
   release: sample
   namespace: sample
   set:
-    mesh.inject: "false"
+    mesh.inject: false
 asserts:
   - type: helm-status-deployed
     release: istio-base

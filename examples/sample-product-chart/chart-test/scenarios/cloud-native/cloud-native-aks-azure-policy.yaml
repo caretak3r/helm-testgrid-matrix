@@ -20,7 +20,7 @@ product:
   release: sample
   namespace: sample
   set:
-    aks.azurePolicy.enabled: "true"
+    aks.azurePolicy.enabled: true
     aks.azurePolicy.policyDefinitionId: "<REPLACE_WITH_POLICY_DEF_ID>"
 asserts:
   - type: helm-status-deployed

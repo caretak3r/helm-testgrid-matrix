@@ -17,8 +17,8 @@ product:
   release: sample
   namespace: sample
   set:
-    replicaCount: "3"
-    podAntiAffinity.enabled: "true"
+    replicaCount: 3
+    podAntiAffinity.enabled: true
     podAntiAffinity.topologyKey: "topology.kubernetes.io/zone"
 asserts:
   - type: helm-status-deployed

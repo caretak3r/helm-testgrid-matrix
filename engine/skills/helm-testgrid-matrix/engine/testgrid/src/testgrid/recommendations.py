@@ -266,15 +266,32 @@ def _primary_fail_type(scenario: Scenario) -> str:
     return "unknown"
 
 
+def _pod_start_cause(scenario: Scenario) -> str | None:
+    """Pod-start cause from a ``product-install`` fail_msg, else ``None``.
+
+    Reads ``(cause: pod ...; events: ...)`` as written by the runner.
+    """
+    if scenario.fail_stage != "product-install":
+        return None
+    msg = scenario.fail_msg
+    start = msg.find("(cause: pod ")
+    if start < 0:
+        return None
+    cause = msg[start + len("(cause: ") :].split("; events: ", 1)[0]
+    return cause.strip().removesuffix(")").strip()
+
+
 def classify_failure(scenario: Scenario) -> str:
     """Classify a FAIL scenario into one of the four recommendation categories.
 
     Classification order (first match wins):
     1. ``gap-probe``  — scenario_id contains a known gap-probe pattern substring
     2. ``chart-fix``  — any failing assertion type is in CHART_FIX_ASSERT_TYPES
-    3. ``infrastructure`` — ``fail_msg`` (case-insensitive) contains an
+    3. ``chart-fix``  — a ``product-install`` failure whose ``fail_msg`` names a
+       pod-start cause (pods created but never started)
+    4. ``infrastructure`` — ``fail_msg`` (case-insensitive) contains an
        INFRASTRUCTURE_KEYWORDS substring
-    4. ``schema-missing`` — catch-all fallback
+    5. ``schema-missing`` — catch-all fallback
 
     Parameters
     ----------
@@ -299,13 +316,18 @@ def classify_failure(scenario: Scenario) -> str:
         if a.status == "FAIL" and a.type in CHART_FIX_ASSERT_TYPES:
             return "chart-fix"
 
-    # 3. Infrastructure check: keywords in fail_msg.
+    # 3. Pod-start cause: before the keyword scan, whose substrings would match pod
+    #    names and report paths inside fail_msg.
+    if _pod_start_cause(scenario):
+        return "chart-fix"
+
+    # 4. Infrastructure check: keywords in fail_msg.
     fail_msg_lower = scenario.fail_msg.lower()
     for keyword in INFRASTRUCTURE_KEYWORDS:
         if keyword in fail_msg_lower:
             return "infrastructure"
 
-    # 4. Fallback.
+    # 5. Fallback.
     return "schema-missing"
 
 
@@ -400,6 +422,9 @@ def _extract_affected_objects(scenario: Scenario) -> list[str]:
 def _generate_title(scenario: Scenario, category: str, fail_type: str) -> str:
     """Generate a short, human-readable recommendation title."""
     if category == "chart-fix":
+        cause = _pod_start_cause(scenario) if fail_type == "product-install" else None
+        if cause:
+            return f"Product chart pods did not start in scenario '{scenario.id}': {cause}"
         if fail_type == "labels-present":
             return f"Add missing labels to chart objects in scenario '{scenario.id}'"
         if fail_type == "annotations-present":

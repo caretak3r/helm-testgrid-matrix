@@ -17,7 +17,9 @@ from textwrap import dedent
 import pytest
 from typer.testing import CliRunner
 
+from helm_testgrid_matrix.commands import dashboard_cmd, fix_cmd, test_cmd
 from helm_testgrid_matrix.main import app
+from testgrid.collect import collect_run, list_runs
 
 runner = CliRunner()
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -1038,7 +1040,7 @@ class TestScenarioExecutionRegression:
         assert re.search(r"PASS:\s+0", result.stdout), result.stdout
         assert re.search(r"FAIL:\s+1", result.stdout), result.stdout
 
-        result_files = list(reports_dir.glob("scenario-scenario-fails-*/result.yaml"))
+        result_files = list(reports_dir.glob("run-*-test/scenario-scenario-fails-*/result.yaml"))
         assert result_files, "run-scenario.sh stub did not write result.yaml"
         assert "status: FAIL" in result_files[0].read_text()
 
@@ -1067,7 +1069,7 @@ class TestScenarioExecutionRegression:
         )
 
         assert result.exit_code == 0, f"Exit: {result.exit_code}\n{result.stdout}\n{result.stderr}"
-        result_files = list(reports_dir.glob("scenario-*/result.yaml"))
+        result_files = list(reports_dir.glob("run-*-test/scenario-*/result.yaml"))
         assert result_files, f"No result.yaml files written under {reports_dir}"
 
         statuses = {
@@ -1672,3 +1674,86 @@ class TestArtifactVerdicts:
         assert fixed_match and int(fixed_match.group(1)) == 1, (
             f"Expected 1 Fixed, stdout:\n{stdout}"
         )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# test runs are dashboard-visible runs; reports-dir precedence matches dashboard
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+class TestRunVisibility:
+    def test_test_run_is_listed_and_collected_by_dashboard(self, tmp_path: Path) -> None:
+        """Old code wrote ``scenario-*`` dirs straight into the reports root with no
+        ``run-meta.yaml``, so ``list_runs`` (the dashboard's run listing) never saw them.
+        """
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
+        # Real run-scenario.sh result.yaml carries scenario_id; the default stub omits it.
+        _write_stub(
+            scripts,
+            "run-scenario.sh",
+            dedent("""\
+                #!/usr/bin/env bash
+                id="$(basename "$1" .yaml)"
+                d="${REPORTS_DIR}/scenario-${id}-20260704-000000"
+                mkdir -p "$d"
+                printf 'scenario_id: %s\\nstatus: PASS\\nasserts: []\\n' "$id" > "$d/result.yaml"
+            """),
+        )
+        proj = _setup_stub_project(tmp_path, ["scenario-pass.yaml"])
+        env = _build_env(scripts, _setup_llm_mock(tmp_path))
+        reports = tmp_path / "reports"
+
+        result = runner.invoke(
+            app,
+            ["test", "--project-dir", str(proj), "--no-fix", "--reports-dir", str(reports)],
+            env=env,
+        )
+        assert result.exit_code == 0, result.stdout
+
+        runs = list_runs(reports)
+        assert len(runs) == 1
+        assert re.fullmatch(r"run-\d{8}-\d{6}-test", runs[0])
+        run = collect_run(reports, runs[0])
+        assert run.project_name == "testproj"
+        assert run.suite == "all"
+        assert [(s.id, s.status) for s in run.scenarios] == [("scenario-pass", "PASS")]
+
+    def test_test_run_without_reports_flag_uses_project_reports(self, tmp_path: Path) -> None:
+        """Old ``test`` resolver ignored the project, so with no ``--reports-dir`` it wrote
+        to ``<repo>/reports`` while the dashboard read ``<project>/chart-test/reports``.
+        """
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
+        proj = _setup_stub_project(tmp_path, ["scenario-pass.yaml"])
+        env = _build_env(scripts, _setup_llm_mock(tmp_path))
+        env.pop("REPORTS_DIR", None)
+
+        result = runner.invoke(app, ["test", "--project-dir", str(proj), "--no-fix"], env=env)
+        assert result.exit_code == 0, result.stdout
+        assert len(list_runs(proj / "chart-test" / "reports")) == 1
+
+    @pytest.mark.parametrize("module", [test_cmd, fix_cmd])
+    def test_reports_dir_precedence_matches_dashboard(
+        self, module: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Old ``test``/``fix`` resolvers took only ``explicit``: the project's
+        ``chart-test/reports`` was never consulted, diverging from the dashboard.
+        """
+        proj = tmp_path / "proj"
+        (proj / "chart-test").mkdir(parents=True)
+        resolve = module._resolve_reports_dir  # type: ignore[attr-defined]
+        monkeypatch.delenv("REPORTS_DIR", raising=False)
+        monkeypatch.delenv("PROJECT_DIR", raising=False)
+
+        explicit = str(tmp_path / "explicit")
+        for env_reports in (None, str(tmp_path / "env")):
+            if env_reports:
+                monkeypatch.setenv("REPORTS_DIR", env_reports)
+            assert resolve(explicit, str(proj)).resolve() == Path(explicit).resolve()
+        assert resolve(None, str(proj)).resolve() == Path(env_reports).resolve()  # type: ignore[arg-type]
+        monkeypatch.delenv("REPORTS_DIR")
+        assert resolve(None, str(proj)) == proj.resolve() / "chart-test" / "reports"
+        monkeypatch.setenv("PROJECT_DIR", str(proj))
+        assert resolve(None, None) == proj.resolve() / "chart-test" / "reports"
+        assert resolve(None, None) == dashboard_cmd._resolve_reports_dir(None, None)
+        monkeypatch.delenv("PROJECT_DIR")
+        assert resolve(None, None) == REPO_ROOT / "reports"

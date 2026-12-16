@@ -25,10 +25,14 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn
 
+import yaml
+
 # ── Reused helpers (do not reimplement) ─────────────────────────────────────
+from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
 from helm_testgrid_matrix.commands.fix_cmd import (
     append_history_entry,
     apply_llm_suggestion,
@@ -185,26 +189,6 @@ def _rebuild_dashboard(reports_dir: Path, project_dir: Path) -> None:
 # ── Helper utilities ─────────────────────────────────────────────────────────
 
 
-def _resolve_reports_dir(explicit: str | None) -> Path:
-    """Resolve the reports directory.
-
-    Precedence: *explicit* > ``REPORTS_DIR`` env > ``<repo_root>/reports``.
-    """
-    if explicit:
-        return Path(explicit).resolve()
-
-    env_reports = os.environ.get("REPORTS_DIR")
-    if env_reports:
-        return Path(env_reports).resolve()
-
-    # Default: repo root / reports
-    this_file = Path(__file__).resolve()
-    # commands → helm_testgrid_matrix → src → testgrid → engine → root
-    testgrid_dir = this_file.parents[3]
-    root_dir = testgrid_dir.parents[1]
-    return root_dir / "reports"
-
-
 # ── Recommendation generation (reuses testgrid.recommendations) ──────────────
 
 
@@ -244,8 +228,24 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     """
     # ── 1. Resolve dirs ──────────────────────────────────────────────────
     resolved_project = _resolve_project_dir(project_dir)
-    resolved_reports = _resolve_reports_dir(reports_dir)
-    resolved_reports.mkdir(parents=True, exist_ok=True)
+    resolved_reports = _resolve_reports_dir(reports_dir, project_dir).resolve()
+    now = datetime.now(UTC)
+    # Scenario results live in a run dir so the dashboard's run listing sees them.
+    run_dir = resolved_reports / f"run-{now:%Y%m%d-%H%M%S}-test"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run-meta.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "run_id": run_dir.name,
+                "timestamp_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "num_agents": 1,
+                "suite": suite or "all",
+                "cluster_provider": "kind",
+                "project": {"name": resolved_project.name, "dir": str(resolved_project)},
+            },
+            sort_keys=False,
+        )
+    )
 
     # ── 2. Validate cluster name (before any subprocess) ─────────────────
     _validate_cluster_name(cluster_name)
@@ -322,17 +322,17 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
             # Run the scenario (exit code no longer used for verdict)
             sid = scenario_id_of(scenario)
-            prior_runs = set(result_dirs(resolved_reports, sid))
+            prior_runs = set(result_dirs(run_dir, sid))
             _run_dispatch_scenario(
                 scenario,
                 cluster_name=cluster_name,
                 project_dir=resolved_project,
-                reports_dir=resolved_reports,
+                reports_dir=run_dir,
                 parallelism=parallelism,
             )
 
             # Classify from this run's result.yaml (never exit code, never a stale run)
-            status = read_result_status(resolved_reports, sid, ignore=prior_runs)
+            status = read_result_status(run_dir, sid, ignore=prior_runs)
             verdict = classify(status, cloud_provider=is_cloud_scenario(scenario))
 
             if verdict == "PASS":
@@ -401,17 +401,17 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
                         # Re-run scenario (exit code no longer used for verdict)
                         print(f"    Re-running {scenario_name}...")
-                        prior_runs = set(result_dirs(resolved_reports, sid))
+                        prior_runs = set(result_dirs(run_dir, sid))
                         _run_dispatch_scenario(
                             scenario,
                             cluster_name=cluster_name,
                             project_dir=resolved_project,
-                            reports_dir=resolved_reports,
+                            reports_dir=run_dir,
                             parallelism=parallelism,
                         )
 
                         # Classify re-run from its own result.yaml (never exit code)
-                        rerun_status = read_result_status(resolved_reports, sid, ignore=prior_runs)
+                        rerun_status = read_result_status(run_dir, sid, ignore=prior_runs)
                         rerun_verdict = classify(
                             rerun_status, cloud_provider=is_cloud_scenario(scenario)
                         )

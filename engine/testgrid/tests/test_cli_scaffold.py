@@ -15,10 +15,13 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from helm_testgrid_matrix import __version__
 from helm_testgrid_matrix.main import app
+
+pytestmark = pytest.mark.usefixtures("use_sample_project")
 
 # Paths
 REPO_ROOT = Path(__file__).resolve().parents[3]

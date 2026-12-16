@@ -18,6 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
+from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
+
 
 def _die(msg: str, code: int = 1) -> NoReturn:
     """Print *msg* to stderr and exit with *code*."""
@@ -40,13 +42,13 @@ def _coerce_str(value: object) -> str | None:
     return str(value)
 
 
-def _resolve_scenarios_dir(explicit: str | None = None) -> Path:
+def _resolve_scenarios_dir(explicit: str | None = None, project_dir: str | None = None) -> Path:
     """Return the absolute path to the scenarios directory.
 
     Resolution order:
       1. *explicit* (--scenarios-dir flag)
       2. ``CTS_SCENARIOS_DIR`` env var
-      3. Walk up from this source file to the repo root
+      3. ``chart-test/scenarios`` of the consumer project (see ``resolve_project_dir``)
     """
     if explicit:
         return Path(explicit).resolve()
@@ -55,12 +57,7 @@ def _resolve_scenarios_dir(explicit: str | None = None) -> Path:
     if env_override:
         return Path(env_override).resolve()
 
-    # Walk up from src/helm_testgrid_matrix/commands/generate_pick_cmd.py
-    #   → commands → helm_testgrid_matrix → src → testgrid → engine → repo root
-    this_file = Path(__file__).resolve()
-    engine_dir = this_file.parents[3]  # commands → helm_testgrid_matrix → src → testgrid
-    root_dir = engine_dir.parents[1]  # testgrid → engine → root
-    return root_dir / "examples" / "sample-product-chart" / "chart-test" / "scenarios"
+    return resolve_project_dir(project_dir) / "chart-test" / "scenarios"
 
 
 def _resolve_schema_path(explicit: str | None = None) -> Path:
@@ -89,6 +86,7 @@ def generate_pick(  # noqa: PLR0913
     stdin_feed: str | None = None,
     scenarios_dir: str | None = None,
     schema_path: str | None = None,
+    project_dir: str | None = None,
 ) -> None:
     """Pick a scenario YAML from (category, integration, variant) tuples.
 
@@ -145,7 +143,7 @@ def generate_pick(  # noqa: PLR0913
     )
 
     # ── find matching scenario ─────────────────────────────────────────────
-    scn_dir = _resolve_scenarios_dir(scenarios_dir)
+    scn_dir = _resolve_scenarios_dir(scenarios_dir, project_dir)
     _debug(f"Scenarios dir: {scn_dir}")
 
     if not scn_dir.is_dir():

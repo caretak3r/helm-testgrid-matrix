@@ -10,6 +10,8 @@ runner. Pin the rendering environment so help output is plain text everywhere.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 
@@ -18,3 +20,11 @@ def _plain_cli_output(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FORCE_COLOR", raising=False)
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.setenv("TERM", "dumb")
+
+
+@pytest.fixture
+def use_sample_project(monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point project resolution at the framework's sample project (PROJECT_DIR)."""
+    sample = Path(__file__).resolve().parents[3] / "examples" / "sample-product-chart"
+    monkeypatch.setenv("PROJECT_DIR", str(sample))
+    return sample

@@ -25,7 +25,7 @@ add the gateway component as a third step.
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values: {}
   wait: helm-deployed
   wait_timeout: 2m
@@ -45,7 +45,7 @@ add the gateway component as a third step.
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values:
     service:
       type: NodePort             # kind has no cloud LB

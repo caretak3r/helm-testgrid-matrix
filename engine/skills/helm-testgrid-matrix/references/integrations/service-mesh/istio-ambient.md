@@ -121,7 +121,7 @@ Ambient mode requires four Helm chart installations in order:
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values: {}
   wait: helm-deployed
   wait_timeout: 2m
@@ -134,7 +134,7 @@ Ambient mode requires four Helm chart installations in order:
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values:
     profile: ambient
     pilot:
@@ -153,7 +153,7 @@ Ambient mode requires four Helm chart installations in order:
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values:
     profile: ambient
   wait: pods-ready
@@ -167,7 +167,7 @@ Ambient mode requires four Helm chart installations in order:
   namespace: istio-system
   repo:
     name: istio
-    url: "https://istio-release.storage.googleapis.com/charts"
+    url: "https://blob.istio.io/istio-release/charts"
   values: {}
   wait: pods-ready
   wait_timeout: 3m

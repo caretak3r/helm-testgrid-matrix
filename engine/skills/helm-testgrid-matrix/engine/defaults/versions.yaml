@@ -28,15 +28,15 @@ preinstalls:
   istio-base:
     chart: "base"
     version: "1.24.0"
-    repo: "https://istio-release.storage.googleapis.com/charts"
+    repo: "https://blob.istio.io/istio-release/charts"
   istiod:
     chart: "istiod"
     version: "1.24.0"
-    repo: "https://istio-release.storage.googleapis.com/charts"
+    repo: "https://blob.istio.io/istio-release/charts"
   istio-gateway:
     chart: "gateway"
     version: "1.24.0"
-    repo: "https://istio-release.storage.googleapis.com/charts"
+    repo: "https://blob.istio.io/istio-release/charts"
   linkerd:
     chart: "linkerd-control-plane"
     version: "2024.6.1"

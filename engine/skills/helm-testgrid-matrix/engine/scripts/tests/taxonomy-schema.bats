@@ -16,7 +16,6 @@ setup() {
   SCENARIOS_DIR="$ROOT_DIR/examples/sample-product-chart/chart-test/scenarios"
   TMPDIR="${BATS_TMPDIR:-/tmp}"
   _SCHEMA_TEMPFILES=()
-  find "$TMPDIR" -maxdepth 1 -name 'tax-*.yaml' -mmin +5 -delete 2>/dev/null || true
 }
 
 teardown() {

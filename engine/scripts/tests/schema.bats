@@ -13,8 +13,6 @@ setup() {
   TMPDIR="${BATS_TMPDIR:-/tmp}"
   # Track temp files created by this test run for cleanup
   _SCHEMA_TEMPFILES=()
-  # Clean up stale tempfiles from interrupted prior runs before any test
-  find "$TMPDIR" -maxdepth 1 -name 'scen-*.yaml' -mmin +5 -delete 2>/dev/null || true
 }
 
 teardown() {

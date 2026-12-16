@@ -42,6 +42,10 @@ _has_modern_bash() {
   if ! _has_modern_bash; then
     skip "Requires modern bash for script execution"
   fi
+  # Runs the real cluster-up.sh, so keep it out of the default hermetic run.
+  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" != "1" ]; then
+    skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
+  fi
   # We verify the behavior by checking that when CTS_NO_CONTEXT_RESTORE=1 is set,
   # the script does not emit a "context was temporarily switched" message on restore.
   # The script should not have an unconditional restore trap when this var is set.
@@ -56,12 +60,8 @@ _has_modern_bash() {
     run env PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix-bats-ctx $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
     [ "$status" -eq 0 ]
   fi
-  # After potential teardown, verify no helm-testgrid-matrix-* clusters remain
-  run kind get clusters
-  ! grep -q '^helm-testgrid-matrix-' <<<"$output" || {
-    echo "ERROR: helm-testgrid-matrix-* clusters still present after teardown: $output" >&2
-    false
-  }
+  # Assert only on the exact name this test created, not unrelated clusters.
+  [ "$(kind get clusters 2>/dev/null | grep -c '^helm-testgrid-matrix-bats-ctx$')" -eq 0 ]
 }
 
 # ---------------------------------------------------------------------------

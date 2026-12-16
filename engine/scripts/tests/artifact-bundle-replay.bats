@@ -23,12 +23,10 @@ setup() {
 
 teardown() {
   rm -rf "$WORK_DIR" 2>/dev/null || true
-
-  # Clean up any leftover helm-testgrid-matrix- clusters
-  kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | while read -r c; do
-    kind delete cluster --name "$c" 2>/dev/null || true
-  done
-  minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true
+  # Exact name only: a developer's or concurrent run's clusters must survive.
+  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" = "1" ]; then
+    kind delete cluster --name helm-testgrid-matrix-bats-replay-e2e 2>/dev/null || true
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -140,7 +138,9 @@ teardown() {
   grep -q 'raw_manifest_refs' "$script"
 
   # Must NOT be merged into helm_values
-  ! grep -qE 'raw_manifest.*helm_values|helm_values.*raw_manifest' "$script" || true
+  # bats ignores `!`-negated failures, so assert a zero count; comment lines
+  # (the header and shape docs) legitimately name both keys.
+  [ "$(grep -vE '^[[:space:]]*#' "$script" | grep -cE 'raw_manifest.*helm_values|helm_values.*raw_manifest' || true)" -eq 0 ]
 }
 
 # ---------------------------------------------------------------------------
@@ -148,37 +148,19 @@ teardown() {
 # ---------------------------------------------------------------------------
 
 @test "minimal scenario run produces artifacts/chart/ with Chart.yaml" {
+  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" != "1" ]; then
+    skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
+  fi
   local scenario="$SCEN_DIR/capability/minimal.yaml"
   [ -f "$scenario" ]
 
-  # Create a temporary reports dir
-  local tmp_reports="$WORK_DIR/reports-e2e"
-  mkdir -p "$tmp_reports"
+  # The run may fail depending on cluster availability; artifacts are written early.
+  run env CLUSTER_NAME=helm-testgrid-matrix-bats-replay-e2e bash "$SCRIPTS_DIR/run-scenario.sh" "$scenario"
 
-  # Run the scenario with a dedicated cluster
-  run bash "$SCRIPTS_DIR/run-scenario.sh" "$scenario"
-  # The run may fail depending on cluster availability; we check artifacts
-  # that are produced early (before cluster-up)
-  
-  # Find the artifacts directory
   local artifact_dir
-  artifact_dir=$(find "$tmp_reports" -name "artifacts" -type d 2>/dev/null | head -1)
-  if [ -n "$artifact_dir" ]; then
-    # chart/ should exist with Chart.yaml
-    [ -d "$artifact_dir/chart" ]
-    [ -f "$artifact_dir/chart/Chart.yaml" ]
-    [ -f "$artifact_dir/chart/values.yaml" ]
-  fi
-}
-
-# Clean up the e2e cluster if one was created
-@test "cleanup: no helm-testgrid-matrix- clusters remain" {
-  local clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
-  if [ -n "$clusters" ]; then
-    echo "Cleaning up leftover clusters: $clusters" >&2
-    echo "$clusters" | while read -r c; do
-      kind delete cluster --name "$c" 2>/dev/null || true
-    done
-  fi
+  artifact_dir=$(find "$REPORTS_DIR" -name "artifacts" -type d 2>/dev/null | head -1)
+  [ -n "$artifact_dir" ]
+  [ -d "$artifact_dir/chart" ]
+  [ -f "$artifact_dir/chart/Chart.yaml" ]
+  [ -f "$artifact_dir/chart/values.yaml" ]
 }

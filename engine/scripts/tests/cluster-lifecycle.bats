@@ -274,7 +274,17 @@ _has_modern_bash() {
 # These tests are tagged with "cluster" so they can be filtered.
 
 @test "cluster-up does not mutate user's global kubeconfig context (kind)" {
-  skip "Requires real cluster; run manually with --filter cluster"
+  if ! _has_modern_bash; then skip "Requires modern bash"; fi
+  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" != "1" ]; then
+    skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
+  fi
+  before="$(kubectl config current-context 2>/dev/null || echo NONE)"
+  run env PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix-bats-ctxcheck $BASH_CMD "$SCRIPT_DIR/cluster-up.sh"
+  [ "$status" -eq 0 ]
+  after="$(kubectl config current-context 2>/dev/null || echo NONE)"
+  run env PROVIDER=kind CLUSTER_NAME=helm-testgrid-matrix-bats-ctxcheck $BASH_CMD "$SCRIPT_DIR/cluster-down.sh"
+  [ "$status" -eq 0 ]
+  [ "$before" = "$after" ]
 }
 
 # --- KEEP_CLUSTER semantics ---

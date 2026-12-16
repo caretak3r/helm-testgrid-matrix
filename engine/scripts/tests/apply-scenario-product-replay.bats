@@ -114,8 +114,8 @@ _has_modern_bash() {
   # Must handle product.values file reference
   grep -qE 'PRODUCT_VALUES.*vpath|values file' "$script"
 
-  # Must handle product.set inline values with --set
-  grep -qE 'helm_args\+.*--set.*k=|product\.set.*helm_args|helm.*--set.*product' "$script"
+  # Must handle product.set inline values with --set-json
+  grep -qE 'helm_args\+.*--set-json.*_k}=|product\.set.*helm_args|helm.*--set.*product' "$script"
 }
 
 @test "apply-scenario.sh respects PROJECT_DIR for resolving product.chart path" {

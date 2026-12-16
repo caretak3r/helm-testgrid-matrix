@@ -7,6 +7,8 @@ each item lists the extension point that's already there.
 
 ## 1. Cloud cluster providers (EKS / GKE / AKS / vcluster)
 
+> **Status (2026-11-29):** LIVE — still open. `engine/scripts/cluster-up.sh` skips cloud providers (authored-only).
+
 **Why it matters.** Most customer support escalations involve cloud-managed
 quirks — LoadBalancer behaviour, CSI drivers, IAM-bound service accounts,
 node-level eviction differences. Local kind cannot simulate these.
@@ -34,6 +36,8 @@ mechanism prefix already exists in the dashboard vocabulary.
 
 ## 2. Timing metrics (install time, time-to-ready)
 
+> **Status (2026-11-29):** LIVE — still open. No per-phase timing fields exist in `run-scenario.sh` output.
+
 **Why it matters.** Detect perf regressions across chart releases —
 e.g. a values change that quadruples cold-start time on a customer's
 slow nodes.
@@ -60,6 +64,8 @@ in the YAML)? Both?
 work item.
 
 ## 3. Compatibility-assertion DSL (typed beyond `smoke-script`)
+
+> **Status (2026-11-29):** DELIVERED — see the 31-type registry `engine/asserts/registry.yaml` and its depth ladder (L0-L3). The text below is historical rationale.
 
 **Why it matters.** "Pods come up" isn't enough. Need first-class
 assertions like:
@@ -90,6 +96,8 @@ the addon it verifies.
 
 ## 4. Trend dashboard (perf + status over time)
 
+> **Status (2026-11-29):** LIVE — still open. `engine/scripts/build-dashboard.sh` has no trend view.
+
 **Why it matters.** Single-run dashboard answers "did this run pass?". The
 trend view answers "is `customer-A-istio` getting flakier?" and "is
 install time creeping up across releases?".
@@ -116,10 +124,13 @@ JS-free.
 
 ## 5. Smarter aggregate exit codes (expected-fail support)
 
-**Why it matters.** Right now `aggregate.sh` exits 0 regardless. The
-customer-scenario-playbook says "land scenario failing, then land fix" —
-that path is broken today because the CI workflow will go red the
-moment a `customer-replica` scenario is added.
+> **Status (2026-11-29):** DELIVERED — see `engine/scripts/aggregate.sh` (strict by default) and `docs/ci-integration.md`.
+
+**Why it matters.** `aggregate.sh` exits non-zero in strict mode (the
+default) when a scenario not tagged `expected-fail` fails. A scenario
+tagged `expected-fail` (or `expected: fail`) does not turn the workflow
+red. This lets a team land a failing `customer-replica` scenario before
+its fix. The text below is the original design.
 
 **Extension point.** `aggregate.sh` builds `scenario-matrix.csv`. Add a
 final classification step.
@@ -143,6 +154,8 @@ dashboard as red flag.
 
 ## 6. PR-bot dashboard link comment
 
+> **Status (2026-11-29):** LIVE — still open. `engine/templates/ci/github-pr.yml` has no comment step.
+
 **Why it matters.** Reviewers don't dig through CI artifacts. They need
 a one-click link to the PR's dashboard.
 
@@ -158,6 +171,8 @@ the dashboard as a workflow artifact. Add a comment step after.
 **Effort.** ~half a day.
 
 ## 7. Resource / cost profile
+
+> **Status (2026-11-29):** LIVE — still open. No resource or cost profile exists in the engine.
 
 **Why it matters.** Customers ask "how much does this chart cost to run?"
 Today: hand-wave. Phase-2 dream: dashboard says "scenario X uses 2 vCPU
@@ -201,7 +216,6 @@ If picking up Phase 2 from scratch:
   `scenario.schema.json`"
 - Dashboard renders without `yq` (only needs `uv`), so you can render
   fake data while iterating on Phase 2 without a cluster
-- Original architecture plan: `~/.claude/plans/looking-at-the-setup-tranquil-feigenbaum.md`
 - Existing seed data demonstrates a FAIL path (`customer-A-istio` →
   istio-cni-node) — useful for verifying new dashboard features without
   breaking real charts

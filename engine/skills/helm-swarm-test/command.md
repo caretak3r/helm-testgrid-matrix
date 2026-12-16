@@ -92,7 +92,7 @@ The CLI auto-fixes with no human intervention. All fixes are bounded by
 The `helm-testgrid-matrix` CLI ships inside the engine repo (not on PyPI;
 packaging is tracked separately). Install it once:
 
-    git clone <engine-repo-url> ~/helm-testgrid-matrix
+    git clone https://github.com/caretak3r/helm-testgrid-matrix.git ~/helm-testgrid-matrix
     uv tool install --editable ~/helm-testgrid-matrix/engine/testgrid
     # or, without installing (run from your chart project):
     uv run --project ~/helm-testgrid-matrix/engine/testgrid helm-testgrid-matrix --help

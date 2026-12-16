@@ -105,8 +105,9 @@ Most scenarios will have several of each.
 ## Adding a customer-reported scenario
 
 1. Customer files an issue with cluster details (addons, versions, configs).
-2. Reproduce locally: copy `chart-test/scenarios/_template.yaml`, fill in
-   the customer's preinstalled addons.
+2. Reproduce locally: copy `engine/templates/_scenario-template.yaml` from
+   your engine checkout to `chart-test/scenarios/`. Fill in the customer's
+   preinstalled addons.
 3. Tag with `customer-replica` so it runs nightly. Once the fix lands and
    the scenario flips green, optionally promote to `pr-subset` so future
    PRs can't regress it.
@@ -115,3 +116,26 @@ Most scenarios will have several of each.
 
 See [customer-scenario-playbook.md](customer-scenario-playbook.md) for
 the full intake → codification flow.
+
+## Troubleshooting
+
+### `pods-ready` fails with `0 release pods exist`
+
+The assert found no pods that match its selector. By default the selector is
+`app.kubernetes.io/instance=<release>`. The release comes from
+`product.release`, or from the `RELEASE` environment variable when it is set.
+Many charts do not set this label on their pods.
+
+To use another selector, set `selector` on that assert:
+
+```yaml
+asserts:
+  - { type: pods-ready, namespace: my-product, selector: "app=my-product", timeout: 5m }
+```
+
+The value is a standard Kubernetes label selector. Commas and `=` are allowed.
+The scenario loader rejects a selector that contains any of these characters:
+`"`, `'`, `` ` ``, `$`, `;`, `&`, `|`, `<`, `>`, `(`, `)`. It applies the same
+rule to the `namespace` and `release` fields of each assert.
+
+To find the real labels, run `kubectl get pods -n <namespace> --show-labels`.

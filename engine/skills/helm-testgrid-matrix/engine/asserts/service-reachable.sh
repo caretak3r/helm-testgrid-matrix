@@ -31,9 +31,10 @@ if [ -n "${KUBE_CONTEXT:-}" ]; then
 fi
 
 curl_raw=""
+# shellcheck disable=SC2016  # in-pod script is static on purpose: $1 expands in the pod, the URL arrives as argv
 kubectl "${kubectl_args[@]}" -n "$ns" run "$pod" --rm -i --restart=Never --quiet \
   --image=quay.io/curl/curl:8.20.0 --pod-running-timeout="$TIMEOUT" \
-  -- sh -c "curl -sS -o /dev/null -w '%{http_code}' --max-time 30 '$url'" \
+  -- sh -c 'curl -sS -o /dev/null -w "%{http_code}" --max-time 30 "$1"' sh "$url" \
   > /tmp/${pod}.out 2>/tmp/${pod}.err || true
 
 curl_raw="$(cat /tmp/${pod}.out 2>/dev/null || echo "")"

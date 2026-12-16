@@ -77,6 +77,39 @@ if chart_refs 'external-dns\.alpha\.kubernetes\.io/'; then
   external_dns=true
 fi
 
+# A Secret read without the chart rendering one: secretKeyRef, secretRef
+# (envFrom) or a `secret:` volume source. Templates only, since a values.yaml
+# key named secret is not a reference.
+secret_refs=false
+if grep -rqsE '^[^#]*(secretKeyRef|secretRef|[[:space:]-]secret:)' "$CHART_DIR/templates"; then
+  secret_refs=true
+fi
+
+# A securityContext that sets something. `{}` and an empty block do not count.
+# A value-driven one (`{{ ... }}` on the key line or the line after it) counts
+# only when values.yaml gives some *SecurityContext key a non-empty map.
+# shortcut: any non-empty *SecurityContext map in values.yaml counts, even one
+# nested under a toggle left off, and without yq a value-driven one is missed.
+security_context=false
+sc_kinds=$({ find "$CHART_DIR/templates" -type f -exec awk '
+  FNR == 1 { pend = 0 }
+  /^[[:space:]]*#/ { next }
+  pend { if ($0 ~ /^[[:space:]]*$/) next; print ($0 ~ /\{\{/ ? "driven" : "literal"); pend = 0 }
+  /securityContext:/ {
+    v = $0; sub(/^.*securityContext:[[:space:]]*/, "", v)
+    if (v == "") pend = 1
+    else if (v ~ /^\{\{/) print "driven"
+    else if (v !~ /^\{[[:space:]]*\}[[:space:]]*(#.*)?$/ && v !~ /^#/) print "literal"
+  }' {} + || true; } | sort -u)
+case "$sc_kinds" in
+  *literal*) security_context=true ;;
+  *driven*)
+    if [ -f "$CHART_DIR/values.yaml" ] && command -v yq >/dev/null 2>&1 \
+      && [ "$(yq '[.. | select(tag == "!!map") | to_entries[] | select(.key | test("(?i)securitycontext$")) | select((.value | tag == "!!map") and ((.value | length) > 0))] | length > 0' "$CHART_DIR/values.yaml" 2>/dev/null)" = true ]; then
+      security_context=true
+    fi ;;
+esac
+
 # Per-template analysis
 pod_kinds=()
 templates_buf="["
@@ -150,6 +183,8 @@ signals_json=$(jq -n \
   --argjson lb "$lb_service" \
   --argjson gd "$grafana_dashboard" \
   --argjson ed "$external_dns" \
+  --argjson sr "$secret_refs" \
+  --argjson sc "$security_context" \
   '[
     ("ingress"            | select($k | index("Ingress"))),
     ("gateway-api"        | select($k | any(test("^(Gateway|(HTTP|GRPC|TLS|TCP|UDP)Route)$")))),
@@ -162,7 +197,11 @@ signals_json=$(jq -n \
     ("alerting"           | select($k | any(test("^(PrometheusRule|AlertmanagerConfig)$")))),
     ("grafana-dashboard"  | select($gd)),
     ("external-dns"       | select($ed or ($k | index("DNSEndpoint")))),
-    ("external-secrets"   | select($k | any(test("^(ExternalSecret|ClusterExternalSecret|SecretStore|ClusterSecretStore|PushSecret)$"))))
+    ("external-secrets"   | select($k | any(test("^(ExternalSecret|ClusterExternalSecret|SecretStore|ClusterSecretStore|PushSecret)$")))),
+    ("secrets"            | select($sr or ($k | index("Secret")))),
+    ("security-context"   | select($sc)),
+    ("autoscaling"        | select($k | any(test("^(HorizontalPodAutoscaler|VerticalPodAutoscaler|ScaledObject)$")))),
+    ("disruption-budget"  | select($k | index("PodDisruptionBudget")))
   ]')
 
 jq -n \

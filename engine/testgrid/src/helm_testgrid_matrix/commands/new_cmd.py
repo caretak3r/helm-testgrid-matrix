@@ -25,6 +25,7 @@ from typing import NoReturn
 import yaml
 
 from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
+from testgrid.versions import load_engine_defaults, load_project_overrides, merge_configs
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
@@ -236,6 +237,66 @@ def _now_utc_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _product_defaults(project_root: Path) -> tuple[str, str]:
+    """Return ``(chart, release)`` for the scenario ``product`` block.
+
+    release = ``project.name`` from ``helm-testgrid-matrix.yaml`` when present;
+    chart = ``./chart`` or ``.`` depending on where ``Chart.yaml`` lives.
+    Anything not found keeps the historical default (``./chart``, ``sample``).
+    """
+    chart, release = "./chart", "sample"
+    if (project_root / "chart" / "Chart.yaml").is_file():
+        chart = "./chart"
+    elif (project_root / "Chart.yaml").is_file():
+        chart = "."
+    config = project_root / "helm-testgrid-matrix.yaml"
+    if config.is_file():
+        try:
+            data = yaml.safe_load(config.read_text())
+        except yaml.YAMLError:
+            data = None
+        project = data.get("project") if isinstance(data, dict) else None
+        name = project.get("name") if isinstance(project, dict) else None
+        if isinstance(name, str) and name:
+            release = name
+    return chart, release
+
+
+def _preinstall_coordinates(integration: str, project_root: Path) -> dict[str, object]:
+    """Chart coordinates for *integration* from the engine's versions.yaml.
+
+    ``engine/defaults/versions.yaml`` (with the project's optional
+    ``chart-test/versions.yaml`` on top) is the one authoritative source of
+    preinstall chart/version/repo.  Without an entry the fields stay ``TODO``.
+    """
+    merged = merge_configs(load_engine_defaults(), load_project_overrides(project_root))
+    entry = merged.get("preinstalls", {}).get(integration)
+    if isinstance(entry, dict):
+        return {
+            "chart": entry["chart"],
+            "version": entry["version"],
+            "repo": {"name": integration, "url": entry["repo"]},
+        }
+    return {
+        "chart": f"TODO/{integration}",
+        "version": "TODO",
+        "repo": {"name": "TODO", "url": "https://charts.TODO.example.com/"},
+    }
+
+
+def _report_placeholders(files: list[Path], root: Path) -> None:
+    """Print every remaining ``TODO`` line in *files* as ``path:line: text``."""
+    hits = [
+        f"{os.path.relpath(f, root)}:{n}: {line.strip()}"
+        for f in files
+        for n, line in enumerate(f.read_text().splitlines(), 1)
+        if "TODO" in line
+    ]
+    if hits:
+        print("Edit before you run:")
+        print("\n".join(hits))
+
+
 # ── Template generation ────────────────────────────────────────────────────
 
 
@@ -246,6 +307,9 @@ def _generate_integration_scenario(
     tier: str,
     fixture_rel: str,
     smoke_rel: str,
+    chart: str,
+    release: str,
+    coordinates: dict[str, object],
 ) -> str:
     """Generate a scenario YAML for integration mode.
 
@@ -271,27 +335,24 @@ def _generate_integration_scenario(
             "preinstall": [
                 {
                     "kind": "helm",
-                    "chart": f"TODO/{integration}",
-                    "version": "TODO",
+                    "chart": coordinates["chart"],
+                    "version": coordinates["version"],
                     "release": integration,
                     "namespace": integration,
-                    "repo": {
-                        "name": "TODO",
-                        "url": "https://charts.TODO.example.com/",
-                    },
+                    "repo": coordinates["repo"],
                     "wait": "pods-ready",
                     "wait_timeout": "3m",
                 }
             ],
         },
         "product": {
-            "chart": "./chart",
-            "release": "sample",
+            "chart": chart,
+            "release": release,
             "namespace": "sample",
             "values": fixture_rel,
         },
         "asserts": [
-            {"type": "helm-status-deployed", "release": "sample", "namespace": "sample"},
+            {"type": "helm-status-deployed", "release": release, "namespace": "sample"},
             {"type": "pods-ready", "namespace": "sample", "timeout": "3m"},
             {"type": "smoke-script", "path": smoke_rel},
         ],
@@ -315,6 +376,8 @@ def _generate_capability_scenario(
     capability_name: str,
     tier: str,
     fixture_rel: str,
+    chart: str,
+    release: str,
     assert_type: str = DEFAULT_CAPABILITY_ASSERT_TYPE,
 ) -> str:
     """Generate a scenario YAML for capability mode.
@@ -364,13 +427,13 @@ def _generate_capability_scenario(
             "k8s_version": "v1.30.0",
         },
         "product": {
-            "chart": "./chart",
-            "release": "sample",
+            "chart": chart,
+            "release": release,
             "namespace": "sample",
             "values": fixture_rel,
         },
         "asserts": [
-            {"type": "helm-status-deployed", "release": "sample", "namespace": "sample"},
+            {"type": "helm-status-deployed", "release": release, "namespace": "sample"},
             {"type": "pods-ready", "namespace": "sample", "timeout": "3m"},
             capability_assert,
         ],
@@ -420,10 +483,20 @@ def _generate_fixture_values(
 
 
 def _generate_smoke_script(*, integration: str) -> str:
-    """Generate an executable smoke script for integration mode."""
+    """Generate an executable smoke script for integration mode.
+
+    The stub fails until the user writes the probe, so an unedited scaffold
+    can never produce a PASS without evidence.
+    """
+    stub_message = (
+        f"FAIL: {integration}-smoke.sh is a scaffold stub. "
+        "Write the probe before you run this scenario."
+    )
     return f"""#!/usr/bin/env bash
 # Smoke-test script for {integration} integration.
 # Scaffolded by helm-testgrid-matrix new — customize as needed.
+#
+# TODO: write the probe. This stub fails on purpose: an unedited scaffold must never pass.
 #
 # Environment:
 #   RELEASE     — Helm release name
@@ -445,8 +518,8 @@ echo "Namespace: $NAMESPACE"
 # Example: check that the integration addon is running
 # kubectl get pods -n "$NAMESPACE" -l "app.kubernetes.io/instance=$RELEASE" --no-headers
 
-echo "=== {integration} smoke test: TODO — implement actual checks ==="
-exit 0
+echo "{stub_message}" >&2
+exit 1
 """
 
 
@@ -538,20 +611,25 @@ def _scaffold_integration(
     )
     if resolved_primer is None:
         available = _primers_for_category_merged(integrations_root, consumer_primers_root, category)
-        if available:
-            _die(
-                f"ERROR: no primer found for {category}/{integration}.\n"
-                f"Available primers in {category}: {', '.join(available)}\n"
-                f"No files were written.",
-                code=1,
-            )
-        else:
-            _die(
-                f"ERROR: no primer found for {category}/{integration}.\n"
-                f"No primers exist in category {category!r}.\n"
-                f"No files were written.",
-                code=1,
-            )
+        listing = (
+            f"Available primers in {category}: {', '.join(available)}\n"
+            if available
+            else f"No primers exist in category {category!r}.\n"
+        )
+        elsewhere = sorted(
+            f"{other}/{integration}"
+            for other in _discover_categories(integrations_root)
+            | (_discover_categories(consumer_primers_root) if consumer_primers_root else set())
+            if other != category
+            and _resolve_primer_path(integrations_root, consumer_primers_root, other, integration)
+        )
+        hints = "".join(f"Did you mean '{m}'?\n" for m in elsewhere)
+        _die(
+            f"ERROR: no primer found for {category}/{integration}.\n"
+            f"{listing}{hints}"
+            f"No files were written.",
+            code=1,
+        )
 
     # Compute paths
     fixture_dir = chart_test_dir / "fixtures" / category
@@ -597,6 +675,8 @@ def _scaffold_integration(
         return
 
     # Generate content
+    project_root = chart_test_dir.parent
+    chart, release = _product_defaults(project_root)
     fixture_content = _generate_fixture_values(kind="integration", integration=integration)
     scenario_content = _generate_integration_scenario(
         category=category,
@@ -604,6 +684,9 @@ def _scaffold_integration(
         tier=tier,
         fixture_rel=fixture_rel,
         smoke_rel=smoke_rel,
+        chart=chart,
+        release=release,
+        coordinates=_preinstall_coordinates(integration, project_root),
     )
     smoke_content = _generate_smoke_script(integration=integration)
 
@@ -626,6 +709,7 @@ def _scaffold_integration(
     print(f"  fixture:  {fixture_path}")
     print(f"  scenario: {scenario_path}")
     print(f"  smoke:    {smoke_path}")
+    _report_placeholders([scenario_path, fixture_path, smoke_path], project_root)
 
 
 def _scaffold_capability(
@@ -700,11 +784,15 @@ def _scaffold_capability(
         return
 
     # Generate content
+    project_root = chart_test_dir.parent
+    chart, release = _product_defaults(project_root)
     fixture_content = _generate_fixture_values(kind="capability", capability_name=capability_name)
     scenario_content = _generate_capability_scenario(
         capability_name=capability_name,
         tier=tier,
         fixture_rel=fixture_rel,
+        chart=chart,
+        release=release,
         assert_type=effective_assert_type,
     )
 
@@ -720,6 +808,7 @@ def _scaffold_capability(
     print(f"Scaffolded capability/{capability_name}:")
     print(f"  fixture:  {fixture_path}")
     print(f"  scenario: {scenario_path}")
+    _report_placeholders([scenario_path, fixture_path], project_root)
 
 
 # ── Public entry point ──────────────────────────────────────────────────────

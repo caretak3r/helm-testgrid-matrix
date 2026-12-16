@@ -93,32 +93,9 @@ _has_modern_bash() {
 # ---------------------------------------------------------------------------
 # VAL-ENGINE-027: SIGINT path writes INTERRUPTED status
 # ---------------------------------------------------------------------------
-
-@test "run-scenario.sh writes status: INTERRUPTED in SIGINT handler" {
-  # The cleanup_on_signal function must write 'status: INTERRUPTED'
-  grep -q 'status: INTERRUPTED' "$RUN_SCENARIO" || {
-    echo "ERROR: cleanup_on_signal() must write 'status: INTERRUPTED' to result.yaml" >&2
-    false
-  }
-}
-
-@test "run-scenario.sh SIGINT handler sets interrupt flag before calling fail" {
-  # The cleanup_on_signal function must set an _interrupted flag
-  # so that fail() does not overwrite INTERRUPTED with FAIL.
-  grep -q '_interrupted' "$RUN_SCENARIO" || {
-    echo "ERROR: must have _interrupted flag to prevent fail() from overwriting INTERRUPTED" >&2
-    false
-  }
-}
-
-@test "run-scenario.sh fail() checks _interrupted before writing FAIL status" {
-  # fail() must check the _interrupted flag and skip writing 'status: FAIL'
-  # when it's set, to avoid the race between SIGINT trap and set -e.
-  grep -A20 '^fail()' "$RUN_SCENARIO" | grep -q '_interrupted' || {
-    echo "ERROR: fail() must check _interrupted flag to avoid overwriting INTERRUPTED with FAIL" >&2
-    false
-  }
-}
+# Behavioral coverage for the INTERRUPTED status and the _interrupted/fail()
+# interplay lives in run-scenario-terminal-states.bats (INTERRUPTED case, plan
+# 018); only the trap-ordering source checks remain here.
 
 @test "run-scenario.sh has INT trap set before any || fail commands" {
   # Verify the INT/TERM trap is established early, before cluster operations.

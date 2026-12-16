@@ -460,6 +460,43 @@ STUB2
   [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
 }
 
+@test "tls-cert-valid passes a quote-bearing tls_host as one --resolve argv element" {
+  local rec="$TEST_TMPDIR/kubectl-args.txt" sentinel="$TEST_TMPDIR/pwned"
+  local host="h';touch $sentinel;'"
+  cat > "$STUB_BIN/kubectl" <<STUB
+#!/usr/bin/env bash
+for a in "\$@"; do printf 'ARG<%s>\n' "\$a" >> "$rec"; done
+case "\$*" in
+  *"get secret test-release-tls"*"tls.crt"*|*"get secret test-release-tls"*"ca.crt"*) echo "${FAKE_CERT_B64}" ;;
+  *"get secret test-release-tls"*"tls.key"*) echo "${FAKE_KEY_B64}" ;;
+  *"get secret test-release-tls"*"jsonpath"*) echo '{"tls.crt":"d","tls.key":"d","ca.crt":"d"}' ;;
+  *"get pod"*"jsonpath"*) echo "Succeeded" ;;
+  *"logs"*) echo "200" ;;
+  *"get svc"*) echo "10.0.0.1" ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$STUB_BIN/kubectl"
+
+  cat > "$STUB_BIN/openssl" <<STUB2
+#!/usr/bin/env bash
+case "\$*" in
+  *"subjectAltName"*) echo "DNS:$host" ;;
+esac
+exit 0
+STUB2
+  chmod +x "$STUB_BIN/openssl"
+
+  local s="$TEST_TMPDIR/tcv-poison.yaml"
+  make_scenario tls-poison 443 test-release-tls "$host" > "$s"
+  run_assert "$s"
+  [ "$(grep -cFx "ARG<$host:443:10.0.0.1>" "$rec")" -eq 1 ]
+  [ "$(grep -cFx "ARG<$host:443>" "$rec")" -eq 1 ]
+  # the payload appears only in the two data arguments, never in the sh -c script
+  [ "$(grep -cF touch "$rec")" -eq 2 ]
+  [ ! -e "$sentinel" ]
+}
+
 @test "tls-cert-valid FAILs, not SKIPs, when the TLS Secret lookup is forbidden" {
   cat > "$STUB_BIN/kubectl" <<'STUB'
 #!/usr/bin/env bash

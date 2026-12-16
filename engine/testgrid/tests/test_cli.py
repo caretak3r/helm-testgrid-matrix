@@ -55,9 +55,11 @@ class TestRunCli:
         assert result.exit_code == 0
         assert "Usage" in result.stdout or "usage" in result.stdout.lower()
 
-    def test_valid_invocation_with_scenario_flag(self) -> None:
+    def test_valid_invocation_with_scenario_flag(self, tmp_path: Path) -> None:
         """Valid invocation with --scenario flag does not exit with arg error."""
-        result = runner.invoke(app, ["run", "--scenario", "/nonexistent/path"])
+        result = runner.invoke(
+            app, ["run", "--scenario", "/nonexistent/path", "--project-dir", str(tmp_path)]
+        )
         # Should exit non-zero (missing file) but NOT with arg-parsing error (code 2)
         assert result.exit_code != 2, (
             f"Expected non-2 exit (arg error), got {result.exit_code}: {result.stderr}"

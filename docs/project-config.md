@@ -24,13 +24,14 @@ overwrites an existing file.
 
 The commands find the project directory in different ways.
 
-- `new`, `list`, and `generate pick` use `--project-dir`, then the
-  `PROJECT_DIR` environment variable. Then they walk up from the current
-  directory to the first one that holds `helm-testgrid-matrix.yaml`. If they
-  find none, they exit with 2 and print `no helm-testgrid-matrix.yaml found in
-  <cwd> or its parent directories`.
-- `test`, `run`, `dashboard`, and `fix` use `--project-dir`, then
-  `PROJECT_DIR`, then the current directory. They do not walk up.
+- `new`, `list`, `generate pick`, `test`, `run`, and `fix` use
+  `--project-dir`, then the `PROJECT_DIR` environment variable. Then they walk
+  up from the current directory to the first one that holds
+  `helm-testgrid-matrix.yaml`. If they find none, they exit with 2 and print
+  `no helm-testgrid-matrix.yaml found in <cwd> or its parent directories`.
+- `dashboard` uses the same search order. If it finds no project, it does not
+  stop. It builds the dashboard from the reports directory of the engine
+  checkout (see Reports directory).
 - `init` uses `--project-dir`, or else the current directory. It looks for
   `Chart.yaml` at `.` and `chart/`, or at the `--chart` path. If it finds none,
   it exits with 2 and prints `no Chart.yaml found at <path>. Pass --chart PATH.`
@@ -87,7 +88,8 @@ suites:
 ## Reports directory
 
 The `--reports-dir` option sets the reports directory. Otherwise the
-`REPORTS_DIR` environment variable sets it. Otherwise run output goes to
-`chart-test/reports/`, when `--project-dir` or `PROJECT_DIR` names a project
-that has `chart-test/`. If none of these applies, output goes to `reports/` in
-the engine checkout. `test` does not use the current directory for this rule.
+`REPORTS_DIR` environment variable sets it. Otherwise `test`, `run`, `fix`, and
+`dashboard` use `chart-test/reports/` in the project. The project comes from
+the discovery rule above. If the project has no `chart-test/` directory, they
+use `reports/` in the engine checkout. `dashboard` also uses `reports/` in the
+engine checkout when it finds no project.

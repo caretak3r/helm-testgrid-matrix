@@ -496,33 +496,41 @@ class TestRunIdEmission:
 class TestMissingScenario:
     """VAL-CLI-019: missing scenario file → clear error, no Python traceback."""
 
-    def test_missing_file_exits_nonzero(self) -> None:
+    def test_missing_file_exits_nonzero(self, tmp_path: Path) -> None:
         """Non-existent scenario exits non-zero quickly."""
         import time
 
         start = time.monotonic()
-        result = runner.invoke(app, ["run", "--scenario", MISSING_PATH])
+        result = runner.invoke(
+            app, ["run", "--scenario", MISSING_PATH, "--project-dir", str(tmp_path)]
+        )
         elapsed = time.monotonic() - start
 
         assert result.exit_code != 0
         assert elapsed < 5.0, f"Took {elapsed:.1f}s, expected <5s"
 
-    def test_error_names_path(self) -> None:
+    def test_error_names_path(self, tmp_path: Path) -> None:
         """Stderr contains the literal path."""
-        result = runner.invoke(app, ["run", "--scenario", MISSING_PATH])
+        result = runner.invoke(
+            app, ["run", "--scenario", MISSING_PATH, "--project-dir", str(tmp_path)]
+        )
         assert MISSING_PATH in result.stderr
 
-    def test_error_is_actionable(self) -> None:
+    def test_error_is_actionable(self, tmp_path: Path) -> None:
         """Stderr contains actionable phrasing ('not found' / 'no such file')."""
-        result = runner.invoke(app, ["run", "--scenario", MISSING_PATH])
+        result = runner.invoke(
+            app, ["run", "--scenario", MISSING_PATH, "--project-dir", str(tmp_path)]
+        )
         stderr_lower = result.stderr.lower()
         assert any(
             phrase in stderr_lower for phrase in ["not found", "no such file", "does not exist"]
         ), f"Expected actionable error in stderr: {result.stderr}"
 
-    def test_no_traceback(self) -> None:
+    def test_no_traceback(self, tmp_path: Path) -> None:
         """No Python traceback in stderr."""
-        result = runner.invoke(app, ["run", "--scenario", MISSING_PATH])
+        result = runner.invoke(
+            app, ["run", "--scenario", MISSING_PATH, "--project-dir", str(tmp_path)]
+        )
         assert "Traceback (most recent call last)" not in result.stderr
         assert "FileNotFoundError" not in result.stderr
 
@@ -619,7 +627,7 @@ class TestEdgeCases:
         d = tmp_path / "not-a-file"
         d.mkdir()
 
-        result = runner.invoke(app, ["run", "--scenario", str(d)])
+        result = runner.invoke(app, ["run", "--scenario", str(d), "--project-dir", str(tmp_path)])
         assert result.exit_code != 0
         assert "not a file" in result.stderr.lower()
 

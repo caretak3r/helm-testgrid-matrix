@@ -32,6 +32,7 @@ from shutil import which
 from typing import Any, NoReturn
 
 from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
+from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
 from helm_testgrid_matrix.commands.verdict import (
     classify,
     is_cloud_scenario,
@@ -74,18 +75,6 @@ def _resolve_engine_script(name: str) -> Path:
     engine_dir = this_file.parents[3]  # commands → helm_testgrid_matrix → src → testgrid
     root_dir = engine_dir.parents[1]  # testgrid → engine → root
     return root_dir / "engine" / "scripts" / name
-
-
-def _resolve_project_dir(explicit: str | None) -> Path:
-    """Return the absolute project directory.
-
-    Precedence: *explicit* > ``PROJECT_DIR`` env > current working directory.
-    """
-    if explicit:
-        return Path(explicit).resolve()
-    if os.environ.get("PROJECT_DIR"):
-        return Path(os.environ["PROJECT_DIR"]).resolve()
-    return Path.cwd()
 
 
 # ── LLM command resolution ──────────────────────────────────────────────────
@@ -758,8 +747,8 @@ def fix_cmd(
       8. Rebuild dashboard
     """
     # ── 1. Resolve reports and project dirs ──────────────────────────────
-    resolved_reports = _resolve_reports_dir(reports_dir, project_dir).resolve()
-    resolved_project = _resolve_project_dir(project_dir)
+    resolved_project = resolve_project_dir(project_dir)
+    resolved_reports = _resolve_reports_dir(reports_dir, str(resolved_project)).resolve()
 
     # ── 2. Read fix prompt ──────────────────────────────────────────────
     prompt_data = load_fix_prompt(resolved_reports, rec_id)

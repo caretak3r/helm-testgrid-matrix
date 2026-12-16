@@ -120,6 +120,10 @@ Requires the engine CLI on PATH — see command.md "Install". If
     ```
     (The cluster stays up so we can re-run scenarios after fixing.)
 
+    Exit code 1 from `test` means at least one scenario is not clean. It is
+    not a tool failure. Read the `result.yaml` files. Exit code 2 is a
+    project or usage error.
+
 2.  Inspect the results. For each **open** `chart-fix` recommendation:
     a.  Read the fix prompt from
         `reports/fixes/<rec-id>/.fix-prompt.json` or

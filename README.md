@@ -41,9 +41,40 @@ htm test --suite pr-subset --no-fix --reports-dir chart-test/reports
 
 `init` finds `Chart.yaml` at the project root or in `chart/`. It never
 overwrites a file. It creates one `minimal` scenario tagged `pr-subset`.
+Run `test` from the project root, or pass `--project-dir`.
 
-The verdict is the `result.yaml` file that the engine writes in the reports
-directory. Only that file decides PASS.
+**Where the results go.** Each run writes
+`chart-test/reports/run-<UTC YYYYmmdd-HHMMSS>-test/`. Keep `--reports-dir`.
+Without it, `test` writes to `reports/` in the engine checkout, unless you
+pass `--project-dir` or set `PROJECT_DIR`. The run directory holds:
+
+```
+run-20261216-101500-test/
+├── run-meta.yaml                    # run_id, timestamp_utc, num_agents, suite, cluster_provider, project: {name, dir}
+└── scenario-<id>-<timestamp>/
+    └── result.yaml                  # one per scenario; its status line is the verdict
+```
+
+Only the `result.yaml` file decides PASS.
+
+**Exit codes of `test`.**
+
+- `0`: every scenario is clean (PASS, SKIP, or cloud AUTHORED).
+- `1`: at least one scenario is not clean. Read the `result.yaml` files.
+  Exit code 1 also means no scenarios were found, the suite is not defined,
+  or the prerequisite check failed.
+- `2`: project or usage error. `init`, `new`, and `list` exit with 2 when they
+  find no `Chart.yaml` or no `helm-testgrid-matrix.yaml`.
+
+**Chart at the project root.** `init` adds `chart-test/` and
+`helm-testgrid-matrix.yaml` to `.helmignore`. If you make the project files
+by hand, add these two entries yourself. If you do not, Helm packs the reports
+into the release.
+
+**Add a scenario.** `htm new <category>/<integration>` makes a scenario, a
+values fixture, and a probe stub. Example: `htm new ingress-controllers/traefik`.
+The stub fails until you write the probe. It prints:
+`FAIL: traefik-smoke.sh is a scaffold stub. Write the probe before you run this scenario.`
 
 For the `helm-testgrid-matrix.yaml` keys, read
 [`docs/project-config.md`](docs/project-config.md). To write more

@@ -20,8 +20,23 @@ Run `helm-testgrid-matrix init` in the project directory. The command creates
 the config, a `minimal` scenario, and the `chart-test/` directories. It never
 overwrites an existing file.
 
-Scenario scripts find the project root by walking up from the scenario file.
-They stop at the first directory that contains `helm-testgrid-matrix.yaml`.
+## Project discovery
+
+The commands find the project directory in different ways.
+
+- `new`, `list`, and `generate pick` use `--project-dir`, then the
+  `PROJECT_DIR` environment variable. Then they walk up from the current
+  directory to the first one that holds `helm-testgrid-matrix.yaml`. If they
+  find none, they exit with 2 and print `no helm-testgrid-matrix.yaml found in
+  <cwd> or its parent directories`.
+- `test`, `run`, `dashboard`, and `fix` use `--project-dir`, then
+  `PROJECT_DIR`, then the current directory. They do not walk up.
+- `init` uses `--project-dir`, or else the current directory. It looks for
+  `Chart.yaml` at `.` and `chart/`, or at the `--chart` path. If it finds none,
+  it exits with 2 and prints `no Chart.yaml found at <path>. Pass --chart PATH.`
+- Scenario scripts walk up from the scenario file. They stop at the first
+  directory that holds `helm-testgrid-matrix.yaml`. `test` sets `PROJECT_DIR`
+  for them.
 
 ## Keys
 
@@ -45,13 +60,15 @@ list holds at least one tag from `tag_filter`. The suite name is only a lookup
 key. It is not a tag.
 
 If the suite is not defined, or `tag_filter` is empty, the run stops with
-`suite '<name>' not defined or has empty tag_filter`. The suite name `all`
-needs no entry. It selects every scenario file.
+`suite '<name>' not defined or has empty tag_filter`. `test` exits with 1. The
+suite name `all` needs no entry for `run`. It selects every scenario file.
+`test` has no `all` suite. Omit `--suite` to run every scenario.
 
 ### Missing config file
 
 If the file is absent, `dispatch-swarm.sh` stops with
-`no helm-testgrid-matrix.yaml at <path>`. If the project has the old name
+`no helm-testgrid-matrix.yaml at <path>`. `test --suite` with no file stops with
+the suite error above. If the project has the old name
 `chart-test-swarm.yaml`, rename it. The `--integration` and `--all` options of
 `run` use the default scenarios directory when the file is absent.
 
@@ -69,6 +86,8 @@ suites:
 
 ## Reports directory
 
-Run output goes to `chart-test/reports/` when `chart-test/` exists in the
-project. Otherwise it goes to `reports/` in the engine checkout. Set the
-`REPORTS_DIR` environment variable to override both.
+The `--reports-dir` option sets the reports directory. Otherwise the
+`REPORTS_DIR` environment variable sets it. Otherwise run output goes to
+`chart-test/reports/`, when `--project-dir` or `PROJECT_DIR` names a project
+that has `chart-test/`. If none of these applies, output goes to `reports/` in
+the engine checkout. `test` does not use the current directory for this rule.

@@ -19,6 +19,22 @@ Prerequisites:
 
 In the examples, `htm` means
 `uv run --project <engine-clone>/engine/testgrid helm-testgrid-matrix`.
+To define `htm` in your shell, replace `<engine-clone>` with the path of your
+clone. Then run this line:
+
+```bash
+htm() { uv run --project <engine-clone>/engine/testgrid helm-testgrid-matrix "$@"; }
+```
+
+To check the prerequisites, run this command:
+
+```bash
+bash <engine-clone>/engine/scripts/verify.sh
+```
+
+On a host that has kind and k3d, it prints this line:
+`OK: all required tools are installed (kubectl, helm, yq, jq). Cluster providers found: kind, k3d.`
+The provider list shows only the providers that are installed on your host.
 
 **Path A: check one chart (about 2 minutes, no project files).** Write a
 `success.yaml` that lists your test scripts. Then run `check`:
@@ -81,6 +97,17 @@ into the release.
 values fixture, and a probe stub. Example: `htm new ingress-controllers/traefik`.
 The stub fails until you write the probe. It prints:
 `FAIL: traefik-smoke.sh is a scaffold stub. Write the probe before you run this scenario.`
+
+`htm list integrations` prints the category and the integration in two columns.
+`new` needs them as one name with a `/` between them. For example, the row
+`ingress-controllers` and `kong` becomes `htm new ingress-controllers/kong`.
+
+`new` tags the scenario `pr-subset`. After you write the probe, run the same
+command as in Path B. It runs every `pr-subset` scenario, with the new one:
+
+```bash
+htm test --suite pr-subset --no-fix
+```
 
 For the `helm-testgrid-matrix.yaml` keys, read
 [`docs/project-config.md`](docs/project-config.md). To write more

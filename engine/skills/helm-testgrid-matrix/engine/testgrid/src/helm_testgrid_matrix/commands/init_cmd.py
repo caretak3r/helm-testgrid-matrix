@@ -11,9 +11,13 @@ from pathlib import Path
 import yaml
 
 CONFIG_TMPL = """\
+# Project config for helm-testgrid-matrix. It tells the engine where the scenarios are.
+# Keys are in docs/project-config.md in the engine repository.
 schema_version: 1
 project: {{ name: {name} }}
 scenarios_dir: chart-test/scenarios
+# A suite runs the scenarios whose tags include one of its tag_filter tags.
+# Run one with: helm-testgrid-matrix test --suite <name>
 suites:
   pr-subset:        {{ tag_filter: [pr-subset],        max_minutes: 15 }}
   nightly-full:     {{ tag_filter: [nightly] }}
@@ -21,6 +25,7 @@ suites:
 """
 
 SCENARIO_TMPL = """\
+# Scenario keys are in docs/scenario-authoring.md in the engine repository.
 id: minimal
 name: "Minimal install"
 description: "Baseline: the chart installs and its pods become ready on a stock kind cluster."
@@ -31,8 +36,10 @@ product:
   chart: {chart}
   release: {name}
   namespace: {name}
+# Each entry is a check. At least one is required.
 asserts:
   - {{ type: pods-ready, namespace: {name}, timeout: 5m }}
+# Suites select scenarios by these tags.
 tags: [pr-subset, nightly]
 """
 

@@ -579,7 +579,8 @@ def new_cmd_wrapper(
     target: str = typer.Argument(
         ...,
         metavar="TARGET",
-        help="Target to scaffold: <category>/<integration> or capability/<name>.",
+        help="Target to scaffold: <category>/<integration> or capability/<name>. "
+        "Run 'helm-testgrid-matrix list integrations' to see the valid names.",
     ),
     project_dir: str | None = typer.Option(
         None,

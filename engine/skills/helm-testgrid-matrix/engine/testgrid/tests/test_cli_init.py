@@ -180,3 +180,35 @@ def test_chart_subdir_layout_never_touches_helmignore(tmp_path: Path) -> None:
     assert _init(fresh).exit_code == 0
     assert not (fresh / ".helmignore").exists()
     assert not (fresh / "chart" / ".helmignore").exists()
+
+
+def test_generated_files_have_comments_and_unchanged_content(tmp_path: Path) -> None:
+    _chart(tmp_path / "chart")
+    assert _init(tmp_path).exit_code == 0
+    config_text = (tmp_path / "helm-testgrid-matrix.yaml").read_text()
+    scenario_text = (tmp_path / "chart-test/scenarios/minimal.yaml").read_text()
+    for text in (config_text, scenario_text):
+        assert any(line.startswith("#") for line in text.splitlines())
+    assert "docs/project-config.md" in config_text
+    assert "docs/scenario-authoring.md" in scenario_text
+    assert yaml.safe_load(config_text) == {
+        "schema_version": 1,
+        "project": {"name": "my-app"},
+        "scenarios_dir": "chart-test/scenarios",
+        "suites": {
+            "pr-subset": {"tag_filter": ["pr-subset"], "max_minutes": 15},
+            "nightly-full": {"tag_filter": ["nightly"]},
+            "customer-replica": {"tag_filter": ["customer-replica"]},
+        },
+    }
+    assert yaml.safe_load(scenario_text) == {
+        "id": "minimal",
+        "name": "Minimal install",
+        "description": (
+            "Baseline: the chart installs and its pods become ready on a stock kind cluster."
+        ),
+        "cluster": {"provider": "kind", "k8s_version": "v1.30.0"},
+        "product": {"chart": "chart", "release": "my-app", "namespace": "my-app"},
+        "asserts": [{"type": "pods-ready", "namespace": "my-app", "timeout": "5m"}],
+        "tags": ["pr-subset", "nightly"],
+    }

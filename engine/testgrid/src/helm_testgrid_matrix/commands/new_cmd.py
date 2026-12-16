@@ -301,15 +301,15 @@ def _report_placeholders(files: list[Path], root: Path) -> None:
 
 
 _K8S_VERSION_NOTE = (
-    "# Optional: k8s_version pins the Kubernetes version. Without it the engine default "
-    "is used (chart-test/versions.yaml, then the engine defaults)."
+    "  # Kubernetes version: chart-test/versions.yaml (kubernetes.kind), then the engine default.\n"
+    "  # Optional: k8s_version: <version>. It applies only when the run creates the cluster.\n"
 )
 
 
 def _dump_scenario(doc: dict[str, object]) -> str:
     text = yaml.dump(doc, sort_keys=False, default_flow_style=False, width=200)
     # yaml.dump cannot write comments, so add the note under the cluster provider.
-    return text.replace("  provider: kind\n", f"  provider: kind\n  {_K8S_VERSION_NOTE}\n", 1)
+    return text.replace("  provider: kind\n", f"  provider: kind\n{_K8S_VERSION_NOTE}", 1)
 
 
 def _generate_integration_scenario(

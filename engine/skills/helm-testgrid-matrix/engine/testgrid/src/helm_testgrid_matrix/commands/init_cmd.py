@@ -31,7 +31,8 @@ name: "Minimal install"
 description: "Baseline: the chart installs and its pods become ready on a stock kind cluster."
 cluster:
   provider: kind
-  # Optional: k8s_version pins the Kubernetes version. Without it the engine default is used (chart-test/versions.yaml, then the engine defaults).
+  # Kubernetes version: chart-test/versions.yaml (kubernetes.kind), then the engine default.
+  # Optional: k8s_version: <version>. It applies only when the run creates the cluster.
 product:
   chart: {chart}
   release: {name}
@@ -41,7 +42,7 @@ asserts:
   - {{ type: pods-ready, namespace: {name}, timeout: 5m }}
 # Suites select scenarios by these tags.
 tags: [pr-subset, nightly]
-"""  # noqa: E501
+"""
 
 
 def _fail(message: str) -> None:

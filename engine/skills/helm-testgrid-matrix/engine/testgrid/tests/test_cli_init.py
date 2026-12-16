@@ -128,6 +128,12 @@ def test_generated_scenario_matches_schema(tmp_path: Path) -> None:
     jsonschema.validate(scenario, json.loads(SCHEMA_PATH.read_text()))
 
 
+def test_generated_scenario_does_not_pin_k8s_version(tmp_path: Path) -> None:
+    _chart(tmp_path / "chart")
+    _init(tmp_path)
+    assert "k8s_version" not in _scenario(tmp_path)["cluster"]
+
+
 def test_next_step_names_test_command_with_project_dir(tmp_path: Path) -> None:
     _chart(tmp_path / "chart")
 
@@ -207,7 +213,7 @@ def test_generated_files_have_comments_and_unchanged_content(tmp_path: Path) -> 
         "description": (
             "Baseline: the chart installs and its pods become ready on a stock kind cluster."
         ),
-        "cluster": {"provider": "kind", "k8s_version": "v1.30.0"},
+        "cluster": {"provider": "kind"},
         "product": {"chart": "chart", "release": "my-app", "namespace": "my-app"},
         "asserts": [{"type": "pods-ready", "namespace": "my-app", "timeout": "5m"}],
         "tags": ["pr-subset", "nightly"],

@@ -144,8 +144,8 @@ else
     rdepth="${rdepth// /}"
     if [ -z "$rtype" ] && [ -z "$rdepth" ]; then continue; fi
     case "$rdepth" in
-      L0|L1|L2|L3) ;;
-      *) echo "  FAIL: registry type '$rtype' has invalid depth '$rdepth' (expected L0|L1|L2|L3)" >&2; DEPTH_FAIL=$((DEPTH_FAIL + 1)) ;;
+      L0|L1|L2|L3|dynamic) ;;
+      *) echo "  FAIL: registry type '$rtype' has invalid depth '$rdepth' (expected L0|L1|L2|L3|dynamic)" >&2; DEPTH_FAIL=$((DEPTH_FAIL + 1)) ;;
     esac
   done < <(yq 'to_entries[] | "\(.key):\(.value)"' "$REGISTRY" 2>/dev/null || echo "")
 
@@ -154,7 +154,7 @@ else
   for script in "$ENGINE_DIR"/asserts/*.sh; do
     if [ ! -f "$script" ]; then continue; fi
     type=$(basename "$script" .sh)
-    header_depth=$(grep '^# DEPTH: L[0-3]' "$script" 2>/dev/null | head -1 | awk '{print $NF}')
+    header_depth=$(grep -E '^# DEPTH: (L[0-3]|dynamic)' "$script" 2>/dev/null | head -1 | awk '{print $NF}')
     registry_depth=$(yq ".[\"$type\"]" "$REGISTRY" 2>/dev/null || echo "")
     if [ -z "$header_depth" ]; then
       echo "  FAIL: $type — missing # DEPTH: header" >&2

@@ -63,7 +63,7 @@ make_scenario() {
     rtype="${rtype// /}"
     rdepth="${rdepth// /}"
     [ -z "$rtype" ] && continue
-    case "$rdepth" in L0|L1|L2|L3) ;; *)
+    case "$rdepth" in L0|L1|L2|L3|dynamic) ;; *)
       echo "BAD: $rtype has depth '$rdepth'" >&2
       bad=$((bad + 1))
       ;;
@@ -77,7 +77,7 @@ make_scenario() {
   local missing=0
   for script in "$ENGINE_DIR"/asserts/*.sh; do
     local type; type=$(basename "$script" .sh)
-    if ! grep -q '^# DEPTH: L[0-3]' "$script" 2>/dev/null; then
+    if ! grep -qE '^# DEPTH: (L[0-3]|dynamic)' "$script" 2>/dev/null; then
       echo "MISSING DEPTH: $type" >&2
       missing=$((missing + 1))
     fi
@@ -90,7 +90,7 @@ make_scenario() {
   local mismatch=0
   for script in "$ENGINE_DIR"/asserts/*.sh; do
     local type; type=$(basename "$script" .sh)
-    local header_depth; header_depth=$(grep '^# DEPTH: L[0-3]' "$script" 2>/dev/null | head -1 | awk '{print $NF}' || echo "")
+    local header_depth; header_depth=$(grep -E '^# DEPTH: (L[0-3]|dynamic)' "$script" 2>/dev/null | head -1 | awk '{print $NF}' || echo "")
     local registry_depth; registry_depth=$(yq ".[\"$type\"]" "$REGISTRY" 2>/dev/null || echo "")
     if [ "$header_depth" != "$registry_depth" ]; then
       echo "MISMATCH: $type header=$header_depth registry=$registry_depth" >&2
@@ -199,6 +199,14 @@ asserts:
   run bash "$SWEEP" --root "$ENGINE_DIR/../examples"
   [ "$status" -eq 0 ]
   [[ "${output}" == *"depth enforcement passed"* ]]
+}
+
+@test "sweep accepts the engine registry with smoke-script dynamic" {
+  [ "$(yq '.["smoke-script"]' "$REGISTRY")" = "dynamic" ]
+  run bash "$SWEEP" --root "$ENGINE_DIR/../examples"
+  [ "$status" -eq 0 ]
+  [[ "${output}" != *"invalid depth"* ]]
+  [[ "${output}" != *"smoke-script — "* ]]
 }
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -326,7 +334,7 @@ asserts:
   [ "$labels_depth" = "L1" ]  # engine has labels-present: L1
 
   local smoke_depth; smoke_depth=$(echo "$merged" | yq '.["smoke-script"]' - 2>/dev/null || echo "")
-  [ "$smoke_depth" = "L0" ]  # engine has smoke-script: L0
+  [ "$smoke_depth" = "dynamic" ]  # engine has smoke-script: dynamic
   rm -rf "$dir"
 }
 

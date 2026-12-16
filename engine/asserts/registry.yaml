@@ -9,13 +9,17 @@
 #         (readiness, connectivity, process execution).
 #   L3 — behavioral / traffic / enforcement: exercises real traffic, validates
 #         policy enforcement, proves actual behavior beyond mere object presence.
+#   dynamic — the depth depends on the wrapped consumer script. Engine registry only:
+#         consumer registries and scenarios stay L0-L3.
 #
 # Every engine assert script MUST carry a `# DEPTH: Lx` header matching its entry here.
 # sweep-scenarios.sh enforces header/registry consistency and blocks scenarios that
 # reference unregistered assert types.
 
-# --- L0: render-only ---
-smoke-script: L0
+# --- dynamic: depth depends on the wrapped consumer script ---
+# The runner records the "ASSERTION_DEPTH: Lx" line the script prints, or leaves
+# depth_level unset (honest unknown). Never credited L0-L3 statically.
+smoke-script: dynamic
 
 # --- L1: presence / static-live ---
 annotations-present: L1

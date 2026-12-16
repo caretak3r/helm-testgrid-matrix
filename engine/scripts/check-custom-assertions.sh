@@ -26,7 +26,7 @@ Validate consumer assert scripts under <PROJECT_DIR>/chart-test/asserts/.
 
 Checks:
   - Executable bit set
-  - # DEPTH: Lx header present and valid (L0|L1|L2|L3)
+  - # DEPTH: Lx header present and valid (L0|L1|L2|L3|dynamic)
   - Type declared in a registry (consumer or engine)
   - Header depth consistent with registry-declared depth
 
@@ -104,9 +104,9 @@ for script in "${scripts[@]}"; do
   # 3. Valid depth value (VAL-PLUGGABLE-022) — only when header exists
   if $has_header; then
     case "$header_depth" in
-      L0|L1|L2|L3) ;;
+      L0|L1|L2|L3|dynamic) ;;
       *)
-        echo "FAIL: $rel — invalid DEPTH value '$header_depth' (expected L0|L1|L2|L3)"
+        echo "FAIL: $rel — invalid DEPTH value '$header_depth' (expected L0|L1|L2|L3|dynamic)"
         violations=$((violations + 1))
         has_header=false  # disable consistency check for invalid value
         ;;

@@ -206,6 +206,28 @@ product_values_files() {
 }
 
 # ──────────────────────────────────────────────────────────────────────
+# resource_lookup  —  Look an object up by name and tell "absent" from "unreadable".
+#
+# Usage:  rc=0; resource_lookup kctl -n "$NS" get secret "$NAME" || rc=$?
+#
+#   returns 0 — the object exists
+#   returns 1 — the API server answered NotFound (the object is genuinely absent)
+#   returns 2 — anything else (forbidden, unreachable API, bad context): the
+#               kubectl error is relayed on stderr. Callers must FAIL; treating
+#               it as absent turns an outage into a SKIP or a vacuous PASS.
+resource_lookup() {
+  local err
+  if err=$("$@" -o name 2>&1 >/dev/null); then
+    return 0
+  fi
+  case "$err" in
+    *"(NotFound)"*) return 1 ;;
+  esac
+  printf '%s\n' "$err" >&2
+  return 2
+}
+
+# ──────────────────────────────────────────────────────────────────────
 # count_rendered_docs  —  Number of non-empty documents in a rendered file.
 #
 # Usage:  n=$(count_rendered_docs <file>)

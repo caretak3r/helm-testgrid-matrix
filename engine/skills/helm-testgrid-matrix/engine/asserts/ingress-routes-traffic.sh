@@ -87,17 +87,29 @@ fi
 
 # ── Verify Ingress object exists ─────────────────────────────────────────
 echo "==> Checking Ingress '${INGRESS_NAME}' in namespace ${NS}"
-if ! kctl -n "${NS}" get ingress "${INGRESS_NAME}" >/dev/null 2>&1; then
-  # Try release-scoped Ingress lookup
-  INGRESS_LIST=""
-  INGRESS_LIST=$(kctl -n "${NS}" get ingress -l "app.kubernetes.io/instance=${RELEASE}" -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+ingress_rc=0
+resource_lookup kctl -n "${NS}" get ingress "${INGRESS_NAME}" || ingress_rc=$?
+if [ "$ingress_rc" -eq 2 ]; then
+  echo "FAIL: cannot read Ingress '${INGRESS_NAME}' in namespace ${NS} (API error above); not treating it as absent" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  exit 1
+fi
+if [ "$ingress_rc" -ne 0 ]; then
+  # An explicit ingress_name is exact: a typo must not silently test another Ingress.
+  if [ -n "$(yq ".asserts[$IDX].ingress_name // \"\"" "$SCENARIO")" ]; then
+    echo "FAIL: Ingress '${INGRESS_NAME}' named by the scenario not found in namespace ${NS}" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
+  fi
+  # Defaulted name: fall back to a release-scoped Ingress; a failed list is a FAIL, not "none".
+  if ! INGRESS_LIST=$(kctl -n "${NS}" get ingress -l "app.kubernetes.io/instance=${RELEASE}" -o jsonpath='{.items[*].metadata.name}' 2>&1); then
+    echo "FAIL: cannot list release-scoped Ingresses in namespace ${NS}: ${INGRESS_LIST}" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
+  fi
   if [ -n "${INGRESS_LIST}" ]; then
     INGRESS_NAME=$(echo "$INGRESS_LIST" | awk '{print $1}')
     echo "Found release-scoped Ingress: ${INGRESS_NAME}"
-  elif [ -n "$(yq ".asserts[$IDX].ingress_name // \"\"" "$SCENARIO")" ]; then
-    echo "FAIL: Ingress '${INGRESS_NAME}' named by the scenario not found in namespace ${NS} (no release-scoped Ingress either)" >&2
-    echo "ASSERTION_RESULT: FAIL"
-    exit 1
   else
     echo "SKIP: no Ingress '${INGRESS_NAME}' or release-scoped Ingress found in namespace ${NS}"
     echo "ASSERTION_RESULT: SKIP"

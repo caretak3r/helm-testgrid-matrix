@@ -67,10 +67,10 @@ case "$*" in
     echo '{"no-keys":"none"}'
     ;;
   *"get secret test-release-tls"*)
-    exit 1
+    echo 'Error from server (NotFound): secrets "test-release-tls" not found' >&2; exit 1
     ;;
   *"get secret"*)
-    exit 1
+    echo 'Error from server (NotFound): secrets "test-release-tls" not found' >&2; exit 1
     ;;
   *"get svc"*)
     echo "10.0.0.1"
@@ -96,10 +96,10 @@ STUB
 #!/usr/bin/env bash
 case "$*" in
   *"get secret test-release-tls"*)
-    exit 1
+    echo 'Error from server (NotFound): secrets "test-release-tls" not found' >&2; exit 1
     ;;
   *"get secret"*)
-    exit 1
+    echo 'Error from server (NotFound): secrets "test-release-tls" not found' >&2; exit 1
     ;;
   *"get svc"*)
     echo "10.0.0.1"
@@ -458,4 +458,23 @@ STUB2
   run_assert "$s"
   [ $status -eq 0 ]
   [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "tls-cert-valid FAILs, not SKIPs, when the TLS Secret lookup is forbidden" {
+  cat > "$STUB_BIN/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *"get secret"*) echo 'Error from server (Forbidden): secrets "test-release-tls" is forbidden' >&2; exit 1 ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$STUB_BIN/kubectl"
+  local s="$TEST_TMPDIR/tcv-forbidden.yaml"
+  make_scenario > "$s"
+  yq -i 'del(.asserts[0].tls_secret)' "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"cannot read TLS Secret"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: SKIP"* ]]
 }

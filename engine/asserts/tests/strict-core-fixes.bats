@@ -847,3 +847,32 @@ EOF
   [ $status -ne 0 ]
   [ ! -e "$sentinel" ]
 }
+
+@test "rbac-objects (live) FAILs when a list errors, even with expect_present=false" {
+  cat > "$STUB_BIN/kubectl" <<'STUBEOF'
+#!/usr/bin/env bash
+echo 'Error from server (Forbidden): roles.rbac.authorization.k8s.io is forbidden' >&2
+exit 1
+STUBEOF
+  chmod +x "$STUB_BIN/kubectl"
+
+  local s="$TEST_TMPDIR/rbac-live-list-error.yaml"
+  cat > "$s" <<EOF
+id: rbac-live-list-error
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: rbac-objects
+    namespace: sample
+    source: live
+    expect_present: false
+EOF
+  run_assert "rbac-objects.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"cannot list ServiceAccounts"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: PASS"* ]]
+}

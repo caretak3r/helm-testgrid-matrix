@@ -776,3 +776,23 @@ EOF
   [[ "$output" == *"found: unknown"* ]]
   [[ "$output" == *$'\n0' ]]
 }
+
+# ═══════════════════════════════════════════════════════════════════════
+# resource_lookup: absent (NotFound) vs unreadable (anything else)
+# ═══════════════════════════════════════════════════════════════════════
+
+@test "resource_lookup: 0 when the object exists" {
+  run bash -c "source '$HELPERS_LIB'; fake() { echo secret/x; }; resource_lookup fake get secret x"
+  [ $status -eq 0 ]
+}
+
+@test "resource_lookup: 1 on NotFound" {
+  run bash -c "source '$HELPERS_LIB'; fake() { echo 'Error from server (NotFound): secrets \"x\" not found' >&2; return 1; }; resource_lookup fake get secret x"
+  [ $status -eq 1 ]
+}
+
+@test "resource_lookup: 2 and relays the error on Forbidden or an unreachable API" {
+  run bash -c "source '$HELPERS_LIB'; fake() { echo 'Unable to connect to the server' >&2; return 1; }; resource_lookup fake get secret x"
+  [ $status -eq 2 ]
+  [[ "$output" == *"Unable to connect to the server"* ]]
+}

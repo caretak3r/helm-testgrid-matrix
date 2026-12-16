@@ -124,7 +124,7 @@ stub_no_ingress_object() {
 case "$*" in
   *"api-resources"*) echo "ingresses  Ingress  true  Ingress  networking.k8s.io" ;;
   *"get ingress"*"-l"*) echo "" ;;
-  *"get ingress"*) exit 1 ;;
+  *"get ingress"*) echo "Error from server (NotFound): ingresses not found" >&2; exit 1 ;;
   *) exit 0 ;;
 esac'
 }
@@ -454,4 +454,57 @@ STUBSCRIPT
   [ "$status" -ne 0 ]
   [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
   [ "$(cat "$IRT_PROBE_STATE")" -eq 1 ]
+}
+
+# A misspelled explicit ingress_name must not quietly test whatever Ingress the
+# release happens to own.
+@test "ingress-routes-traffic FAILs on a misspelled ingress_name even when a release Ingress exists" {
+  stub_cmd "kubectl" '
+case "$*" in
+  *"api-resources"*) echo "ingresses  Ingress  true  Ingress  networking.k8s.io" ;;
+  *"get ingress typo-ingress"*) echo "Error from server (NotFound): ingresses.networking.k8s.io \"typo-ingress\" not found" >&2; exit 1 ;;
+  *"get ingress"*"-l"*) echo "test-release" ;;
+  *) exit 0 ;;
+esac'
+  local s="$TEST_TMPDIR/irt-typo-with-release.yaml"
+  make_scenario "irt-typo-with-release" "test-release.test-ns.svc" "ingress-nginx" \
+    "app.kubernetes.io/name=ingress-nginx" "typo-ingress" > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"typo-ingress"* ]]
+  [[ "$output" != *"Found release-scoped Ingress"* ]]
+}
+
+@test "ingress-routes-traffic FAILs, not SKIPs, when the Ingress lookup is forbidden" {
+  stub_cmd "kubectl" '
+case "$*" in
+  *"api-resources"*) echo "ingresses  Ingress  true  Ingress  networking.k8s.io" ;;
+  *"get ingress"*) echo "Error from server (Forbidden): ingresses is forbidden" >&2; exit 1 ;;
+  *) exit 0 ;;
+esac'
+  local s="$TEST_TMPDIR/irt-forbidden.yaml"
+  make_scenario > "$s"
+  yq -i 'del(.asserts[0].ingress_name)' "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"cannot read Ingress"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: SKIP"* ]]
+}
+
+@test "ingress-routes-traffic FAILs when the release Ingress list errors on a defaulted name" {
+  stub_cmd "kubectl" '
+case "$*" in
+  *"api-resources"*) echo "ingresses  Ingress  true  Ingress  networking.k8s.io" ;;
+  *"get ingress"*"-l"*) echo "Error from server (Forbidden): ingresses is forbidden" >&2; exit 1 ;;
+  *"get ingress"*) echo "Error from server (NotFound): ingresses not found" >&2; exit 1 ;;
+  *) exit 0 ;;
+esac'
+  local s="$TEST_TMPDIR/irt-list-error.yaml"
+  make_scenario > "$s"
+  yq -i 'del(.asserts[0].ingress_name)' "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"cannot list release-scoped Ingresses"* ]]
 }

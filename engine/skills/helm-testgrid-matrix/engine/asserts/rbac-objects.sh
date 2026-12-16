@@ -141,12 +141,18 @@ check_live_rbac() {
 
   # ServiceAccounts — release-scoped, excluding "default"
   local sa_yaml
-  sa_yaml=$(kubectl "${kubectl_args[@]}" get sa -n "$NS" -l "app.kubernetes.io/instance=$release_val" -o yaml 2>/dev/null || echo "items: []")
+  if ! sa_yaml=$(kubectl "${kubectl_args[@]}" get sa -n "$NS" -l "app.kubernetes.io/instance=$release_val" -o yaml 2>&1); then
+    echo "FAIL: cannot list ServiceAccounts in ns/$NS: $sa_yaml" >&2
+    return 1
+  fi
   local sa_count; sa_count=$(printf '%s' "$sa_yaml" | yq '[.items[] | select(.metadata.name != "default")] | length' 2>/dev/null || echo "0")
 
   # Roles — release-scoped
   local role_yaml
-  role_yaml=$(kubectl "${kubectl_args[@]}" get role -n "$NS" -l "app.kubernetes.io/instance=$release_val" -o yaml 2>/dev/null || echo "items: []")
+  if ! role_yaml=$(kubectl "${kubectl_args[@]}" get role -n "$NS" -l "app.kubernetes.io/instance=$release_val" -o yaml 2>&1); then
+    echo "FAIL: cannot list Roles in ns/$NS: $role_yaml" >&2
+    return 1
+  fi
   local role_count; role_count=$(printf '%s' "$role_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   # Collect chart Role names for later wiring validation
@@ -162,7 +168,10 @@ check_live_rbac() {
 
   # RoleBindings — release-scoped
   local rb_yaml
-  rb_yaml=$(kubectl "${kubectl_args[@]}" get rolebinding -n "$NS" -l "app.kubernetes.io/instance=$release_val" -o yaml 2>/dev/null || echo "items: []")
+  if ! rb_yaml=$(kubectl "${kubectl_args[@]}" get rolebinding -n "$NS" -l "app.kubernetes.io/instance=$release_val" -o yaml 2>&1); then
+    echo "FAIL: cannot list RoleBindings in ns/$NS: $rb_yaml" >&2
+    return 1
+  fi
   local rb_count; rb_count=$(printf '%s' "$rb_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   local rbac_count=$((sa_count + role_count + rb_count))

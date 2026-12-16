@@ -823,7 +823,7 @@ def _write_fix_prompt_files(
             "recommendation_id": rec_id,
             "fix_prompt": rec.get("fix_prompt", ""),
             "scenario_path": rec.get("scenario_id", ""),
-            "chart_path": "chart",
+            "chart_path": rec.get("chart_path", "chart"),
             "created_at": now,
         }
         fix_file.write_text(
@@ -990,7 +990,7 @@ def _resolve_scenario_status(
     Returns ``"UNTESTED"`` when no run contains the scenario.
     """
     latest_status = "UNTESTED"
-    for run in runs:
+    for run in sorted(runs, key=lambda r: (r.timestamp_utc or "", r.run_id)):
         for s in run.scenarios:
             if s.id == scenario_id:
                 latest_status = s.status

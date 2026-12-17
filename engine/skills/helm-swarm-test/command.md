@@ -81,8 +81,8 @@ The CLI auto-fixes with no human intervention. All fixes are bounded by
 | `--parallelism N` | 1 | Concurrent scenarios for plain runs |
 | `--cluster-name NAME` | `CLUSTER_NAME` env, else helm-testgrid-matrix-default | Cluster name |
 | `--backend PROVIDER` | kind | kind \| minikube \| k3d |
-| `--keep-cluster` | off | Skip teardown at the end (with `--isolate`: only the last scenario's cluster stays) |
-| `--isolate` | off | Give each scenario run its own new cluster (slower). Default: all scenarios share one cluster |
+| `--keep-cluster` | off | Skip teardown at the end (default: only the last scenario's cluster stays; with `--shared-cluster`: the shared cluster stays) |
+| `--isolate` / `--shared-cluster` | `--isolate` | `--isolate`: give each scenario run its own new cluster (slower, a result cannot depend on an earlier scenario). `--shared-cluster`: all scenarios share one cluster (faster, a result can depend on an earlier scenario) |
 | `--project-dir DIR` | cwd | Consumer chart project root |
 | `--reports-dir DIR` | auto | Reports root override |
 

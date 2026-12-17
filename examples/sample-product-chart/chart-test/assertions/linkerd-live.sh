@@ -31,6 +31,20 @@ if [ -z "${ARTIFACTS_DIR:-}" ] || [ ! -d "${ARTIFACTS_DIR}/manifests" ]; then
 fi
 
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
+
+# Lists the Running pods of one selector. A kubectl failure names the cause and exits 1.
+list_running_pods() {
+  local selector="$1" out err
+  shift
+  err=$(mktemp)
+  out=$(kctl -n "${NS}" get pods -l "${selector}" --field-selector=status.phase=Running "$@" 2>"${err}") || {
+    echo "FAIL: could not list the pods of release ${RELEASE} in ns/${NS}: $(head -n 1 "${err}")" >&2
+    rm -f "${err}"
+    exit 1
+  }
+  rm -f "${err}"
+  printf '%s' "${out}"
+}
 helm_cmd() { helm ${KUBE_CONTEXT:+--kube-context "$KUBE_CONTEXT"} "$@"; }
 
 # ──────────────────────────────────────────────────────────────────
@@ -235,24 +249,26 @@ echo "==> VAL-MSH-010: Verifying release ${RELEASE} pods have linkerd-proxy side
 for DEPLOY in "${PRODUCT_DEPLOYMENTS[@]}"; do
   SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
     jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
-  PODS=$(kctl -n "${NS}" get pods -l "${SELECTOR}" \
-    --field-selector=status.phase=Running \
-    -o jsonpath='{.items[*].metadata.name}')
+  # A pod of the old ReplicaSet can still be Running while it terminates; skip it.
+  PODS=$(list_running_pods "${SELECTOR}" -o json | \
+    jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name')
   POD_COUNT=0
   for POD in $PODS; do
     POD_COUNT=$((POD_COUNT + 1))
+    # linkerd-proxy is a regular container, or a native-sidecar init container.
     CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.containers[*].name}')
-    CONTAINER_COUNT=$(echo "$CONTAINERS" | wc -w | tr -d ' ')
-    echo "  Pod ${POD} (deploy/${DEPLOY}) containers (${CONTAINER_COUNT}): ${CONTAINERS}"
-    if echo "$CONTAINERS" | grep -q "linkerd-proxy"; then
+    INIT_CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.initContainers[*].name}')
+    ALL_CONTAINERS="${CONTAINERS} ${INIT_CONTAINERS}"
+    echo "  Pod ${POD} (deploy/${DEPLOY}) containers: ${ALL_CONTAINERS}"
+    if echo "$ALL_CONTAINERS" | grep -q "linkerd-proxy"; then
       echo "    ✓ linkerd-proxy sidecar present"
     else
-      echo "FAIL: Pod ${POD} missing linkerd-proxy sidecar (containers: ${CONTAINERS})" >&2
+      echo "FAIL: Pod ${POD} missing linkerd-proxy sidecar (containers: ${ALL_CONTAINERS})" >&2
       exit 1
     fi
   done
   if [ "$POD_COUNT" -eq 0 ]; then
-    echo "FAIL: no Running pods found for deployment/${DEPLOY}" >&2
+    echo "FAIL: no Running pods found for deployment/${DEPLOY} (terminating pods are skipped); zero pods checked" >&2
     exit 1
   fi
 done

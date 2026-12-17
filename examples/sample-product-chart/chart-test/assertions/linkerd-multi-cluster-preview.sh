@@ -12,6 +12,20 @@ RELEASE="${RELEASE:-sample}"
 
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 
+# Lists the Running pods of one selector. A kubectl failure names the cause and exits 1.
+list_running_pods() {
+  local selector="$1" out err
+  shift
+  err=$(mktemp)
+  out=$(kctl -n "${NS}" get pods -l "${selector}" --field-selector=status.phase=Running "$@" 2>"${err}") || {
+    echo "FAIL: could not list the pods of release ${RELEASE} in ns/${NS}: $(head -n 1 "${err}")" >&2
+    rm -f "${err}"
+    exit 1
+  }
+  rm -f "${err}"
+  printf '%s' "${out}"
+}
+
 echo "==> Verifying linkerd-multicluster extension is installed"
 # In linkerd 2.16+ (chart 30.x), service-mirror runs inside linkerd-gateway.
 # Accept either linkerd-gateway (new) or linkerd-service-mirror (older charts).
@@ -102,8 +116,7 @@ for DEPLOY in ${DEPLOYS}; do
   SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
     jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
   # A pod of the old ReplicaSet can still be Running while it terminates; skip it.
-  PODS=$(kctl -n "${NS}" get pods -l "${SELECTOR}" \
-    --field-selector=status.phase=Running -o json | \
+  PODS=$(list_running_pods "${SELECTOR}" -o json | \
     jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name')
   POD_COUNT=0
   for POD in $PODS; do

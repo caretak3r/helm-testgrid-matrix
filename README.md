@@ -17,7 +17,8 @@ Prerequisites:
 - kind, helm, kubectl, jq, and uv
 - mikefarah yq 4.45.3 or later
 
-In the examples, `htm` means
+The CLI prints its full name `helm-testgrid-matrix`. With the function below,
+you type `htm`. In the examples, `htm` means
 `uv run --project <engine-clone>/engine/testgrid helm-testgrid-matrix`.
 To define `htm` in your shell, replace `<engine-clone>` with the path of your
 clone. Then run this line:
@@ -61,6 +62,8 @@ htm test --suite pr-subset --no-fix
 
 `init` finds `Chart.yaml` at the project root or in `chart/`. It never
 overwrites a file. It creates one `minimal` scenario tagged `pr-subset`.
+When the chart is at the project root, `init` also adds `chart-test/` and
+`helm-testgrid-matrix.yaml` to the chart `.helmignore`.
 `test` finds the project from the current directory. If that directory has no
 `helm-testgrid-matrix.yaml`, `test` checks each parent directory. To override
 this search, pass `--project-dir` or set `PROJECT_DIR`.

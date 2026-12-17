@@ -29,11 +29,6 @@ fi
 MIN_REPLICAS=$(yq ".asserts[$IDX].min_replicas // \"\"" "$SCENARIO")
 MAX_REPLICAS=$(yq ".asserts[$IDX].max_replicas // \"\"" "$SCENARIO")
 
-kubectl_args=()
-if [ -n "${KUBE_CONTEXT:-}" ]; then
-  kubectl_args+=(--context "$KUBE_CONTEXT")
-fi
-
 rendered_file=""
 # shellcheck disable=SC2329
 cleanup() { [ -n "$rendered_file" ] && [ -f "$rendered_file" ] && rm -f "$rendered_file"; return 0; }
@@ -175,7 +170,13 @@ check_rendered_hpa() {
 
 check_live_hpa() {
   local hpa_yaml
-  hpa_yaml=$(kubectl "${kubectl_args[@]}" get hpa -n "$NS" -o yaml 2>/dev/null || echo "items: []")
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
+  if ! hpa_yaml=$(release_objects "$NS" "horizontalpodautoscaler" yaml); then
+    echo "FAIL: live query failed: release_objects horizontalpodautoscaler -n $NS (cause above)" >&2
+    return 1
+  fi
+  # The scaleTargetRef match is inside one namespace: keep only the HPAs in $NS.
+  hpa_yaml=$(printf '%s' "$hpa_yaml" | NS="$NS" yq '.items |= map(select(.metadata.namespace == strenv(NS)))')
   local hpa_count; hpa_count=$(printf '%s' "$hpa_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   if [ "$EXPECT_PRESENT" = "true" ]; then
@@ -184,105 +185,80 @@ check_live_hpa() {
       return 1
     fi
 
-    # Check if any HPA targets the release workload
-    local di=0 found_release_hpa=0
-    while [ "$di" -lt "$hpa_count" ]; do
-      local hpa_name hpa_labels
-      hpa_name=$(printf '%s' "$hpa_yaml" | yq ".items[$di].metadata.name // \"\"" 2>/dev/null || echo "")
-      hpa_labels=$(printf '%s' "$hpa_yaml" | yq ".items[$di].metadata.labels // {}" -o json 2>/dev/null || echo "{}")
-      local instance_label
-      instance_label=$(printf '%s' "$hpa_labels" | jq -r '.["app.kubernetes.io/instance"] // ""' 2>/dev/null || echo "")
+    # Check the first HPA of the release (release_objects scopes the list to the release).
+    local hpa_name
+    hpa_name=$(printf '%s' "$hpa_yaml" | yq ".items[0].metadata.name // \"\"" 2>/dev/null || echo "")
 
-      if [ "$instance_label" = "$RELEASE" ]; then
-        found_release_hpa=1
-        local target_kind target_name
-        target_kind=$(printf '%s' "$hpa_yaml" | yq ".items[$di].spec.scaleTargetRef.kind // \"\"" 2>/dev/null || echo "")
-        target_name=$(printf '%s' "$hpa_yaml" | yq ".items[$di].spec.scaleTargetRef.name // \"\"" 2>/dev/null || echo "")
+    local target_kind target_name
+    target_kind=$(printf '%s' "$hpa_yaml" | yq ".items[0].spec.scaleTargetRef.kind // \"\"" 2>/dev/null || echo "")
+    target_name=$(printf '%s' "$hpa_yaml" | yq ".items[0].spec.scaleTargetRef.name // \"\"" 2>/dev/null || echo "")
 
-        # Validate target_kind is a recognized workload kind
-        case "$target_kind" in
-          Deployment|StatefulSet|ReplicaSet|DaemonSet) ;;
-          *)
-            echo "FAIL: HPA $hpa_name scaleTargetRef.kind '$target_kind' is not a recognized workload kind" >&2
-            return 1
-            ;;
-        esac
+    # Validate target_kind is a recognized workload kind
+    case "$target_kind" in
+      Deployment|StatefulSet|ReplicaSet|DaemonSet) ;;
+      *)
+        echo "FAIL: HPA $hpa_name scaleTargetRef.kind '$target_kind' is not a recognized workload kind" >&2
+        return 1
+        ;;
+    esac
 
-        # Enumerate all release-scoped workloads in the namespace and
-        # verify the HPA's scaleTargetRef points at one of them (exact
-        # kind + name match, no substring matching).  This mirrors the
-        # rendered-path logic: collect release workload kind+name pairs,
-        # then check the HPA target against that set.
-        local release_workloads_json
-        release_workloads_json=$(kubectl "${kubectl_args[@]}" get deployment,statefulset,daemonset,replicaset \
-          -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o json 2>/dev/null || echo '{"items":[]}')
-
-        local wl_count
-        wl_count=$(printf '%s' "$release_workloads_json" | jq '.items | length' 2>/dev/null || echo "0")
-
-        local target_matched=false
-        local wi=0
-        while [ "$wi" -lt "$wl_count" ]; do
-          local wl_kind wl_name
-          wl_kind=$(printf '%s' "$release_workloads_json" | jq -r ".items[$wi].kind // \"\"" 2>/dev/null || echo "")
-          wl_name=$(printf '%s' "$release_workloads_json" | jq -r ".items[$wi].metadata.name // \"\"" 2>/dev/null || echo "")
-
-          if [ "$wl_kind" = "$target_kind" ] && [ "$wl_name" = "$target_name" ]; then
-            target_matched=true
-            break
-          fi
-          wi=$((wi + 1))
-        done
-
-        if [ "$target_matched" != "true" ]; then
-          echo "FAIL: HPA $hpa_name scaleTargetRef ($target_kind/$target_name) does not point at a release workload" >&2
-          return 1
-        fi
-
-        # Verify min/max if configured
-        if [ -n "$MIN_REPLICAS" ] && [ "$MIN_REPLICAS" != "null" ]; then
-          local actual_min
-          actual_min=$(printf '%s' "$hpa_yaml" | yq ".items[$di].spec.minReplicas // \"\"" 2>/dev/null || echo "")
-          if [ "$actual_min" != "$MIN_REPLICAS" ]; then
-            echo "FAIL: HPA $hpa_name minReplicas=$actual_min expected=$MIN_REPLICAS" >&2
-            return 1
-          fi
-        fi
-        if [ -n "$MAX_REPLICAS" ] && [ "$MAX_REPLICAS" != "null" ]; then
-          local actual_max
-          actual_max=$(printf '%s' "$hpa_yaml" | yq ".items[$di].spec.maxReplicas // \"\"" 2>/dev/null || echo "")
-          if [ "$actual_max" != "$MAX_REPLICAS" ]; then
-            echo "FAIL: HPA $hpa_name maxReplicas=$actual_max expected=$MAX_REPLICAS" >&2
-            return 1
-          fi
-        fi
-
-        echo "PASS: HPA $hpa_name targets release workload $target_kind/$target_name"
-        break
-      fi
-      di=$((di + 1))
-    done
-
-    if [ "$found_release_hpa" -eq 0 ]; then
-      echo "FAIL: no HorizontalPodAutoscaler targets release $RELEASE in namespace $NS" >&2
+    # Enumerate all release-scoped workloads in the namespace and
+    # verify the HPA's scaleTargetRef points at one of them (exact
+    # kind + name match, no substring matching).  This mirrors the
+    # rendered-path logic: collect release workload kind+name pairs,
+    # then check the HPA target against that set.
+    local release_workloads_json
+    if ! release_workloads_json=$(release_objects "$NS" "deployment,statefulset,daemonset,replicaset" json); then
+      echo "FAIL: live query failed: release_objects deployment,statefulset,daemonset,replicaset -n $NS (cause above)" >&2
       return 1
     fi
-  else
-    # expect_present=false
-    local di=0 found_any=0
-    while [ "$di" -lt "$hpa_count" ]; do
-      local hpa_labels
-      hpa_labels=$(printf '%s' "$hpa_yaml" | yq ".items[$di].metadata.labels // {}" -o json 2>/dev/null || echo "{}")
-      local instance_label
-      instance_label=$(printf '%s' "$hpa_labels" | jq -r '.["app.kubernetes.io/instance"] // ""' 2>/dev/null || echo "")
-      if [ "$instance_label" = "$RELEASE" ]; then
-        found_any=1
+    # The HPA and its target are in one namespace: keep only the workloads in $NS.
+    release_workloads_json=$(printf '%s' "$release_workloads_json" | jq --arg ns "$NS" '.items |= map(select(.metadata.namespace == $ns))')
+
+    local wl_count
+    wl_count=$(printf '%s' "$release_workloads_json" | jq '.items | length' 2>/dev/null || echo "0")
+
+    local target_matched=false
+    local wi=0
+    while [ "$wi" -lt "$wl_count" ]; do
+      local wl_kind wl_name
+      wl_kind=$(printf '%s' "$release_workloads_json" | jq -r ".items[$wi].kind // \"\"" 2>/dev/null || echo "")
+      wl_name=$(printf '%s' "$release_workloads_json" | jq -r ".items[$wi].metadata.name // \"\"" 2>/dev/null || echo "")
+
+      if [ "$wl_kind" = "$target_kind" ] && [ "$wl_name" = "$target_name" ]; then
+        target_matched=true
         break
       fi
-      di=$((di + 1))
+      wi=$((wi + 1))
     done
 
-    if [ "$found_any" -eq 1 ]; then
+    if [ "$target_matched" != "true" ]; then
+      echo "FAIL: HPA $hpa_name scaleTargetRef ($target_kind/$target_name) does not point at a release workload" >&2
+      return 1
+    fi
+
+    # Verify min/max if configured
+    if [ -n "$MIN_REPLICAS" ] && [ "$MIN_REPLICAS" != "null" ]; then
+      local actual_min
+      actual_min=$(printf '%s' "$hpa_yaml" | yq ".items[0].spec.minReplicas // \"\"" 2>/dev/null || echo "")
+      if [ "$actual_min" != "$MIN_REPLICAS" ]; then
+        echo "FAIL: HPA $hpa_name minReplicas=$actual_min expected=$MIN_REPLICAS" >&2
+        return 1
+      fi
+    fi
+    if [ -n "$MAX_REPLICAS" ] && [ "$MAX_REPLICAS" != "null" ]; then
+      local actual_max
+      actual_max=$(printf '%s' "$hpa_yaml" | yq ".items[0].spec.maxReplicas // \"\"" 2>/dev/null || echo "")
+      if [ "$actual_max" != "$MAX_REPLICAS" ]; then
+        echo "FAIL: HPA $hpa_name maxReplicas=$actual_max expected=$MAX_REPLICAS" >&2
+        return 1
+      fi
+    fi
+
+    echo "PASS: HPA $hpa_name targets release workload $target_kind/$target_name"
+  else
+    # expect_present=false: any returned HPA is a release HPA
+    if [ "$hpa_count" -gt 0 ]; then
       echo "FAIL: unexpected HorizontalPodAutoscaler present for release $RELEASE" >&2
       return 1
     fi

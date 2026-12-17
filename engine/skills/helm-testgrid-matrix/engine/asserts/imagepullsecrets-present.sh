@@ -170,7 +170,8 @@ check_rendered_imagepullsecrets() {
 check_live_imagepullsecrets() {
   local fail_count=0 workload_count=0 sa_count=0
 
-  # Check Deployments — release-scoped
+  # Check Deployments — release-scoped. KUBE_CONTEXT picks the kubectl and helm context
+  # inside release_objects.
   local dep_yaml
   if ! dep_yaml=$(release_objects "$NS" "deployment" yaml); then
     echo "FAIL: live query failed: release_objects deployment -n $NS (cause above)" >&2

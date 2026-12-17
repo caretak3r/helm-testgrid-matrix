@@ -122,6 +122,7 @@ check_live_priority_class() {
   local fail_count=0 workload_count=0
 
   local dep_yaml
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
   if ! dep_yaml=$(release_objects "$NS" "deployment" yaml); then
     echo "FAIL: live query failed: release_objects deployment -n $NS (cause above)" >&2
     return 1

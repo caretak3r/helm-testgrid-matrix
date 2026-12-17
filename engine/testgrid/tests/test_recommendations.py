@@ -472,7 +472,7 @@ class TestFixPromptContent:
             _make_fail_scenario(
                 "ingress-controllers-contour-basic-httpproxy", "pods-ready"
             ),  # gap-probe
-            _make_fail_scenario("misc", "unknown-type"),  # unclassified
+            _make_fail_scenario("misc", "unknown-type"),  # schema-missing
         ]
         run = _make_run("run-001", scenarios)
         recs = generate_recommendations([run])

@@ -70,7 +70,7 @@ jobs:
           echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
 
       - name: Compute run id
-        run: echo "RUN_ID=run-$(date +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"
+        run: echo "RUN_ID=run-$(date -u +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"
 
       - name: Run swarm (pr-subset)
         working-directory: engine

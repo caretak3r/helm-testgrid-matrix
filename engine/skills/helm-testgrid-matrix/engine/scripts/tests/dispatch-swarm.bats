@@ -446,3 +446,17 @@ YAML
   [ "$status" -eq 2 ]
   [[ "$output" == *"RUN_ID must not start with '-'"* ]]
 }
+
+@test "dispatch-swarm.sh default RUN_ID carries the UTC time, whatever TZ is set" {
+  export REPORTS_DIR="$WORK_DIR/reports"
+  unset RUN_ID
+  mkdir -p "$REPORTS_DIR"
+  local before after name
+  before="$(date -u +%Y%m%d-%H)"
+  TZ=Etc/GMT-14 run bash "$SCRIPT" "$PROJECT_DIR" pr-subset 1
+  after="$(date -u +%Y%m%d-%H)"
+  [ "$status" -eq 0 ]
+  name="$(basename "$(find "$REPORTS_DIR" -maxdepth 1 -type d -name 'run-*')")"
+  name="${name#run-}"
+  [[ "$name" == "$before"* || "$name" == "$after"* ]]
+}

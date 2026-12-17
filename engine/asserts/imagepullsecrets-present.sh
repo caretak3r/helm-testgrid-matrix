@@ -32,11 +32,6 @@ fi
 # Expected secret names (from scenario assert config)
 SECRET_NAMES_JSON=$(yq ".asserts[$IDX].secret_names // []" -o json "$SCENARIO")
 
-kubectl_args=()
-if [ -n "${KUBE_CONTEXT:-}" ]; then
-  kubectl_args+=(--context "$KUBE_CONTEXT")
-fi
-
 rendered_file=""
 # shellcheck disable=SC2329  # invoked via trap
 cleanup() { [ -n "$rendered_file" ] && [ -f "$rendered_file" ] && rm -f "$rendered_file"; return 0; }
@@ -175,9 +170,13 @@ check_rendered_imagepullsecrets() {
 check_live_imagepullsecrets() {
   local fail_count=0 workload_count=0 sa_count=0
 
-  # Check Deployments — release-scoped
+  # Check Deployments — release-scoped. KUBE_CONTEXT picks the kubectl and helm context
+  # inside release_objects.
   local dep_yaml
-  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml 2>/dev/null || echo "items: []")
+  if ! dep_yaml=$(release_objects "$NS" "deployment" yaml); then
+    echo "FAIL: live query failed: release_objects deployment -n $NS (cause above)" >&2
+    return 1
+  fi
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   local i=0
@@ -206,7 +205,10 @@ check_live_imagepullsecrets() {
   # Check ServiceAccounts — release-scoped
   if [ "$CHECK_SA" = "true" ]; then
     local sa_yaml
-    sa_yaml=$(kubectl "${kubectl_args[@]}" get sa -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml 2>/dev/null || echo "items: []")
+    if ! sa_yaml=$(release_objects "$NS" "serviceaccount" yaml); then
+      echo "FAIL: live query failed: release_objects serviceaccount -n $NS (cause above)" >&2
+      return 1
+    fi
     # Exclude the auto-created "default" SA
     local sa_count; sa_count=$(printf '%s' "$sa_yaml" | yq '[.items[] | select(.metadata.name != "default")] | length' 2>/dev/null || echo "0")
     local j=0

@@ -21,6 +21,9 @@ setup() {
   export RELEASE="test-release"
   export NAMESPACE="test-ns"
   unset MME_FAIL_AT MME_NONMESH_RESULT MME_MESH_RESULT MME_NONMESH_CONTAINERS
+  # Default: a release with an empty manifest. A test that needs another manifest or a helm
+  # failure rewrites this stub.
+  stub_cmd "helm" 'true' 0
 }
 
 teardown() {
@@ -516,6 +519,53 @@ SCRIPT
   run_assert "$s"
   [ $status -ne 0 ]
   [[ "$output" == *"no release-scoped Service"* ]] || [[ "$output" == *"FAIL"* ]]
+}
+
+# Wrap the boundary kubectl stub for a release whose only Service (web-svc) has no instance
+# label: the name lookup and the selector lookup find nothing, the manifest object is live.
+stub_istio_unlabelled_service() {
+  stub_boundary_istio
+  mv "$STUB_BIN/kubectl" "$STUB_BIN/kubectl.base"
+  cat > "$STUB_BIN/kubectl" <<'SCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"get svc test-release"*) ;;
+  *"get svc web-svc"*) echo "10.0.0.9" ;;
+  *"get service"*"-l"*) echo '{"apiVersion":"v1","kind":"List","items":[]}' ;;
+  *"get -f -"*)
+    cat > /dev/null
+    echo '{"apiVersion":"v1","kind":"Service","metadata":{"name":"web-svc","namespace":"test-ns"}}'
+    ;;
+  *) exec "$(dirname "$0")/kubectl.base" "$@" ;;
+esac
+SCRIPT
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+@test "mesh-mtls-enforced finds a Service of the release that has no instance label" {
+  stub_istio_unlabelled_service
+  stub_cmd "helm" 'printf "%s\n" "apiVersion: v1" "kind: Service" "metadata:" "  name: web-svc"' 0
+
+  local s="$TEST_TMPDIR/mme-unlabelled-svc.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Product Service: web-svc.test-ns.svc.cluster.local (ClusterIP: 10.0.0.9:80)"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "mesh-mtls-enforced FAILs and names the cause when the release manifest cannot be read" {
+  stub_istio_unlabelled_service
+  stub_cmd "helm" 'echo "Error: release: not found" >&2' 1
+
+  local s="$TEST_TMPDIR/mme-helm-fails.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"release_manifest: helm get manifest test-release"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects service -n test-ns"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" != *"Product Service:"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

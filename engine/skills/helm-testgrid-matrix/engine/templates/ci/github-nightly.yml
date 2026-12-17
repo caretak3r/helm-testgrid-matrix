@@ -57,6 +57,8 @@ jobs:
       # Optional. Anonymous Docker Hub pulls are rate limited (429 on auth.docker.io).
       # Set the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN to log in
       # before kind pulls its node image. Only this step gets the secrets.
+      # Make the token with the permission "Repo Public Read-only" ("Repo Read-only" for
+      # private images). Never use a token with write permission.
       - name: Log in to Docker Hub (optional)
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}

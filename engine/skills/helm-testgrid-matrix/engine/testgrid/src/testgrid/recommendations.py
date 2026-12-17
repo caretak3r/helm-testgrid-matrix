@@ -203,7 +203,7 @@ class Recommendation:
         The scenario that failed, e.g. ``"labels-on"``.
     category:
         One of ``chart-fix``, ``infrastructure``, ``gap-probe``,
-        ``schema-missing``.
+        ``unclassified``.
     severity:
         One of ``high``, ``medium``, ``low``.
     title:
@@ -291,9 +291,8 @@ def classify_failure(scenario: Scenario) -> str:
        pod-start cause (pods created but never started)
     4. ``infrastructure`` — ``fail_msg`` (case-insensitive) contains an
        INFRASTRUCTURE_KEYWORDS substring
-    5. ``schema-missing`` — catch-all fallback. The key is historic: it means
-       "no rule matched", not "the schema lacks a key". Users see "No rule
-       matched this failure" in the title and the fix prompt.
+    5. ``unclassified`` — catch-all fallback: no rule matched. Users see
+       "No rule matched this failure" in the title and the fix prompt.
 
     Parameters
     ----------
@@ -304,7 +303,7 @@ def classify_failure(scenario: Scenario) -> str:
     -------
     str
         One of ``"chart-fix"``, ``"infrastructure"``, ``"gap-probe"``,
-        ``"schema-missing"``.
+        ``"unclassified"``.
     """
     # 1. Gap-probe check (evaluated before chart-fix to avoid false chart-fix
     #    classification for scenarios that happen to have a chart-fix assert type
@@ -330,7 +329,7 @@ def classify_failure(scenario: Scenario) -> str:
             return "infrastructure"
 
     # 5. Fallback.
-    return "schema-missing"
+    return "unclassified"
 
 
 def assign_severity(scenario: Scenario, category: str) -> str:
@@ -449,7 +448,7 @@ def _generate_title(scenario: Scenario, category: str, fail_type: str) -> str:
         return f"Infrastructure preinstall missing for scenario '{scenario.id}'"
     if category == "gap-probe":
         return f"Honest gap: chart does not natively support scenario '{scenario.id}'"
-    # catch-all (key "schema-missing" is pinned by VAL-REC-005 and by recorded data)
+    # catch-all (category "unclassified")
     return f"No rule matched this failure in scenario '{scenario.id}'. Read the assert log."
 
 
@@ -787,6 +786,10 @@ def generate_recommendations(
 # ---------------------------------------------------------------------------
 
 
+# Category keys written by earlier engine versions; mapped when a saved file is read.
+_LEGACY_CATEGORIES = {"schema-missing": "unclassified"}
+
+
 def load_recommendations(reports_dir: Path) -> list[Recommendation]:
     """Load recommendations from ``<reports_dir>/recommendations.json``.
 
@@ -808,7 +811,9 @@ def load_recommendations(reports_dir: Path) -> list[Recommendation]:
                 Recommendation(
                     id=str(r.get("id", "")),
                     scenario_id=str(r.get("scenario_id", "")),
-                    category=str(r.get("category", "")),
+                    category=_LEGACY_CATEGORIES.get(
+                        str(r.get("category", "")), str(r.get("category", ""))
+                    ),
                     severity=str(r.get("severity", "")),
                     title=str(r.get("title", "")),
                     detail=str(r.get("detail", "")),

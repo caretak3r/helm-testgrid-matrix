@@ -79,9 +79,13 @@ failed to fetch oauth token: unexpected status from POST request to https://auth
 Cause: Docker Hub limits anonymous pulls for each runner address. Shared CI runners
 often reach that limit.
 
-Cure: make a Docker Hub access token. Add two repository secrets, `DOCKERHUB_USERNAME`
-and `DOCKERHUB_TOKEN`. Each template has a step `Log in to Docker Hub (optional)` before
-the first step that creates a cluster. Only that step gets the two secrets, in its own
+Cure: make a Docker Hub personal access token. Give it the permission **Repo Public Read-only**
+because the jobs pull only public images. When the jobs pull private images, give it
+**Repo Read-only**. Never use a token with write permission: a leaked token could then push to
+your repositories. The permission names are the names on the Docker page
+[Access token reference](https://docs.docker.com/security/access-tokens/reference).
+Add two repository secrets, `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. Each template has
+a step `Log in to Docker Hub (optional)` before the first step that creates a cluster. Only that step gets the two secrets, in its own
 `env`. When one of them is empty, the step prints a message and exits 0, and the job is
 unchanged. Otherwise it runs `docker login --password-stdin`. `docker login` keeps the
 credential in the Docker configuration of the runner until the job ends. The token is never

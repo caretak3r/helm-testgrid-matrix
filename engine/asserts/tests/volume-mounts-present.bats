@@ -28,7 +28,7 @@ if [ "$2" = "pods" ]; then
   while [ $# -gt 0 ]; do
     case "$1" in
       -l) sel="$2"; shift ;;
-      -o) case "$2" in jsonpath*) mode=run ;; esac; shift ;;
+      -o) case "$2" in jsonpath*) mode=run ;; json) mode=json ;; esac; shift ;;
     esac
     shift
   done
@@ -40,7 +40,11 @@ if [ "$2" = "pods" ]; then
       case ",$labels," in *",$kv,"*) ;; *) ok=0 ;; esac
     done
     [ "$ok" -eq 1 ] || continue
-    if [ "$mode" = run ]; then echo "$pod"; else echo "pod/$pod"; fi
+    case "$mode" in
+      run) echo "$pod" ;;
+      json) echo "{\"items\":[{\"metadata\":{\"name\":\"$pod\",\"ownerReferences\":[{\"kind\":\"StatefulSet\",\"name\":\"w\",\"controller\":true}]}}]}" ;;
+      *) echo "pod/$pod" ;;
+    esac
   done < "$PODS"
   exit 0
 fi
@@ -159,4 +163,15 @@ live_items() { { printf 'items:\n'; doc "$@" | sed 's/^/    /;1s/^    /  - /'; }
   run_assert live
   [ "$status" -eq 0 ]
   [[ "$output" == *"Selected pod: w-abc"* ]]
+}
+
+@test "volume-mounts-present live: a fallback pod of another owner FAILs, not 'no Running pod'" {
+  live_items StatefulSet data data
+  echo "w-abc app=web" > "$PODS"
+  printf 'kind: Deployment\nmetadata:\n  name: w\nspec:\n  selector:\n    matchLabels:\n      app: web\n' > "$RENDERED_YAML"
+  run_assert live
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pods of another owner match selector 'app=web'"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" != *"no Running pod found"* ]]
 }

@@ -177,8 +177,8 @@ check_rendered_probes() {
 }
 
 show_release_pods() {
-  local s
-  while IFS= read -r s; do kubectl "${kubectl_args[@]}" -n "$NS" get pods -l "$s" 2>/dev/null || true; done <<< "$1"
+  local pns s
+  while IFS=$'\t' read -r pns s; do kubectl "${kubectl_args[@]}" -n "$pns" get pods -l "$s" 2>/dev/null || true; done <<< "$1"
 }
 
 check_live_probes() {
@@ -277,19 +277,22 @@ check_live_probes() {
   # This proves the readinessProbe transitions to passing, not just that
   # the probe field exists in the pod template.
   echo "Verifying pods are Ready via readiness probe transition..."
-  local pod_sels pod_count
-  if ! pod_sels=$(release_pod_selectors "$NS"); then
+  local pod_sels pod_count rc=0
+  pod_sels=$(release_pod_selectors "$NS") || rc=$?
+  if [ "$rc" -eq 2 ]; then
+    echo "ASSERTION_RESULT: FAIL"
+    return 1
+  elif [ "$rc" -ne 0 ]; then
     echo "FAIL: no release pods found in ns/$NS" >&2
     return 1
   fi
-  pod_count=$(while IFS= read -r s; do kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$s" -o name 2>/dev/null; done <<< "$pod_sels" | wc -l | tr -d ' ')
+  pod_count=$(while IFS=$'\t' read -r pns s; do kubectl "${kubectl_args[@]}" get pods -n "$pns" -l "$s" -o name 2>/dev/null; done <<< "$pod_sels" | wc -l | tr -d ' ')
   echo "  Found $pod_count release-scoped pod(s), polling for Ready=True..."
 
   # Poll for all pods Ready=True using wait_with_backoff
   local retries=30
   local timeout_sec=300
 
-  export CTS_PROBE_NAMESPACE="$NS"
   export CTS_PROBE_SELECTOR="$pod_sels"
   if wait_with_backoff "$retries" "$timeout_sec" -- bash "$SCRIPT_DIR/lib/probe-pods-ready.sh"; then
     echo "PASS: release pods Ready in ns/$NS — readiness probe transition verified"

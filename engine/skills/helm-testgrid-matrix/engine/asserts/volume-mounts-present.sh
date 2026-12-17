@@ -273,15 +273,21 @@ check_live_volume_mounts() {
   # configured mountPath to prove the volume is actually mounted in-container.
   if [ "$EXPECT_PRESENT" = "true" ]; then
     echo "Selecting a Ready release pod to verify mount in-container..."
-    local pod_name pod_sels
-    if ! pod_sels=$(release_pod_selectors "$NS"); then
+    local pod_name pod_ns pod_line pod_sels rc=0
+    pod_sels=$(release_pod_selectors "$NS") || rc=$?
+    if [ "$rc" -eq 2 ]; then
+      echo "ASSERTION_RESULT: FAIL"
+      return 1
+    elif [ "$rc" -ne 0 ]; then
       echo "FAIL: no Running pod found for release in ns/$NS" >&2
       return 1
     fi
-    pod_name=$(while IFS= read -r s; do
-      kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$s" \
-        -o jsonpath='{.items[?(@.status.phase=="Running")].metadata.name}' 2>/dev/null
-    done <<< "$pod_sels" | tr ' ' '\n' | grep . | head -n1 || true)
+    pod_line=$(while IFS=$'\t' read -r pns s; do
+      kubectl "${kubectl_args[@]}" get pods -n "$pns" -l "$s" \
+        -o jsonpath='{.items[?(@.status.phase=="Running")].metadata.name}' 2>/dev/null \
+        | tr ' ' '\n' | awk -v n="$pns" 'NF { print n "\t" $0 }'
+    done <<< "$pod_sels" | head -n1 || true)
+    IFS=$'\t' read -r pod_ns pod_name <<< "$pod_line"
     if [ -z "$pod_name" ]; then
       echo "FAIL: no Running pod found for release in ns/$NS" >&2
       return 1
@@ -291,7 +297,7 @@ check_live_volume_mounts() {
     # If mountPath knob is set, stat that specific path
     if [ -n "$MOUNT_PATH" ] && [ "$MOUNT_PATH" != "null" ]; then
       echo "  stat-ing mountPath $MOUNT_PATH in pod $pod_name..."
-      if kubectl "${kubectl_args[@]}" exec -n "$NS" "$pod_name" -- stat "$MOUNT_PATH" >/dev/null 2>&1; then
+      if kubectl "${kubectl_args[@]}" exec -n "$pod_ns" "$pod_name" -- stat "$MOUNT_PATH" >/dev/null 2>&1; then
         echo "PASS: volumeMount at $MOUNT_PATH verified in-container on pod $pod_name"
       else
         echo "FAIL: mountPath $MOUNT_PATH not found or not accessible in pod $pod_name" >&2
@@ -307,7 +313,7 @@ check_live_volume_mounts() {
           local vm_path
           vm_path=$(printf '%s' "$dep_yaml" | yq ".items[0].spec.template.spec.containers[0].volumeMounts[$vi].mountPath // \"\"" 2>/dev/null || echo "")
           if [ -n "$vm_path" ] && [ "$vm_path" != "null" ]; then
-            if ! kubectl "${kubectl_args[@]}" exec -n "$NS" "$pod_name" -- stat "$vm_path" >/dev/null 2>&1; then
+            if ! kubectl "${kubectl_args[@]}" exec -n "$pod_ns" "$pod_name" -- stat "$vm_path" >/dev/null 2>&1; then
               echo "  mountPath $vm_path: not accessible in pod $pod_name" >&2
               vm_stat_fails=$((vm_stat_fails + 1))
             fi

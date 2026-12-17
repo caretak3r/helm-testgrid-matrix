@@ -21,6 +21,11 @@ setup() {
 
   cat > "$STUB_BIN/kubectl" <<'STUB'
 #!/usr/bin/env bash
+if [ -n "${KUBECTL_FAIL_FIRST:-}" ] && [ ! -e "$KUBECTL_FAIL_FIRST" ]; then
+  : > "$KUBECTL_FAIL_FIRST"
+  echo "error: couldn't get current server API group list" >&2
+  exit 1
+fi
 sel=""; mode=table
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -48,6 +53,7 @@ STUB
   cat > "$STUB_BIN/helm" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$HELM_LOG"
+[ -z "${HELM_FAIL:-}" ] || { echo "Error: release: not found" >&2; exit 1; }
 cat "$MANIFEST"
 STUB
   chmod +x "$STUB_BIN/kubectl" "$STUB_BIN/helm"
@@ -148,4 +154,29 @@ run_pods_ready() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"selector 'app=nope'"* ]]
   [ ! -s "$HELM_LOG" ]
+}
+
+@test "helm get manifest fails: FAIL, only the default selector was tried" {
+  echo "rel-abc app=web" > "$PODS"
+  HELM_FAIL=1 run_pods_ready
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no release pods in ns/ns; tried selectors: 'app.kubernetes.io/instance=rel' ("* ]]
+  [[ "$output" == *"FAIL"* ]]
+}
+
+@test "workload with only matchExpressions: no selector built, FAIL" {
+  echo "rel-abc app=web" > "$PODS"
+  printf -- '---\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  selector:\n    matchExpressions:\n      - {key: app, operator: In, values: [web]}\n' > "$MANIFEST"
+  run_pods_ready
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"tried selectors: 'app.kubernetes.io/instance=rel' ("* ]]
+  [[ "$output" == *"FAIL"* ]]
+}
+
+@test "first kubectl get pods fails with an API error: counted as no pods, FAIL" {
+  echo "rel-abc app.kubernetes.io/instance=rel" > "$PODS"
+  KUBECTL_FAIL_FIRST="$TEST_TMPDIR/failed" run_pods_ready
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no release pods in ns/ns"* ]]
+  [[ "$output" == *"FAIL"* ]]
 }

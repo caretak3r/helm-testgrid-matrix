@@ -179,7 +179,7 @@ release_pod_selectors() {
 
   tried="'${default}'"
   while IFS= read -r sel; do
-    [ -n "$sel" ] || continue
+    [ -n "$sel" ] && [ "$sel" != "---" ] || continue
     tried="${tried}, '${sel}'"
     if [ -n "$(kubectl "${kargs[@]}" get pods -n "$ns" -l "$sel" -o name 2>/dev/null)" ]; then
       printf '%s\n' "$sel"

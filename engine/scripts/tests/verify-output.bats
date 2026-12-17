@@ -58,3 +58,12 @@ run_verify() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"MISSING: yq"* ]]
 }
+
+@test "verify.sh with VERIFY_TOOLS_ONLY=0 still runs the full check" {
+  stub_tools kind kubectl helm yq jq docker
+  PATH="$STUBS:/usr/bin:/bin" VERIFY_TOOLS_ONLY=0 CONSUMER_PROJECT_DIR=/nonexistent \
+    run "$BASH" "$SCRIPTS_DIR/verify.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK: all required tools are installed"* ]]
+  [[ "$output" == *"Linting consumer asserts"* ]]
+}

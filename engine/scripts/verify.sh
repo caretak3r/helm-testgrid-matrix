@@ -79,7 +79,7 @@ providers=""
 echo "OK: all required tools are installed (kubectl, helm, yq, jq). Cluster providers found: $providers."
 
 # `htm doctor` sets this: report the tool check only, lint no project.
-if [ -n "${VERIFY_TOOLS_ONLY:-}" ]; then
+if [ "${VERIFY_TOOLS_ONLY:-}" = "1" ]; then
   exit 0
 fi
 

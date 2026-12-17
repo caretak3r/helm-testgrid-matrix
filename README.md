@@ -32,7 +32,8 @@ To check the prerequisites, run this command:
 htm doctor
 ```
 
-On a host that has kind and k3d, it prints this line:
+On a host that has kind and k3d, it prints these two lines:
+`OK: engine scripts present at <engine-clone>/engine/scripts/`
 `OK: all required tools are installed (kubectl, helm, yq, jq). Cluster providers found: kind, k3d.`
 The provider list shows only the providers that are installed on your host.
 

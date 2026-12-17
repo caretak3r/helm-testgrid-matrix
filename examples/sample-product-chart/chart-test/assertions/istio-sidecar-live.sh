@@ -218,3 +218,7 @@ echo "  - istiod Ready, injector webhook present, namespace labeled"
 echo "  - Product pods have 2 containers (app + istio-proxy)"
 echo "  - In-mesh traffic returns HTTP 200"
 echo "  - mTLS confirmed via istio-proxy stats"
+# The mTLS-unconfirmed (conditional PASS) path proved less than L3: no depth line.
+if [ "${MTLS_CONFIRMED:-false}" = "true" ]; then
+  echo "ASSERTION_DEPTH: L3"
+fi

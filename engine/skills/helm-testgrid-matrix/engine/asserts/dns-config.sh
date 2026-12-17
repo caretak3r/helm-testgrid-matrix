@@ -31,11 +31,6 @@ DNS_POLICY=$(yq ".asserts[$IDX].dns_policy // \"\"" "$SCENARIO")
 _servers_json=$(yq ".asserts[$IDX].nameservers // []" -o json "$SCENARIO" 2>/dev/null || echo "[]")
 SERVERS_COUNT=$(printf '%s' "$_servers_json" | jq 'length' 2>/dev/null || echo "0")
 
-kubectl_args=()
-if [ -n "${KUBE_CONTEXT:-}" ]; then
-  kubectl_args+=(--context "$KUBE_CONTEXT")
-fi
-
 rendered_file=""
 # shellcheck disable=SC2329
 cleanup() { [ -n "$rendered_file" ] && [ -f "$rendered_file" ] && rm -f "$rendered_file"; return 0; }
@@ -185,7 +180,11 @@ check_live_dns() {
 
   # Query all 5 in-scope workload types (not just Deployments)
   local dep_yaml
-  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy,statefulset,daemonset,job,replicaset -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml 2>/dev/null || echo "items: []")
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
+  if ! dep_yaml=$(release_objects "$NS" "deployment,statefulset,daemonset,job,replicaset" yaml); then
+    echo "FAIL: live query failed: release_objects deployment,statefulset,daemonset,job,replicaset -n $NS (cause above)" >&2
+    return 1
+  fi
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   local i=0

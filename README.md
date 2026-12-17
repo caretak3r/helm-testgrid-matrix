@@ -317,7 +317,7 @@ General dashboard features:
 from test runs and:
 
 - Auto-classifies failures into categories: chart-fix, infrastructure,
-  gap-probe, schema-missing (the catch-all: no rule matched the failure)
+  gap-probe, unclassified (the catch-all: no rule matched the failure)
 - Assigns severity (high / medium / low)
 - Deduplicates across runs
 - Generates fix prompts for LLM-driven chart fixes

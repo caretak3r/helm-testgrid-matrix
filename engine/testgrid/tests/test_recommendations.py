@@ -5,7 +5,7 @@ Covers VAL-REC-001 through VAL-REC-012:
   VAL-REC-002: Auto-classification assigns chart-fix to capability failures
   VAL-REC-003: Auto-classification assigns gap-probe to honest integration gaps
   VAL-REC-004: Auto-classification assigns infrastructure to CNI/proxy failures
-  VAL-REC-005: Auto-classification assigns schema-missing to unclassifiable failures
+  VAL-REC-005: Auto-classification assigns unclassified to unclassifiable failures
   VAL-REC-006: Recommendation has all required fields populated
   VAL-REC-007: Deduplication merges same failure across runs into one recommendation
   VAL-REC-008: Fix prompt includes chart context for LLM agent consumption
@@ -271,16 +271,16 @@ class TestClassifyInfrastructure:
 
 
 # ---------------------------------------------------------------------------
-# VAL-REC-005: Auto-classification assigns schema-missing to unclassifiable failures
+# VAL-REC-005: Auto-classification assigns unclassified to unclassifiable failures
 # ---------------------------------------------------------------------------
 
 
 class TestClassifySchemaMissing:
-    """VAL-REC-005: Unclassifiable FAIL → schema-missing."""
+    """VAL-REC-005: Unclassifiable FAIL → unclassified."""
 
     def test_unknown_assert_type_is_schema_missing(self) -> None:
         s = _make_fail_scenario("unknown-scenario", "some-unknown-assert-type")
-        assert classify_failure(s) == "schema-missing"
+        assert classify_failure(s) == "unclassified"
 
     def test_product_install_fail_without_keywords_is_schema_missing(self) -> None:
         s = _make_scenario(
@@ -289,7 +289,7 @@ class TestClassifySchemaMissing:
             fail_stage="product-install",
             fail_msg="chart not found at /path/to/chart",
         )
-        assert classify_failure(s) == "schema-missing"
+        assert classify_failure(s) == "unclassified"
 
     def test_no_asserts_no_keywords_is_schema_missing(self) -> None:
         s = _make_scenario(
@@ -298,7 +298,7 @@ class TestClassifySchemaMissing:
             fail_stage="validation",
             fail_msg="unexpected error occurred",
         )
-        assert classify_failure(s) == "schema-missing"
+        assert classify_failure(s) == "unclassified"
 
 
 # ---------------------------------------------------------------------------
@@ -472,7 +472,7 @@ class TestFixPromptContent:
             _make_fail_scenario(
                 "ingress-controllers-contour-basic-httpproxy", "pods-ready"
             ),  # gap-probe
-            _make_fail_scenario("misc", "unknown-type"),  # schema-missing
+            _make_fail_scenario("misc", "unknown-type"),  # unclassified
         ]
         run = _make_run("run-001", scenarios)
         recs = generate_recommendations([run])
@@ -756,6 +756,19 @@ class TestPersistence:
         """load_recommendations() returns empty list when file is missing."""
         recs = load_recommendations(tmp_path)
         assert recs == []
+
+    def test_load_maps_legacy_schema_missing_category(self, tmp_path: Path) -> None:
+        """An old saved category (schema-missing) loads as unclassified."""
+        recs = generate_recommendations(
+            [_make_run("run-001", [_make_fail_scenario("m", "x-type")])]
+        )
+        save_recommendations(tmp_path, recs)
+        rec_json = tmp_path / "recommendations.json"
+        rec_json.write_text(rec_json.read_text().replace("unclassified", "schema-missing"))
+
+        (loaded,) = load_recommendations(tmp_path)
+
+        assert loaded.category == "unclassified"
 
     def test_count_open_missing_file_returns_zero(self, tmp_path: Path) -> None:
         """count_open_recommendations() returns 0 when file is missing."""

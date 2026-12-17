@@ -528,7 +528,7 @@ class TestCategoryFilter:
         assert "chart-fix" in html
         assert "infrastructure" in html
         assert "gap-probe" in html
-        assert "schema-missing" in html
+        assert "unclassified" in html
 
 
 # ---------------------------------------------------------------------------

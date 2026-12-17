@@ -148,9 +148,9 @@ class TestListIntegrations:
             assert result.exit_code == 0
             lines = result.stdout.strip().split("\n")
             assert len(lines) == 3
-            assert "certificates\tcert-manager" in lines
-            assert "certificates\tmanual-tls-secret" in lines
-            assert "certificates\tmounted-tls-certs" in lines
+            assert "certificates/cert-manager" in lines
+            assert "certificates/manual-tls-secret" in lines
+            assert "certificates/mounted-tls-certs" in lines
 
     def test_sort_order(self) -> None:
         """Entries are sorted first by category, then by integration."""
@@ -170,8 +170,8 @@ class TestListIntegrations:
             # certificates comes before service-mesh alphabetically
             assert "certificates" in lines[0]
             # Within service-mesh: istio before linkerd
-            assert lines[1] == "service-mesh\tistio"
-            assert lines[2] == "service-mesh\tlinkerd"
+            assert lines[1] == "service-mesh/istio"
+            assert lines[2] == "service-mesh/linkerd"
 
     # -----------------------------------------------------------------------
     # VAL-CLI-024: Production tree emits exactly 10 categories
@@ -189,7 +189,7 @@ class TestListIntegrations:
         # Extract unique categories
         categories = set()
         for line in lines:
-            parts = line.split("\t")
+            parts = line.split("/")
             if len(parts) >= 1:
                 categories.add(parts[0])
 
@@ -213,7 +213,7 @@ class TestListIntegrations:
 
         lines = result.stdout.strip().split("\n")
         for line in lines:
-            parts = line.split("\t")
+            parts = line.split("/")
             assert len(parts) == 2, f"Line should have category and integration: {line}"
             cat = parts[0]
             assert cat in PRODUCTION_CATEGORIES, f"Unexpected category: {cat}"

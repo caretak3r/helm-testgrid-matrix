@@ -952,6 +952,18 @@ class TestNewIntegrationDiscovery:
         # At minimum, these should be present
         assert expected.issubset(categories), f"Missing categories: {expected - categories}"
 
+    def test_every_listed_name_is_accepted_by_new(self, tmp_path: Path) -> None:
+        """`new` takes each name that `list integrations` prints on the production tree."""
+        listed = runner.invoke(app, ["list", "integrations"])
+        assert listed.exit_code == 0
+        names = listed.stdout.split()
+        assert names, "list integrations printed no names"
+        for i, name in enumerate(names):
+            project = tmp_path / str(i)
+            (project / "chart-test").mkdir(parents=True)
+            result = runner.invoke(app, ["new", name, "--project-dir", str(project)])
+            assert result.exit_code == 0, f"new {name} failed: {result.output}"
+
     def test_capability_is_valid_category_even_without_primer_dir(self) -> None:
         """The 'capability' category is accepted by `new` even though it has no primer dir."""
         # capability/ is a special pseudo-category; it should be valid even if

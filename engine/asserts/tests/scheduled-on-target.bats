@@ -102,6 +102,32 @@ SCRIPT
   [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
 }
 
+@test "scheduled-on-target FAILs, not SKIPs, when a fallback pod belongs to another owner" {
+  cat > "$STUB_BIN/kubectl" <<'SCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"app.kubernetes.io/instance=test-release -o name"*) ;;
+  *"app.kubernetes.io/instance=test-release"*) echo '{"items":[]}' ;;
+  *"-l app=web -o json"*)
+    echo '{"items":[{"metadata":{"name":"web-1","ownerReferences":[{"kind":"ReplicaSet","name":"other-rs","controller":true}]},"status":{"phase":"Running"},"spec":{"nodeName":"worker-1","nodeSelector":{"disktype":"ssd"}}}]}' ;;
+  *"get rs "*)
+    echo '{"items":[{"metadata":{"name":"web-rs","ownerReferences":[{"kind":"Deployment","name":"web","controller":true}]}}]}' ;;
+esac
+exit 0
+SCRIPT
+  printf '#!/usr/bin/env bash\nprintf "kind: Deployment\\nmetadata:\\n  name: web\\nspec:\\n  selector:\\n    matchLabels:\\n      app: web\\n"\n' > "$STUB_BIN/helm"
+  chmod +x "$STUB_BIN/kubectl" "$STUB_BIN/helm"
+
+  local s="$TEST_TMPDIR/sot-foreign.yaml"
+  make_scenario "sot-foreign" "disktype=ssd" > "$s"
+  run_assert "$s"
+  [ $status -eq 1 ]
+  [[ "$output" == *"pods of another owner match selector 'app=web'"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: SKIP"* ]]
+  [[ "$output" != *"no release-scoped pods"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # FAIL: pod is Pending
 # ═══════════════════════════════════════════════════════════════════════

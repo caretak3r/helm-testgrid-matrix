@@ -277,8 +277,12 @@ check_live_probes() {
   # This proves the readinessProbe transitions to passing, not just that
   # the probe field exists in the pod template.
   echo "Verifying pods are Ready via readiness probe transition..."
-  local pod_sels pod_count
-  if ! pod_sels=$(release_pod_selectors "$NS"); then
+  local pod_sels pod_count rc=0
+  pod_sels=$(release_pod_selectors "$NS") || rc=$?
+  if [ "$rc" -eq 2 ]; then
+    echo "ASSERTION_RESULT: FAIL"
+    return 1
+  elif [ "$rc" -ne 0 ]; then
     echo "FAIL: no release pods found in ns/$NS" >&2
     return 1
   fi

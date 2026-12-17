@@ -273,8 +273,12 @@ check_live_volume_mounts() {
   # configured mountPath to prove the volume is actually mounted in-container.
   if [ "$EXPECT_PRESENT" = "true" ]; then
     echo "Selecting a Ready release pod to verify mount in-container..."
-    local pod_name pod_ns pod_line pod_sels
-    if ! pod_sels=$(release_pod_selectors "$NS"); then
+    local pod_name pod_ns pod_line pod_sels rc=0
+    pod_sels=$(release_pod_selectors "$NS") || rc=$?
+    if [ "$rc" -eq 2 ]; then
+      echo "ASSERTION_RESULT: FAIL"
+      return 1
+    elif [ "$rc" -ne 0 ]; then
       echo "FAIL: no Running pod found for release in ns/$NS" >&2
       return 1
     fi

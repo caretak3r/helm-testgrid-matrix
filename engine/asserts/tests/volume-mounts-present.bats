@@ -164,3 +164,14 @@ live_items() { { printf 'items:\n'; doc "$@" | sed 's/^/    /;1s/^    /  - /'; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"Selected pod: w-abc"* ]]
 }
+
+@test "volume-mounts-present live: a fallback pod of another owner FAILs, not 'no Running pod'" {
+  live_items StatefulSet data data
+  echo "w-abc app=web" > "$PODS"
+  printf 'kind: Deployment\nmetadata:\n  name: w\nspec:\n  selector:\n    matchLabels:\n      app: web\n' > "$RENDERED_YAML"
+  run_assert live
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pods of another owner match selector 'app=web'"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" != *"no Running pod found"* ]]
+}

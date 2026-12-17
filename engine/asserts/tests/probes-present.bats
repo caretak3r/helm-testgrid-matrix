@@ -123,3 +123,25 @@ EOF2
   [ "$status" -ne 0 ]
   [[ "$output" == *"no live workload objects found"* ]]
 }
+
+@test "probes-present live: a fallback pod of another owner FAILs, not 'no release pods'" {
+  workload Deployment web probe
+  mv "$STUB_BIN/kubectl" "$STUB_BIN/kubectl.base"
+  cat > "$STUB_BIN/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *"app.kubernetes.io/instance=rel -o name"*) exit 0 ;;
+  *"-l app=web -o json"*)
+    echo '{"items":[{"metadata":{"name":"web-1","ownerReferences":[{"kind":"ReplicaSet","name":"other-rs","controller":true}]}}]}'; exit 0 ;;
+  *"get rs "*) echo '{"items":[]}'; exit 0 ;;
+esac
+exec "$(dirname "$0")/kubectl.base" "$@"
+STUB
+  printf '#!/usr/bin/env bash\nprintf "kind: Deployment\\nmetadata:\\n  name: web\\nspec:\\n  selector:\\n    matchLabels:\\n      app: web\\n"\n' > "$STUB_BIN/helm"
+  chmod +x "$STUB_BIN/kubectl" "$STUB_BIN/helm"
+  run_live
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pods of another owner match selector 'app=web'"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" != *"no release pods found"* ]]
+}

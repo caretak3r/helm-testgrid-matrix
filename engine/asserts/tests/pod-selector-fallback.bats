@@ -230,7 +230,8 @@ run_pods_ready() {
   run_pods_ready
   [ "$status" -ne 0 ]
   [[ "$output" == *"pods of another owner match selector 'app.kubernetes.io/name=podinfo' in ns/ns (rel2-xyz owned by ReplicaSet/rel2-podinfo-1); set an explicit pod selector in the scenario"* ]]
-  [[ "$output" == *"FAIL: 0 release pods exist in ns/ns"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" != *"0 release pods exist"* ]]
 }
 
 @test "StatefulSet selector: a pod with no controller owner is refused" {
@@ -249,4 +250,17 @@ run_pods_ready() {
   run "$ASSERTS_DIR/pods-ready.sh" "$TEST_TMPDIR/s.yaml" 0
   [ "$status" -eq 0 ]
   [ ! -s "$HELM_LOG" ]
+}
+
+@test "release_pod_selectors: pod of another owner returns 2, no selector found returns 1" {
+  source "$ASSERTS_DIR/lib/assert-helpers.sh"
+  export RELEASE=rel
+  deployment web app=web
+  echo "stray app=web ns ReplicaSet/other-1" > "$PODS"
+  echo "ns web-1 web" > "$RS"
+  rc=0; release_pod_selectors ns >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 2 ]
+  : > "$PODS"
+  rc=0; release_pod_selectors ns >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 1 ]
 }

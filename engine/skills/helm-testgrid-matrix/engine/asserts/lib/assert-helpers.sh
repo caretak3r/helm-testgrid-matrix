@@ -158,8 +158,11 @@ selector_for_release() {
 #
 #   Outputs:  one "<namespace><TAB><selector>" per line, only pairs that
 #             find pods.
-#   Returns:  0 when at least one pair finds pods; 1 otherwise. Then stderr
-#             names every selector tried, or the pod of another owner.
+#   Returns:  0 when at least one pair finds pods.
+#             1 when no selector finds pods; stderr names every selector tried.
+#             2 when the foreign-pod guard fires (a pod of another owner, or
+#               the owner cannot be checked); stderr names the pod. Pods
+#               exist, so a caller MUST fail on 2 and MUST NOT report "no pods".
 # ──────────────────────────────────────────────────────────────────────
 release_pod_selectors() {
   local ns="$1" default tried found=0
@@ -199,7 +202,7 @@ release_pod_selectors() {
     if [ "$kind" = "Deployment" ] && [ "${rs_nss#*|"$wns"|}" = "$rs_nss" ]; then
       rs_json=$(kubectl "${kargs[@]}" get rs -n "$wns" -o json 2>/dev/null) || {
         echo "cannot list replicasets in ns/$wns to check the owner of the release pods" >&2
-        return 1
+        return 2
       }
       rs_nss="${rs_nss}|${wns}|"
       rs_lines="${rs_lines}"$'\n'$(jq -r --arg ns "$wns" '.items[] | $ns + "|" + .metadata.name + "|"
@@ -214,7 +217,7 @@ release_pod_selectors() {
         continue
       fi
       echo "pods of another owner match selector '${sel}' in ns/${wns} (${pod} owned by ${owner}); set an explicit pod selector in the scenario" >&2
-      return 1
+      return 2
     done <<< "$owners"
 
     case "$seen" in *"|${wns}|${sel}|"*) ;; *)

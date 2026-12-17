@@ -60,7 +60,12 @@ if [ "$explicit_sel" -eq 1 ]; then
   PAIRS=$(printf '%s\t%s' "$NS" "$SEL")
 else
   echo "Checking for release-scoped pods in ns/$NS..."
-  if ! PAIRS=$(release_pod_selectors "$NS"); then
+  rc=0
+  PAIRS=$(release_pod_selectors "$NS") || rc=$?
+  if [ "$rc" -eq 2 ]; then
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
+  elif [ "$rc" -ne 0 ]; then
     echo "FAIL: 0 release pods exist in ns/$NS" >&2
     exit 1
   fi

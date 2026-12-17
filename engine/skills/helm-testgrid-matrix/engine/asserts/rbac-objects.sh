@@ -4,7 +4,8 @@
 # (ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding).
 # When expect_present=true, also validates wiring (roleRef targets chart Role,
 # subjects include chart ServiceAccount).
-# Live queries are release-scoped via app.kubernetes.io/instance label.
+# Live queries find the objects of the release with release_objects (instance
+# label or release manifest). Roles and RoleBindings count only in the assert namespace.
 # Introspects helm template output and/or live kubectl get -o yaml.
 # Returns {status: PASS|FAIL, detail} via exit code + stdout.
 set -euo pipefail
@@ -23,11 +24,6 @@ RELEASE="${RELEASE:-$(yq '.product.release' "$SCENARIO")}"
 if [ "$EXPECT_PRESENT" != "true" ] && [ "$EXPECT_PRESENT" != "false" ]; then
   echo "FAIL: expect_present must be 'true' or 'false', got '$EXPECT_PRESENT'" >&2
   exit 1
-fi
-
-kubectl_args=()
-if [ -n "${KUBE_CONTEXT:-}" ]; then
-  kubectl_args+=(--context "$KUBE_CONTEXT")
 fi
 
 rendered_file=""
@@ -141,18 +137,21 @@ check_live_rbac() {
 
   # ServiceAccounts — release-scoped, excluding "default"
   local sa_yaml
-  if ! sa_yaml=$(kubectl "${kubectl_args[@]}" get sa -n "$NS" -l "app.kubernetes.io/instance=$release_val" -o yaml 2>&1); then
-    echo "FAIL: cannot list ServiceAccounts in ns/$NS: $sa_yaml" >&2
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
+  if ! sa_yaml=$(release_objects "$NS" "serviceaccount" yaml); then
+    echo "FAIL: live query failed: release_objects serviceaccount -n $NS (cause above)" >&2
     return 1
   fi
   local sa_count; sa_count=$(printf '%s' "$sa_yaml" | yq '[.items[] | select(.metadata.name != "default")] | length' 2>/dev/null || echo "0")
 
   # Roles — release-scoped
   local role_yaml
-  if ! role_yaml=$(kubectl "${kubectl_args[@]}" get role -n "$NS" -l "app.kubernetes.io/instance=$release_val" -o yaml 2>&1); then
-    echo "FAIL: cannot list Roles in ns/$NS: $role_yaml" >&2
+  if ! role_yaml=$(release_objects "$NS" "role" yaml); then
+    echo "FAIL: live query failed: release_objects role -n $NS (cause above)" >&2
     return 1
   fi
+  # roleRef names a Role in the namespace of its RoleBinding, so keep only Roles in $NS.
+  role_yaml=$(printf '%s' "$role_yaml" | ns="$NS" yq '.items |= map(select(.metadata.namespace == strenv(ns)))')
   local role_count; role_count=$(printf '%s' "$role_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   # Collect chart Role names for later wiring validation
@@ -168,10 +167,12 @@ check_live_rbac() {
 
   # RoleBindings — release-scoped
   local rb_yaml
-  if ! rb_yaml=$(kubectl "${kubectl_args[@]}" get rolebinding -n "$NS" -l "app.kubernetes.io/instance=$release_val" -o yaml 2>&1); then
-    echo "FAIL: cannot list RoleBindings in ns/$NS: $rb_yaml" >&2
+  if ! rb_yaml=$(release_objects "$NS" "rolebinding" yaml); then
+    echo "FAIL: live query failed: release_objects rolebinding -n $NS (cause above)" >&2
     return 1
   fi
+  # Match RoleBindings with the Roles in $NS only; a binding elsewhere cannot name them.
+  rb_yaml=$(printf '%s' "$rb_yaml" | ns="$NS" yq '.items |= map(select(.metadata.namespace == strenv(ns)))')
   local rb_count; rb_count=$(printf '%s' "$rb_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   local rbac_count=$((sa_count + role_count + rb_count))

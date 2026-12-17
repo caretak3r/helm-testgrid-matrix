@@ -39,6 +39,36 @@ stub_kubectl_output() {
   chmod +x "$STUB_BIN/kubectl"
 }
 
+# Helper: stub helm. `get manifest` prints $HELM_MANIFEST (empty by default),
+# so release_objects adds no manifest objects to the selector result.
+stub_helm_manifest() {
+  export HELM_MANIFEST="${1:-}"
+  cat > "$STUB_BIN/helm" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "${HELM_MANIFEST:-}"
+STUBEOF
+  chmod +x "$STUB_BIN/helm"
+}
+
+# Helper: stub kubectl for a chart without the instance label: the selector
+# query finds nothing; `get -f -` prints the objects of $1 (a JSON array) whose
+# kind is in the manifest documents on stdin.
+stub_kubectl_manifest_only() {
+  export LIVE_OBJECTS="$1"
+  cat > "$STUB_BIN/kubectl" <<'STUBEOF'
+#!/usr/bin/env bash
+case " $* " in
+  *" -f - "*)
+    kinds=$(jq -r '.kind' | jq -R . | jq -sc .)
+    jq -c --argjson k "$kinds" \
+      '{apiVersion: "v1", kind: "List", items: [.[] | select(.kind as $x | $k | index($x))]}' \
+      "$LIVE_OBJECTS" ;;
+  *) echo 'items: []' ;;
+esac
+STUBEOF
+  chmod +x "$STUB_BIN/kubectl"
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # network-policy (live) strictness
 # ═══════════════════════════════════════════════════════════════════════
@@ -359,11 +389,12 @@ EOF
 # ═══════════════════════════════════════════════════════════════════════
 
 @test "rbac-objects (live) FAILs when roleRef points elsewhere" {
+  stub_helm_manifest
   # Stub kubectl for SA, Role, RoleBinding queries.
   # Use elif chain with "get rolebinding" BEFORE "get role" to avoid substring match.
   cat > "$STUB_BIN/kubectl" <<'STUBEOF'
 #!/usr/bin/env bash
-if [[ "$*" == *"get sa"* ]]; then
+if [[ "$*" == *"get serviceaccount"* ]]; then
   echo 'items: []'  # no non-default SA (chart SA is named same as release)
 elif [[ "$*" == *"get rolebinding"* ]]; then
   cat <<YAML
@@ -425,9 +456,10 @@ EOF
 }
 
 @test "rbac-objects (live) FAILs when subjects do not wire to the chart SA" {
+  stub_helm_manifest
   cat > "$STUB_BIN/kubectl" <<'STUBEOF'
 #!/usr/bin/env bash
-if [[ "$*" == *"get sa"* ]]; then
+if [[ "$*" == *"get serviceaccount"* ]]; then
   echo 'items: []'
 elif [[ "$*" == *"get rolebinding"* ]]; then
   cat <<YAML
@@ -489,9 +521,10 @@ EOF
 }
 
 @test "rbac-objects (live) PASSes when roleRef and subjects correctly wired" {
+  stub_helm_manifest
   cat > "$STUB_BIN/kubectl" <<'STUBEOF'
 #!/usr/bin/env bash
-if [[ "$*" == *"get sa"* ]]; then
+if [[ "$*" == *"get serviceaccount"* ]]; then
   cat <<YAML
 apiVersion: v1
 kind: ServiceAccountList
@@ -564,11 +597,12 @@ EOF
 }
 
 @test "rbac-objects (live) is release-scoped — unrelated RBAC objects do NOT satisfy" {
+  stub_helm_manifest
   # Only foreign RBAC objects present (not release-scoped).
   # Use elif chain with get rolebinding BEFORE get role to avoid substring match.
   cat > "$STUB_BIN/kubectl" <<'STUBEOF'
 #!/usr/bin/env bash
-if [[ "$*" == *"get sa"* ]]; then
+if [[ "$*" == *"get serviceaccount"* ]]; then
   echo 'items: []'
 elif [[ "$*" == *"get rolebinding"* ]]; then
   cat <<YAML
@@ -630,6 +664,7 @@ EOF
 }
 
 @test "rbac-objects (live) expect_present=false ignores unrelated RBAC objects" {
+  stub_helm_manifest
   # Foreign RBAC objects present, but expect_present=false → should PASS.
   # kubectl queries use -l "app.kubernetes.io/instance=test-release", so
   # only objects with that label are returned. Foreign objects have
@@ -639,7 +674,7 @@ EOF
 #!/usr/bin/env bash
 # All three kubectl queries use -l "app.kubernetes.io/instance=test-release",
 # which does not match foreign objects (labeled "other-release").
-if [[ "$*" == *"get sa"* ]]; then
+if [[ "$*" == *"get serviceaccount"* ]]; then
   echo 'items: []'
 elif [[ "$*" == *"get rolebinding"* ]]; then
   echo 'items: []'
@@ -925,6 +960,7 @@ EOF
 }
 
 @test "rbac-objects (live) FAILs when a list errors, even with expect_present=false" {
+  stub_helm_manifest
   cat > "$STUB_BIN/kubectl" <<'STUBEOF'
 #!/usr/bin/env bash
 echo 'Error from server (Forbidden): roles.rbac.authorization.k8s.io is forbidden' >&2
@@ -949,8 +985,86 @@ asserts:
 EOF
   run_assert "rbac-objects.sh" "$s"
   [ $status -ne 0 ]
-  [[ "$output" == *"cannot list ServiceAccounts"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects serviceaccount -n sample"* ]]
   [[ "$output" != *"ASSERTION_RESULT: PASS"* ]]
+}
+
+# Objects that are only in the release manifest (no instance label).
+RBAC_PLAIN_MANIFEST='apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plain-sa
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: plain-role
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: plain-rb'
+
+write_rbac_live_scenario() {
+  cat > "$1" <<EOF
+id: rbac-live-unlabelled
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: rbac-objects
+    namespace: sample
+    source: live
+    expect_present: true
+EOF
+}
+
+# $1 = namespace of the Role object
+write_rbac_plain_objects() {
+  jq -nc --arg rns "$1" '[
+    {apiVersion: "v1", kind: "ServiceAccount", metadata: {name: "plain-sa", namespace: "sample"}},
+    {apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role",
+     metadata: {name: "plain-role", namespace: $rns}},
+    {apiVersion: "rbac.authorization.k8s.io/v1", kind: "RoleBinding",
+     metadata: {name: "plain-rb", namespace: "sample"},
+     roleRef: {apiGroup: "rbac.authorization.k8s.io", kind: "Role", name: "plain-role"},
+     subjects: [{kind: "ServiceAccount", name: "test-release", namespace: "sample"}]}
+  ]' > "$TEST_TMPDIR/live.json"
+  stub_kubectl_manifest_only "$TEST_TMPDIR/live.json"
+  stub_helm_manifest "$RBAC_PLAIN_MANIFEST"
+}
+
+@test "rbac-objects (live) finds RBAC objects that have no instance label (found from the manifest)" {
+  write_rbac_plain_objects sample
+  local s="$TEST_TMPDIR/rbac-live-plain.yaml"
+  write_rbac_live_scenario "$s"
+  run_assert "rbac-objects.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: 3 release-scoped RBAC object(s) found (1 SA, 1 Role, 1 RoleBinding), wiring valid"* ]]
+}
+
+@test "rbac-objects (live) does not match a RoleBinding with a Role of another namespace" {
+  write_rbac_plain_objects other
+  local s="$TEST_TMPDIR/rbac-live-role-elsewhere.yaml"
+  write_rbac_live_scenario "$s"
+  run_assert "rbac-objects.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"RoleBinding/plain-rb: roleRef.name='plain-role' does not match any chart Role"* ]]
+}
+
+@test "rbac-objects (live) FAILs with the cause when helm cannot read the release" {
+  write_rbac_plain_objects sample
+  printf '#!/usr/bin/env bash\necho "Error: release: not found" >&2\nexit 1\n' > "$STUB_BIN/helm"
+  chmod +x "$STUB_BIN/helm"
+  local s="$TEST_TMPDIR/rbac-live-helm-fails.yaml"
+  write_rbac_live_scenario "$s"
+  run_assert "rbac-objects.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects serviceaccount -n sample"* ]]
 }
 
 @test "service-reachable passes a poisoned path as one argv element after sh, never inside the sh -c body" {

@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Linkerd mTLS rotation smoke assertion.
 # Verifies: namespace annotated for injection, linkerd-proxy sidecar present,
-# mTLS identities are issued and valid, linkerd check --proxy confirms
-# proxy certificates are within their validity period, and trust anchor
-# expiry is inspected.
+# mTLS identities are issued and valid, every proxy reports an unexpired
+# identity certificate in its metrics, and trust anchor expiry is inspected.
 # Receives: RELEASE, NAMESPACE, KUBECONFIG, KUBE_CONTEXT, PROJECT_DIR
 set -euo pipefail
 
@@ -128,43 +127,60 @@ for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name
   fi
 done
 
-echo "==> Running linkerd check --proxy from a probe pod"
-LINKERD_CLI_URL="https://github.com/linkerd/linkerd2/releases/download/stable-2.15.2/linkerd2-cli-stable-2.15.2-linux-amd64"
-
-kctl -n "${NS}" delete pod ct-mtls-check --ignore-not-found --timeout=30s 2>/dev/null || true
-
-kctl -n "${NS}" run ct-mtls-check --restart=Never \
-  --image=alpine/curl:latest \
-  --overrides='{"metadata":{"annotations":{"linkerd.io/inject":"disabled"}}}' -- \
-  sh -c "
-    echo '==> Downloading linkerd CLI...'
-    curl -sL '${LINKERD_CLI_URL}' -o /tmp/linkerd 2>&1 || { echo 'WARN: could not download linkerd CLI'; exit 0; }
-    chmod +x /tmp/linkerd
-    echo '==> Running linkerd check --proxy...'
-    /tmp/linkerd check --proxy 2>&1
-    echo '==> Running linkerd check (identity)...'
-    /tmp/linkerd check --proxy 2>&1 | grep -E 'certificate|identity|trust' || true
-  " 2>/dev/null || true
-
-echo "  Waiting for mTLS check pod (90s max)"
-sleep 15
-kctl -n "${NS}" wait --for=condition=Ready pod/ct-mtls-check --timeout=30s 2>/dev/null || true
-sleep 60
-
-MTLS_CHECK_LOG=$(kctl -n "${NS}" logs ct-mtls-check 2>/dev/null || echo "NO_LOGS")
-echo "  mTLS check output:"
-echo "${MTLS_CHECK_LOG}"
-
-if echo "${MTLS_CHECK_LOG}" | grep -q "Status check results are"; then
-  echo "PASS: linkerd check --proxy completed with status results"
-elif echo "${MTLS_CHECK_LOG}" | grep -q "linkerd-proxy"; then
-  echo "PASS: linkerd check found proxies (partial output)"
-else
-  echo "WARN: linkerd check did not produce expected output"
-  echo "  The sidecar injection + certificate inspection above are the primary gates."
+echo "==> Reading the proxy identity certificate expiry from the proxy metrics"
+# The proxy admin port 4191 answers through the API server pod proxy; no CLI download is needed.
+NOW=$(date +%s)
+CHECKED=0
+for DEPLOY in ${DEPLOYS}; do
+  SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
+    jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
+  PODS=$(list_running_pods "${SELECTOR}" -o json | \
+    jq -r '.items[] | select(.metadata.deletionTimestamp == null)
+      | select([.spec.containers[]?, .spec.initContainers[]?] | any(.name == "linkerd-proxy"))
+      | .metadata.name')
+  for POD in $PODS; do
+    ERR=$(mktemp)
+    METRICS=$(kctl get --raw "/api/v1/namespaces/${NS}/pods/${POD}:4191/proxy/metrics" 2>"${ERR}") || {
+      echo "FAIL: could not read the proxy metrics of pod ${POD}: $(head -n 1 "${ERR}")" >&2
+      rm -f "${ERR}"
+      exit 1
+    }
+    rm -f "${ERR}"
+    # One line "found<TAB>raw<TAB>integer"; the integer stays empty unless the raw value is numeric
+    # (an exponent form such as 1.7663e+09 is converted; NaN, +Inf and text are not).
+    FOUND=$(printf '%s\n' "${METRICS}" | awk -F'\t' 'BEGIN { OFS = "\t" }
+      { n = split($0, f, " ") }
+      f[1] ~ /^identity_cert_expiration_timestamp_seconds(\{|$)/ {
+        raw = (n >= 2) ? f[n] : ""
+        conv = (raw ~ /^[0-9]+([.][0-9]*)?([eE][+-]?[0-9]+)?$/) ? sprintf("%.0f", raw) : ""
+        print "found", raw, conv; exit
+      }')
+    if [ -z "${FOUND}" ]; then
+      echo "FAIL: pod ${POD} does not expose identity_cert_expiration_timestamp_seconds" >&2
+      exit 1
+    fi
+    RAW_EXPIRY=$(printf '%s' "${FOUND}" | cut -f2)
+    EXPIRY=$(printf '%s' "${FOUND}" | cut -f3)
+    case "${EXPIRY}" in
+      '' | *[!0-9]*)
+        echo "FAIL: ${NS}/${POD}: identity_cert_expiration_timestamp_seconds is not a number: '${RAW_EXPIRY}'" >&2
+        exit 1
+        ;;
+    esac
+    # Fail closed: only a successful comparison prints the valid line.
+    if [ "${EXPIRY}" -gt "${NOW}" ] 2>/dev/null; then
+      echo "  ✓ Pod ${POD}: proxy identity certificate valid for $((EXPIRY - NOW)) more seconds"
+    else
+      echo "FAIL: the proxy identity certificate of pod ${POD} expired at ${EXPIRY} (now ${NOW})" >&2
+      exit 1
+    fi
+    CHECKED=$((CHECKED + 1))
+  done
+done
+if [ "${CHECKED}" -eq 0 ]; then
+  echo "FAIL: no Running pod with a linkerd-proxy container found; zero pods checked" >&2
+  exit 1
 fi
-
-kctl -n "${NS}" delete pod ct-mtls-check --ignore-not-found --timeout=30s || true
 
 echo "==> Documenting mTLS rotation guidance"
 echo "  Linkerd auto-rotates proxy certificates every 24 hours."
@@ -173,4 +189,4 @@ echo "  To manually rotate the trust anchor: linkerd upgrade --identity-trust-an
 echo "  Proxy certificate rotation is transparent — no pod restarts needed."
 echo "  mTLS is mandatory (always-on) in Linkerd; there is no 'permissive' mode."
 
-echo "PASS: linkerd mTLS rotation integration verified"
+echo "PASS: linkerd proxy identity certificates are valid"

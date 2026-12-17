@@ -29,7 +29,9 @@ list_running_pods() {
 echo "==> Verifying linkerd-multicluster extension is installed"
 # In linkerd 2.16+ (chart 30.x), service-mirror runs inside linkerd-gateway.
 # Accept either linkerd-gateway (new) or linkerd-service-mirror (older charts).
+HAS_GATEWAY=0
 if kctl -n linkerd-multicluster get deploy linkerd-gateway >/dev/null 2>&1; then
+  HAS_GATEWAY=1
   echo "  ✓ linkerd-gateway deployment exists (service-mirror integrated)"
 elif kctl -n linkerd-multicluster get deploy linkerd-service-mirror >/dev/null 2>&1; then
   echo "  ✓ linkerd-service-mirror deployment exists"
@@ -56,10 +58,8 @@ SVC_MIRROR_STATUS=$(kctl get crd services.k8s.io -o jsonpath='{.status.condition
 echo "  services.k8s.io Established: ${SVC_MIRROR_STATUS}"
 
 echo "==> Authoring a preview Link resource for a logical target cluster"
-# NOTE: Do not combine <<HEREDOC with || { ... } on the same command line — bash reads
-# the heredoc body first, which consumes the { } block, causing a syntax error.
-# Use the pattern: cmd <<'DELIM' || fallback_cmd  (fallback on the same line as cmd).
-kctl apply -f - 2>/dev/null <<'LINK_EOF' || echo "WARN: could not create preview Link (may be namespace restriction)"
+# probeSpec.port is a string in the pinned CRD (linkerd-multicluster chart 30.x); an integer is rejected.
+LINK_MANIFEST=$(cat <<'LINK_EOF'
 apiVersion: multicluster.linkerd.io/v1alpha1
 kind: Link
 metadata:
@@ -69,30 +69,53 @@ spec:
   targetClusterName: target-cluster
   targetClusterDomain: target-cluster.local
   targetClusterLinkerdNamespace: linkerd
-  gatewayAddress: "1.2.3.4:4143"
+  gatewayAddress: "1.2.3.4"
+  gatewayPort: "4143"
   gatewayIdentity: "target-cluster.linkerd-managed.linkerd.svc.cluster.local"
   probeSpec:
     path: /ready
-    port: 4191
+    port: "4191"
     period: 30s
 LINK_EOF
-
-echo "  Verifying Link resource was created"
-LINK_COUNT=$(kctl -n linkerd-multicluster get link -o name 2>/dev/null | wc -l | tr -d ' ')
-echo "  Link resources in linkerd-multicluster: ${LINK_COUNT}"
-
-kctl -n linkerd-multicluster get link target-cluster -o yaml >/dev/null 2>&1 || {
-  echo "WARN: Link 'target-cluster' not found (may require specific namespace permissions)"
+)
+LINK_ERR=$(mktemp)
+printf '%s\n' "${LINK_MANIFEST}" | kctl apply -f - 2>"${LINK_ERR}" || {
+  echo "FAIL: could not apply the preview Link: $(head -n 1 "${LINK_ERR}")" >&2
+  rm -f "${LINK_ERR}"
+  exit 1
 }
+echo "  Verifying Link resource was created"
+kctl -n linkerd-multicluster get link target-cluster -o name >/dev/null 2>"${LINK_ERR}" || {
+  echo "FAIL: Link 'target-cluster' not found after apply: $(head -n 1 "${LINK_ERR}")" >&2
+  rm -f "${LINK_ERR}"
+  exit 1
+}
+rm -f "${LINK_ERR}"
+LINK_COUNT=$(kctl -n linkerd-multicluster get link -o name | wc -l | tr -d ' ')
+echo "  Link resources in linkerd-multicluster: ${LINK_COUNT}"
 echo "  ✓ Link resource authored successfully"
 
 echo "==> Verifying linkerd-multicluster gateway pod is running"
-GW_PODS=$(kctl -n linkerd-multicluster get pods -l linkerd.io/control-plane-component=gateway -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
-if [ -n "${GW_PODS}" ]; then
-  GW_POD_COUNT=$(echo "${GW_PODS}" | wc -w | tr -d ' ')
-  echo "  ✓ gateway pods running: ${GW_POD_COUNT}"
+if [ "${HAS_GATEWAY}" -eq 1 ]; then
+  GW_SELECTOR=$(kctl -n linkerd-multicluster get deploy linkerd-gateway -o jsonpath='{.spec.selector.matchLabels}' | \
+    jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
+  if [ -z "${GW_SELECTOR}" ]; then
+    echo "FAIL: deploy/linkerd-gateway has no .spec.selector.matchLabels; no gateway pod can be selected" >&2
+    exit 1
+  fi
+  GW_READY=$(kctl -n linkerd-multicluster get pods -l "${GW_SELECTOR}" -o json | \
+    jq '[.items[] | select(.metadata.deletionTimestamp == null)
+      | select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))] | length') || {
+    echo "FAIL: could not list the gateway pods with selector ${GW_SELECTOR}" >&2
+    exit 1
+  }
+  if [ "${GW_READY}" -lt 1 ]; then
+    echo "FAIL: no Ready gateway pod for selector ${GW_SELECTOR} (Ready pods: ${GW_READY})" >&2
+    exit 1
+  fi
+  echo "  ✓ gateway pods Ready: ${GW_READY} (selector ${GW_SELECTOR})"
 else
-  echo "  WARN: no gateway pods found (linkerd-multicluster chart may not deploy a gateway by default)"
+  echo "  The chart has no linkerd-gateway; only linkerd-service-mirror runs. Skipping the gateway pod check."
 fi
 
 echo "==> Annotating namespace and verifying product pods"

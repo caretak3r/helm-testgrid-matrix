@@ -12,6 +12,7 @@ setup() {
 args=" $* "
 PODS_JSON='{"items":[{"metadata":{"name":"sample-pod"}}]}'
 [ -z "${STUB_PODS_JSON:-}" ] || PODS_JSON="$STUB_PODS_JSON"
+GW_READY_JSON='{"items":[{"metadata":{"name":"gw-pod"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}'
 case "$args" in
   *" get deploy sample -o jsonpath"*) printf '{"app":"sample"}' ;;
   *" get deploy -o jsonpath"*)
@@ -30,7 +31,15 @@ case "$args" in
   *" get pod sample-pod "*"initContainers"*) printf '%s' "${STUB_INIT_CONTAINERS-}" ;;
   *" get pod sample-pod "*) printf '%s' "${STUB_CONTAINERS-app}" ;;
   *" get pod old-pod "*) printf 'app' ;;
-  *" get pods -l linkerd.io/control-plane-component=gateway "*) printf 'gw-pod' ;;
+  *" get deploy linkerd-gateway -o jsonpath"*) printf '{"app":"linkerd-gateway"}' ;;
+  *" get deploy linkerd-gateway "*) [ -z "${STUB_NO_GATEWAY:-}" ] || exit 1 ;;
+  *" get pods -l app=linkerd-gateway "*)
+    printf '%s' "${STUB_GW_PODS:-$GW_READY_JSON}" ;;
+  *" apply -f - "*)
+    cat >/dev/null
+    [ -z "${STUB_APPLY_FAILS:-}" ] || { echo 'stub: spec.probeSpec.port must be of type string' >&2; exit 1; } ;;
+  *" get link target-cluster "*)
+    [ -z "${STUB_LINK_GET_FAILS:-}" ] || { echo 'stub: links "target-cluster" not found' >&2; exit 1; } ;;
   *" get link -o name"*) printf 'link.multicluster.linkerd.io/target-cluster' ;;
 esac
 exit 0
@@ -97,4 +106,42 @@ teardown() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"FAIL: could not list the pods of release sample in ns/sample: stub: forbidden to list pods"* ]]
   [[ "${output}" != *"second line"* ]]
+}
+
+@test "preview probe fails when the gateway deployment has no Ready pod" {
+  run env STUB_GW_PODS='{"items":[{"metadata":{"name":"gw-pod"},"status":{"conditions":[{"type":"Ready","status":"False"}]}}]}' \
+    STUB_CONTAINERS='app linkerd-proxy' RELEASE=sample NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL: no Ready gateway pod for selector app=linkerd-gateway (Ready pods: 0)"* ]]
+}
+
+@test "preview probe passes with one Ready gateway pod selected by the deployment selector" {
+  run env STUB_CONTAINERS='app linkerd-proxy' RELEASE=sample NAMESPACE=sample KUBE_CONTEXT= \
+    bash "${PROBE}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"✓ gateway pods Ready: 1 (selector app=linkerd-gateway)"* ]]
+}
+
+@test "preview probe skips the gateway check when only linkerd-service-mirror exists" {
+  run env STUB_NO_GATEWAY=1 STUB_CONTAINERS='app linkerd-proxy' RELEASE=sample NAMESPACE=sample \
+    KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"The chart has no linkerd-gateway"* ]]
+  [[ "${output}" != *"WARN"* ]]
+}
+
+@test "preview probe fails with the apply error when the Link cannot be applied" {
+  run env STUB_APPLY_FAILS=1 STUB_CONTAINERS='app linkerd-proxy' RELEASE=sample NAMESPACE=sample \
+    KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL: could not apply the preview Link: stub: spec.probeSpec.port must be of type string"* ]]
+  [[ "${output}" != *"Link resource authored"* ]]
+}
+
+@test "preview probe fails when the Link is missing after the apply" {
+  run env STUB_LINK_GET_FAILS=1 STUB_CONTAINERS='app linkerd-proxy' RELEASE=sample NAMESPACE=sample \
+    KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL: Link 'target-cluster' not found after apply"* ]]
+  [[ "${output}" != *"Link resource authored"* ]]
 }

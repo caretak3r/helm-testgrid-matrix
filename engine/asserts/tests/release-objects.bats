@@ -137,6 +137,34 @@ EOF
   [ "$output" -eq 0 ]
 }
 
+@test "release_objects: kinds=rolebinding does not read a Role from the manifest" {
+  live Role default r
+  live RoleBinding default rb
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: r\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: rb\n' > "$MANIFEST"
+  call default rolebinding
+  [ $status -eq 0 ]
+  [ "$(names)" = "RoleBinding/default/rb" ]
+}
+
+@test "release_objects: kinds=serviceaccount does not read a Service from the manifest" {
+  live Service default web
+  live ServiceAccount default web
+  printf 'apiVersion: v1\nkind: Service\nmetadata:\n  name: web\n---\napiVersion: v1\nkind: ServiceAccount\nmetadata:\n  name: web\n' > "$MANIFEST"
+  call default serviceaccount
+  [ $status -eq 0 ]
+  [ "$(names)" = "ServiceAccount/default/web" ]
+}
+
+@test "release_objects: two Gateway objects of two API groups with one name both stay" {
+  jq -nc '{apiVersion: "networking.istio.io/v1", kind: "Gateway", metadata: {name: "gw", namespace: "default"}}' > "$TEST_TMPDIR/istio.json"
+  jq -nc '{apiVersion: "gateway.networking.k8s.io/v1", kind: "Gateway", metadata: {name: "gw", namespace: "default"}}' > "$LIVE_DIR/Gateway.default.gw.json"
+  selector_returns "$TEST_TMPDIR/istio.json"
+  printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata:\n  name: gw\n' > "$MANIFEST"
+  call default Gateway
+  [ $status -eq 0 ]
+  [ "$(jq -r '[.items[].apiVersion] | sort | join(" ")' "$TEST_TMPDIR/out")" = "gateway.networking.k8s.io/v1 networking.istio.io/v1" ]
+}
+
 @test "release_objects: a manifest object with metadata.namespace=other is read in other" {
   live Deployment other web
   dep_manifest other

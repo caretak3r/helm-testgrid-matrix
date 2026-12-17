@@ -336,9 +336,11 @@ release_manifest() {
 # Usage:  release_objects <namespace> <Kind[,Kind...]> [json|yaml]
 #
 #   RELEASE env var MUST be set. KUBE_CONTEXT, when set, picks the context.
-#   Kinds are Kind names or kubectl resource names, comma separated.
+#   Kinds are singular Kind names in any case (Deployment, deployment), comma
+#   separated. Short or plural names (deploy, svc, sa) work in step (a) but do
+#   not match the manifest in step (b), which compares the Kind exactly.
 #
-#   Result = union, one entry for each kind + namespace + name, of:
+#   Result = union, one entry for each API group + kind + namespace + name, of:
 #     (a) live objects of the kinds in <namespace> that match
 #         selector_for_release, and
 #     (b) live objects of the kinds that the release manifest names, each in
@@ -378,7 +380,7 @@ release_objects() {
   # kubectl rejects -n <ns> for a document with another namespace, so each document
   # carries its namespace and the call has no -n.
   docs=$(printf '%s\n' "$manifest" | WANTED="$wanted" NS="$ns" yq -o json -I0 \
-    'select(.kind) | . as $d | select((env(WANTED) | split(",")) | contains([$d.kind | downcase]))
+    'select(.kind) | . as $d | select((env(WANTED) | split(",")) | any_c(. == ($d.kind | downcase)))
      | .metadata.namespace = (.metadata.namespace // strenv(NS))') \
     || { echo "release_objects: cannot parse the manifest of release $RELEASE" >&2; return 1; }
   if [ -n "$docs" ]; then
@@ -399,7 +401,8 @@ release_objects() {
   list=$(printf '%s\n%s\n' "$live_j" "$found_j" \
     | jq -sc '{apiVersion: "v1", kind: "List",
                items: ([.[] | (.items // [.])[] | select(. != null)]
-                       | unique_by([.kind, (.metadata.namespace // ""), .metadata.name]))}') \
+                       | unique_by([(.apiVersion // "" | split("/") | if length > 1 then .[0] else "" end),
+                                  .kind, (.metadata.namespace // ""), .metadata.name]))}') \
     || { echo "release_objects: cannot read the kubectl reply" >&2; return 1; }
   if [ "$fmt" = "yaml" ]; then
     printf '%s\n' "$list" | yq -P

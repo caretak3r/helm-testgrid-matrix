@@ -84,30 +84,42 @@ fi
 echo "==> Annotating namespace and verifying product pods"
 kctl annotate namespace "${NS}" linkerd.io/inject=enabled --overwrite
 
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+DEPLOYS=$(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}') || {
+  echo "FAIL: cannot list the Deployments in namespace ${NS}" >&2
+  exit 1
+}
+if [ -z "${DEPLOYS}" ]; then
+  echo "FAIL: no Deployments found in namespace ${NS}; no product pod can be checked" >&2
+  exit 1
+fi
+for DEPLOY in ${DEPLOYS}; do
   kctl -n "${NS}" rollout restart "deployment/${DEPLOY}"
   kctl -n "${NS}" rollout status "deployment/${DEPLOY}" --timeout=3m
 done
 
 echo "==> Verifying linkerd-proxy sidecar injected into every product pod"
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+for DEPLOY in ${DEPLOYS}; do
   SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
     jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
+  # A pod of the old ReplicaSet can still be Running while it terminates; skip it.
   PODS=$(kctl -n "${NS}" get pods -l "${SELECTOR}" \
-    --field-selector=status.phase=Running \
-    -o jsonpath='{.items[*].metadata.name}')
+    --field-selector=status.phase=Running -o json | \
+    jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name')
   POD_COUNT=0
   for POD in $PODS; do
     POD_COUNT=$((POD_COUNT + 1))
-    CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.containers[*].name}')
-    echo "  Pod $POD (deploy/${DEPLOY}) containers: ${CONTAINERS}"
-    if ! echo "$CONTAINERS" | grep -q "linkerd-proxy"; then
-      echo "FAIL: Pod ${POD} missing linkerd-proxy sidecar (containers: ${CONTAINERS})" >&2
+    # linkerd-proxy is a regular container, or a native-sidecar init container.
+    REG_CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.containers[*].name}' 2>/dev/null || echo "")
+    INIT_CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null || echo "")
+    ALL_CONTAINERS="${REG_CONTAINERS} ${INIT_CONTAINERS}"
+    echo "  Pod $POD (deploy/${DEPLOY}) containers: ${ALL_CONTAINERS}"
+    if ! echo "$ALL_CONTAINERS" | grep -q "linkerd-proxy"; then
+      echo "FAIL: Pod ${POD} missing linkerd-proxy sidecar (containers: ${ALL_CONTAINERS})" >&2
       exit 1
     fi
   done
   if [ "$POD_COUNT" -eq 0 ]; then
-    echo "FAIL: no Running pods found for deployment/${DEPLOY}" >&2
+    echo "FAIL: no Running pods found for deployment/${DEPLOY} (terminating pods are skipped); zero pods checked" >&2
     exit 1
   fi
 done

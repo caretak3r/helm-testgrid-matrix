@@ -169,6 +169,7 @@ check_live_lifecycle_hooks() {
 
   # Query all 5 in-scope workload types (not just Deployments)
   local dep_yaml
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
   if ! dep_yaml=$(release_objects "$NS" "deployment,statefulset,daemonset,job,replicaset" yaml); then
     echo "FAIL: live query failed: release_objects deployment,statefulset,daemonset,job,replicaset -n $NS (cause above)" >&2
     return 1

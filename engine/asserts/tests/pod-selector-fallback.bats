@@ -2,9 +2,11 @@
 # pod-selector-fallback.bats — release_pod_selectors and pods-ready when the
 # chart does not label its pods with app.kubernetes.io/instance.
 #
-# kubectl is a stub that reads $PODS (one "<pod> <k=v,k=v>" per line) and
-# answers `get pods -l <selector>` from it. helm is a stub that prints
-# $MANIFEST for `get manifest` and logs every call to $HELM_LOG.
+# kubectl is a stub that reads $PODS (one "<pod> <k=v,k=v> <ns> <owner>" per
+# line; owner is "<Kind>/<name>" or "-") and answers `get pods -n <ns> -l
+# <selector>` from it. It reads $RS (one "<ns> <replicaset> <deployment>" per
+# line) for `get rs`. helm is a stub that prints $MANIFEST for `get manifest`
+# and logs every call to $HELM_LOG.
 
 REPO_ROOT="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)/../../.."
 ASSERTS_DIR="$REPO_ROOT/engine/asserts"
@@ -14,9 +16,9 @@ setup() {
   STUB_BIN="$TEST_TMPDIR/bin"
   mkdir -p "$STUB_BIN"
   export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
-  export PODS="$TEST_TMPDIR/pods.txt" MANIFEST="$TEST_TMPDIR/manifest.yaml" HELM_LOG="$TEST_TMPDIR/helm.log"
+  export PODS="$TEST_TMPDIR/pods.txt" RS="$TEST_TMPDIR/rs.txt" MANIFEST="$TEST_TMPDIR/manifest.yaml" HELM_LOG="$TEST_TMPDIR/helm.log"
   export WAIT_BACKOFF_SLEEP_CMD=true
-  : > "$PODS"; : > "$MANIFEST"; : > "$HELM_LOG"
+  : > "$PODS"; : > "$RS"; : > "$MANIFEST"; : > "$HELM_LOG"
   unset KUBE_CONTEXT RELEASE
 
   cat > "$STUB_BIN/kubectl" <<'STUB'
@@ -26,17 +28,29 @@ if [ -n "${KUBECTL_FAIL_FIRST:-}" ] && [ ! -e "$KUBECTL_FAIL_FIRST" ]; then
   echo "error: couldn't get current server API group list" >&2
   exit 1
 fi
-sel=""; mode=table
+sel=""; mode=table; want_ns=""; res=pods
 while [ $# -gt 0 ]; do
   case "$1" in
     -l) sel="$2"; shift ;;
-    -o) case "$2" in name) mode=name ;; jsonpath*) mode=ready ;; esac; shift ;;
+    -n) want_ns="$2"; shift ;;
+    rs) res=rs ;;
+    -o) case "$2" in name) mode=name ;; json) mode=json ;; jsonpath*) mode=ready ;; esac; shift ;;
     --no-headers) mode=table ;;
   esac
   shift
 done
-while read -r pod labels; do
+owner_ref() { jq -nc --arg k "${1%%/*}" --arg n "${1#*/}" 'if $k == "-" then [] else [{kind: $k, name: $n, controller: true}] end'; }
+if [ "$res" = rs ]; then
+  while read -r rns rsname dep; do
+    [ "$rns" = "$want_ns" ] || continue
+    jq -nc --arg n "$rsname" --argjson o "$(owner_ref "Deployment/$dep")" '{metadata: {name: $n, ownerReferences: $o}}'
+  done < "$RS" | jq -sc '{items: .}'
+  exit 0
+fi
+items=""
+while read -r pod labels pns owner; do
   [ -n "$pod" ] || continue
+  [ "${pns:-ns}" = "$want_ns" ] || continue
   ok=1
   IFS=, read -ra want <<< "$sel"
   for kv in "${want[@]}"; do
@@ -45,10 +59,12 @@ while read -r pod labels; do
   [ "$ok" -eq 1 ] || continue
   case "$mode" in
     name) echo "pod/$pod" ;;
+    json) items="$items$(jq -nc --arg p "$pod" --argjson o "$(owner_ref "${owner:--}")" '{metadata: {name: $p, ownerReferences: $o}}')"$'\n' ;;
     ready) echo True ;;
     *) echo "$pod 1/1 Running 0 1m" ;;
   esac
 done < "$PODS"
+[ "$mode" != json ] || printf '%s' "$items" | jq -sc '{items: .}'
 STUB
   cat > "$STUB_BIN/helm" <<'STUB'
 #!/usr/bin/env bash
@@ -63,10 +79,12 @@ teardown() {
   rm -rf "${TEST_TMPDIR:-/tmp/psf-dummy}" 2>/dev/null || true
 }
 
-# deployment <name> <label-key=value> [kind]: append a workload to the manifest.
+# deployment <name> <label-key=value> [kind] [namespace]: append a workload to the manifest.
 deployment() {
-  printf -- '---\n# Source: c/templates/d.yaml\napiVersion: apps/v1\nkind: %s\nmetadata:\n  name: %s\nspec:\n  selector:\n    matchLabels:\n      %s: %s\n' \
-    "${3:-Deployment}" "$1" "${2%%=*}" "${2#*=}" >> "$MANIFEST"
+  local nsline=""
+  [ -z "${4:-}" ] || nsline="  namespace: $4\n"
+  printf -- '---\n# Source: c/templates/d.yaml\napiVersion: apps/v1\nkind: %s\nmetadata:\n  name: %s\n%bspec:\n  selector:\n    matchLabels:\n      %s: %s\n' \
+    "${3:-Deployment}" "$1" "$nsline" "${2%%=*}" "${2#*=}" >> "$MANIFEST"
 }
 
 scenario() {
@@ -101,7 +119,8 @@ run_pods_ready() {
 }
 
 @test "no instance label: pods come from the Deployment matchLabels" {
-  echo "rel-abc app.kubernetes.io/name=podinfo" > "$PODS"
+  echo "rel-abc app.kubernetes.io/name=podinfo ns ReplicaSet/rel-podinfo-1" > "$PODS"
+  echo "ns rel-podinfo-1 rel-podinfo" > "$RS"
   deployment rel-podinfo app.kubernetes.io/name=podinfo
   run_pods_ready
   [ "$status" -eq 0 ]
@@ -111,7 +130,8 @@ run_pods_ready() {
 }
 
 @test "two workloads: pods of both are counted" {
-  printf '%s\n' "web-1 app=web" "db-0 app=db" > "$PODS"
+  printf '%s\n' "web-1 app=web ns ReplicaSet/web-1" "db-0 app=db ns StatefulSet/db" > "$PODS"
+  echo "ns web-1 web" > "$RS"
   deployment web app=web
   deployment db app=db StatefulSet
   run_pods_ready
@@ -120,7 +140,8 @@ run_pods_ready() {
 }
 
 @test "KUBE_CONTEXT is passed to helm get manifest" {
-  echo "rel-abc app=web" > "$PODS"
+  echo "rel-abc app=web ns ReplicaSet/web-1" > "$PODS"
+  echo "ns web-1 web" > "$RS"
   deployment web app=web
   KUBE_CONTEXT=kind-x run_pods_ready
   [ "$status" -eq 0 ]
@@ -137,8 +158,9 @@ run_pods_ready() {
 }
 
 @test "a pod of another release is not counted" {
-  printf '%s\n' "rel-abc app.kubernetes.io/name=podinfo" \
-    "other-xyz app.kubernetes.io/name=other,app.kubernetes.io/instance=other" > "$PODS"
+  printf '%s\n' "rel-abc app.kubernetes.io/name=podinfo ns ReplicaSet/rel-podinfo-1" \
+    "other-xyz app.kubernetes.io/name=other,app.kubernetes.io/instance=other ns ReplicaSet/other-1" > "$PODS"
+  echo "ns rel-podinfo-1 rel-podinfo" > "$RS"
   deployment rel-podinfo app.kubernetes.io/name=podinfo
   run_pods_ready
   [ "$status" -eq 0 ]
@@ -179,4 +201,52 @@ run_pods_ready() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"no release pods in ns/ns"* ]]
   [[ "$output" == *"FAIL"* ]]
+}
+
+@test "workload in another namespace: its pods are searched there" {
+  echo "web-abc app=web other ReplicaSet/web-1" > "$PODS"
+  echo "other web-1 web" > "$RS"
+  deployment web app=web Deployment other
+  run_pods_ready
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Found 1 release-scoped pod(s) (selector=app=web in ns/other)"* ]]
+  [[ "$output" == *"PASS: pods Ready in ns/ns (selector=app=web in ns/other)"* ]]
+}
+
+@test "pod owned by a ReplicaSet of the release Deployment: counted" {
+  echo "web-7d9-xyz app=web ns ReplicaSet/web-7d9" > "$PODS"
+  printf '%s\n' "ns web-7d9 web" "ns old-5c4 other" > "$RS"
+  deployment web app=web
+  run_pods_ready
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Found 1 release-scoped pod(s)"* ]]
+}
+
+@test "second release of the same chart: its pod matches the selector, FAIL names the owner" {
+  printf '%s\n' "rel-abc app.kubernetes.io/name=podinfo ns ReplicaSet/rel-podinfo-1" \
+    "rel2-xyz app.kubernetes.io/name=podinfo ns ReplicaSet/rel2-podinfo-1" > "$PODS"
+  printf '%s\n' "ns rel-podinfo-1 rel-podinfo" "ns rel2-podinfo-1 rel2-podinfo" > "$RS"
+  deployment rel-podinfo app.kubernetes.io/name=podinfo
+  run_pods_ready
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"pods of another owner match selector 'app.kubernetes.io/name=podinfo' in ns/ns (rel2-xyz owned by ReplicaSet/rel2-podinfo-1); set an explicit pod selector in the scenario"* ]]
+  [[ "$output" == *"FAIL: 0 release pods exist in ns/ns"* ]]
+}
+
+@test "StatefulSet selector: a pod with no controller owner is refused" {
+  printf '%s\n' "db-0 app=db ns StatefulSet/db" "stray app=db ns -" > "$PODS"
+  deployment db app=db StatefulSet
+  run_pods_ready
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"(stray owned by none)"* ]]
+}
+
+@test "explicit assert selector: pods of another owner are not checked" {
+  echo "rel2-xyz app=web ns ReplicaSet/rel2-1" > "$PODS"
+  deployment web app=web
+  scenario
+  echo '    selector: "app=web"' >> "$TEST_TMPDIR/s.yaml"
+  run "$ASSERTS_DIR/pods-ready.sh" "$TEST_TMPDIR/s.yaml" 0
+  [ "$status" -eq 0 ]
+  [ ! -s "$HELM_LOG" ]
 }

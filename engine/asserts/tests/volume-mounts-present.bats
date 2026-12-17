@@ -28,7 +28,7 @@ if [ "$2" = "pods" ]; then
   while [ $# -gt 0 ]; do
     case "$1" in
       -l) sel="$2"; shift ;;
-      -o) case "$2" in jsonpath*) mode=run ;; esac; shift ;;
+      -o) case "$2" in jsonpath*) mode=run ;; json) mode=json ;; esac; shift ;;
     esac
     shift
   done
@@ -40,7 +40,11 @@ if [ "$2" = "pods" ]; then
       case ",$labels," in *",$kv,"*) ;; *) ok=0 ;; esac
     done
     [ "$ok" -eq 1 ] || continue
-    if [ "$mode" = run ]; then echo "$pod"; else echo "pod/$pod"; fi
+    case "$mode" in
+      run) echo "$pod" ;;
+      json) echo "{\"items\":[{\"metadata\":{\"name\":\"$pod\",\"ownerReferences\":[{\"kind\":\"StatefulSet\",\"name\":\"w\",\"controller\":true}]}}]}" ;;
+      *) echo "pod/$pod" ;;
+    esac
   done < "$PODS"
   exit 0
 fi

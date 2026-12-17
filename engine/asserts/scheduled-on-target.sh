@@ -85,9 +85,9 @@ pod_count=$(echo "${POD_INFO}" | jq '.items | length' 2>/dev/null || echo "0")
 
 if [ "${pod_count}" -eq 0 ] && SELS=$(release_pod_selectors "${NS}"); then
   ALL_ITEMS="[]"
-  while IFS= read -r sel; do
-    if ! one=$(kctl -n "${NS}" get pods -l "${sel}" -o json); then
-      echo "FAIL: live query failed: kubectl get pods -n ${NS} -l ${sel}" >&2
+  while IFS=$'\t' read -r pns sel; do
+    if ! one=$(kctl -n "${pns}" get pods -l "${sel}" -o json); then
+      echo "FAIL: live query failed: kubectl get pods -n ${pns} -l ${sel}" >&2
       echo "ASSERTION_RESULT: FAIL"
       exit 1
     fi

@@ -6,7 +6,7 @@
 # Functions:
 #   wait_with_backoff   — Retry loop with exponential backoff + timeout ceiling
 #   selector_for_release — Build app.kubernetes.io/instance=$RELEASE selector
-#   release_pod_selectors — Selectors that find the release pods (instance label, then workload matchLabels)
+#   release_pod_selectors — Namespace and selector pairs that find the release pods (instance label, then workload matchLabels)
 #   parse_http_code      — Anchored, exact 3-digit %{http_code} parser
 #   product_values_files — Resolve product.values to absolute file paths
 #
@@ -139,24 +139,30 @@ selector_for_release() {
 }
 
 # ──────────────────────────────────────────────────────────────────────
-# release_pod_selectors  —  Label selectors that find the release pods.
+# release_pod_selectors  —  Where and how to find the release pods.
 #
 # Usage:  release_pod_selectors <namespace>
 #
 #   RELEASE env var MUST be set. KUBE_CONTEXT, when set, picks the context.
 #
-#   Order: the default selector (selector_for_release) wins when it finds
-#   pods. When it finds none, read the release manifest
+#   Order: the default selector (selector_for_release) in <namespace> wins
+#   when it finds pods. When it finds none, read the release manifest
 #   (helm get manifest) and take spec.selector.matchLabels of each
-#   Deployment, StatefulSet and DaemonSet. Pods of all those workloads
-#   count (union).
+#   Deployment, StatefulSet and DaemonSet, in the namespace of that
+#   workload (metadata.namespace, default <namespace>). Pods of all those
+#   workloads count (union).
 #
-#   Outputs:  one selector per line, only selectors that find pods.
-#   Returns:  0 when at least one selector finds pods; 1 otherwise. Then
-#             stderr names every selector that was tried.
+#   Foreign-pod guard (fallback only): each pod found must be owned by its
+#   workload: a StatefulSet or DaemonSet by name, or a ReplicaSet that a
+#   Deployment of that name owns. One pod of another owner fails the lookup.
+#
+#   Outputs:  one "<namespace><TAB><selector>" per line, only pairs that
+#             find pods.
+#   Returns:  0 when at least one pair finds pods; 1 otherwise. Then stderr
+#             names every selector tried, or the pod of another owner.
 # ──────────────────────────────────────────────────────────────────────
 release_pod_selectors() {
-  local ns="$1" default sel tried found=0
+  local ns="$1" default tried found=0
   local kargs=() hargs=()
   default=$(selector_for_release) || return 1
   if [ -n "${KUBE_CONTEXT:-}" ]; then
@@ -165,27 +171,58 @@ release_pod_selectors() {
   fi
 
   if [ -n "$(kubectl "${kargs[@]}" get pods -n "$ns" -l "$default" -o name 2>/dev/null)" ]; then
-    printf '%s\n' "$default"
+    printf '%s\t%s\n' "$ns" "$default"
     return 0
   fi
 
   # shortcut: matchLabels only; read matchExpressions when a chart needs it
-  local wl_sels
-  wl_sels=$(helm "${hargs[@]}" get manifest "$RELEASE" -n "$ns" 2>/dev/null \
-    | yq 'select(.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet")
-          | .spec.selector.matchLabels // {}
-          | to_entries | map(.key + "=" + (.value | tostring)) | join(",")' 2>/dev/null \
+  local wl
+  wl=$(helm "${hargs[@]}" get manifest "$RELEASE" -n "$ns" 2>/dev/null \
+    | NS_DEFAULT="$ns" yq 'select(.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet")
+          | (.metadata.namespace // env(NS_DEFAULT)) + "|"
+            + (.spec.selector.matchLabels // {}
+               | to_entries | map(.key + "=" + (.value | tostring)) | join(",")) + "|"
+            + .kind + "|" + (.metadata.name // "")' 2>/dev/null \
     | sort -u || true)
 
   tried="'${default}'"
-  while IFS= read -r sel; do
-    [ -n "$sel" ] && [ "$sel" != "---" ] || continue
+  local wns sel kind name pods owners pod owner rs_lines="" rs_nss="" rs_json seen=""
+  while IFS='|' read -r wns sel kind name; do
+    [ -n "$sel" ] && [ "$wns" != "---" ] || continue
     tried="${tried}, '${sel}'"
-    if [ -n "$(kubectl "${kargs[@]}" get pods -n "$ns" -l "$sel" -o name 2>/dev/null)" ]; then
-      printf '%s\n' "$sel"
-      found=1
+    pods=$(kubectl "${kargs[@]}" get pods -n "$wns" -l "$sel" -o json 2>/dev/null) || continue
+    owners=$(jq -r '.items[] | .metadata.name + "|"
+        + ([.metadata.ownerReferences[]? | select(.controller == true)][0]
+           | if . then .kind + "/" + .name else "none" end)' <<< "$pods" 2>/dev/null) || continue
+    [ -n "$owners" ] || continue
+
+    if [ "$kind" = "Deployment" ] && [ "${rs_nss#*|"$wns"|}" = "$rs_nss" ]; then
+      rs_json=$(kubectl "${kargs[@]}" get rs -n "$wns" -o json 2>/dev/null) || {
+        echo "cannot list replicasets in ns/$wns to check the owner of the release pods" >&2
+        return 1
+      }
+      rs_nss="${rs_nss}|${wns}|"
+      rs_lines="${rs_lines}"$'\n'$(jq -r --arg ns "$wns" '.items[] | $ns + "|" + .metadata.name + "|"
+          + ([.metadata.ownerReferences[]? | select(.controller == true)][0]
+             | if . then .kind + "/" + .name else "none" end)' <<< "$rs_json")
     fi
-  done <<< "$wl_sels"
+
+    while IFS='|' read -r pod owner; do
+      if [ "$kind" = "Deployment" ] && [ "${owner%%/*}" = "ReplicaSet" ]; then
+        grep -Fxq -- "${wns}|${owner#*/}|Deployment/${name}" <<< "$rs_lines" && continue
+      elif [ "$kind" != "Deployment" ] && [ "$owner" = "${kind}/${name}" ]; then
+        continue
+      fi
+      echo "pods of another owner match selector '${sel}' in ns/${wns} (${pod} owned by ${owner}); set an explicit pod selector in the scenario" >&2
+      return 1
+    done <<< "$owners"
+
+    case "$seen" in *"|${wns}|${sel}|"*) ;; *)
+      seen="${seen}|${wns}|${sel}|"
+      printf '%s\t%s\n' "$wns" "$sel"
+      found=1 ;;
+    esac
+  done <<< "$wl"
 
   if [ "$found" -eq 0 ]; then
     echo "no release pods in ns/$ns; tried selectors: $tried (default, then workload matchLabels from helm get manifest)" >&2

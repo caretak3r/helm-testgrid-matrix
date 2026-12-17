@@ -24,8 +24,9 @@ if [ -n "${KUBE_CONTEXT:-}" ]; then
 fi
 
 # Explicit scenario selector wins. Otherwise release_pod_selectors picks the
-# selectors that find the release pods (instance label, then workload
-# matchLabels). SEL holds one selector per line.
+# "<namespace><TAB><selector>" pairs that find the release pods (instance
+# label, then workload matchLabels). PAIRS holds one pair per line; SEL is
+# the text shown in messages.
 explicit_sel=1
 if [ -z "$SEL" ] || [ "$SEL" = "null" ]; then
   explicit_sel=0
@@ -56,25 +57,26 @@ if [ "$explicit_sel" -eq 1 ]; then
     echo "FAIL: no matching pods found in ns/$NS with selector '$SEL' — 0 release pods exist" >&2
     exit 1
   fi
+  PAIRS=$(printf '%s\t%s' "$NS" "$SEL")
 else
   echo "Checking for release-scoped pods in ns/$NS..."
-  if ! SEL=$(release_pod_selectors "$NS"); then
+  if ! PAIRS=$(release_pod_selectors "$NS"); then
     echo "FAIL: 0 release pods exist in ns/$NS" >&2
     exit 1
   fi
-  pod_count=$(while IFS= read -r s; do kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$s" -o name 2>/dev/null; done <<< "$SEL" | wc -l | tr -d ' ')
+  pod_count=$(while IFS=$'\t' read -r pns s; do kubectl "${kubectl_args[@]}" get pods -n "$pns" -l "$s" -o name 2>/dev/null; done <<< "$PAIRS" | wc -l | tr -d ' ')
+  SEL=$(while IFS=$'\t' read -r pns s; do printf '%s in ns/%s\n' "$s" "$pns"; done <<< "$PAIRS")
 fi
 echo "  Found $pod_count release-scoped pod(s) (selector=${SEL//$'\n'/ | })"
 
 show_pods() {
-  local s
-  while IFS= read -r s; do "$@" -l "$s" 2>/dev/null || true; done <<< "$SEL"
+  local pns s
+  while IFS=$'\t' read -r pns s; do "$@" -n "$pns" -l "$s" 2>/dev/null || true; done <<< "$PAIRS"
 }
 
 # Use wait_with_backoff for retry logic with the shared helper. Scenario-derived
 # values flow to the static probe as environment data, never as shell text.
-export CTS_PROBE_NAMESPACE="$NS"
-export CTS_PROBE_SELECTOR="$SEL"
+export CTS_PROBE_SELECTOR="$PAIRS"
 if wait_with_backoff "$RETRIES" "$timeout_sec" -- bash "$SCRIPT_DIR/lib/probe-pods-ready.sh"; then
   echo "PASS: pods Ready in ns/$NS (selector=${SEL//$'\n'/ | })"
   show_pods kubectl "${kubectl_args[@]}" -n "$NS" get pods

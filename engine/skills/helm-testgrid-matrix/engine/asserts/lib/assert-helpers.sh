@@ -344,3 +344,109 @@ count_rendered_docs() {
   fi
   yq '.kind // ""' "$file" 2>/dev/null | grep -Evc '^$|^null$|^---$' || true
 }
+
+# ──────────────────────────────────────────────────────────────────────
+# release_manifest  —  The rendered manifest of the installed release.
+#
+# Usage:  release_manifest <namespace>
+#
+#   RELEASE env var MUST be set. KUBE_CONTEXT, when set, picks the context.
+#
+#   Outputs:  helm get manifest <RELEASE> -n <namespace> (multi-document YAML)
+#   Returns:  0 on success; 1 when RELEASE is unset or helm fails. Then
+#             stderr names the cause.
+# ──────────────────────────────────────────────────────────────────────
+release_manifest() {
+  local ns="${1:-}" hargs=()
+  if [ -z "${RELEASE:-}" ]; then
+    echo "release_manifest: RELEASE is not set" >&2
+    return 1
+  fi
+  [ -z "${KUBE_CONTEXT:-}" ] || hargs+=(--kube-context "$KUBE_CONTEXT")
+  if ! helm "${hargs[@]}" get manifest "$RELEASE" -n "$ns"; then
+    echo "release_manifest: helm get manifest $RELEASE -n $ns failed" >&2
+    return 1
+  fi
+}
+
+# ──────────────────────────────────────────────────────────────────────
+# release_objects  —  Live objects of a release, with or without the
+#                     instance label.
+#
+# Usage:  release_objects <namespace> <Kind[,Kind...]> [json|yaml]
+#
+#   RELEASE env var MUST be set. KUBE_CONTEXT, when set, picks the context.
+#   Kinds are singular Kind names in any case (Deployment, deployment), comma
+#   separated. Short or plural names (deploy, svc, sa) work in step (a) but do
+#   not match the manifest in step (b), which compares the Kind exactly.
+#
+#   Result = union, one entry for each API group + kind + namespace + name, of:
+#     (a) live objects of the kinds in <namespace> that match
+#         selector_for_release, and
+#     (b) live objects of the kinds that the release manifest names, each in
+#         its own metadata.namespace (default <namespace>). A manifest object
+#         that is not live (NotFound) is left out.
+#   Step (b) reads each manifest document with its own apiVersion, so two API
+#   groups with one kind (Istio and Gateway API "Gateway") stay apart.
+#
+#   Outputs:  one List {"apiVersion":"v1","kind":"List","items":[...]}; JSON
+#             by default, YAML when the third argument is "yaml". No objects
+#             gives an empty List; the caller decides if that is a failure.
+#   Returns:  0 on success; 1 when RELEASE is unset, the manifest cannot be
+#             read, or a kubectl call fails (NotFound in (b) is not a failure).
+#             Then stderr names the cause and stdout stays empty.
+# ──────────────────────────────────────────────────────────────────────
+release_objects() {
+  local ns="${1:-}" kinds="${2:-}" fmt="${3:-json}"
+  local sel live manifest docs wanted found="" kargs=()
+  if [ -z "${RELEASE:-}" ]; then
+    echo "release_objects: RELEASE is not set" >&2
+    return 1
+  fi
+  if [ -z "$ns" ] || [ -z "$kinds" ]; then
+    echo "release_objects: usage: release_objects <namespace> <Kind[,Kind...]> [json|yaml]" >&2
+    return 1
+  fi
+  [ -z "${KUBE_CONTEXT:-}" ] || kargs+=(--context "$KUBE_CONTEXT")
+  sel=$(selector_for_release) || return 1
+
+  # shortcut: (a) reads <namespace> only; widen when a chart labels objects in other namespaces
+  if ! live=$(kubectl "${kargs[@]}" get "$kinds" -n "$ns" -l "$sel" -o json); then
+    echo "release_objects: kubectl get $kinds -n $ns -l $sel failed" >&2
+    return 1
+  fi
+  manifest=$(release_manifest "$ns") || return 1
+  wanted=$(printf '%s' "$kinds" | tr '[:upper:]' '[:lower:]')
+  # kubectl rejects -n <ns> for a document with another namespace, so each document
+  # carries its namespace and the call has no -n.
+  docs=$(printf '%s\n' "$manifest" | WANTED="$wanted" NS="$ns" yq -o json -I0 \
+    'select(.kind) | . as $d | select((env(WANTED) | split(",")) | any_c(. == ($d.kind | downcase)))
+     | .metadata.namespace = (.metadata.namespace // strenv(NS))') \
+    || { echo "release_objects: cannot parse the manifest of release $RELEASE" >&2; return 1; }
+  if [ -n "$docs" ]; then
+    if ! found=$(printf '%s\n' "$docs" \
+          | kubectl "${kargs[@]}" get -f - -o json --ignore-not-found); then
+      echo "release_objects: kubectl get of the manifest objects of release $RELEASE failed" >&2
+      return 1
+    fi
+  fi
+
+  # yq reads JSON and YAML; a single object (no List) and an empty reply both work.
+  local live_j found_j list
+  if ! live_j=$(printf '%s\n' "$live" | yq -o json -I0 '.') \
+      || ! found_j=$(printf '%s\n' "$found" | yq -o json -I0 '.'); then
+    echo "release_objects: cannot read the kubectl reply" >&2
+    return 1
+  fi
+  list=$(printf '%s\n%s\n' "$live_j" "$found_j" \
+    | jq -sc '{apiVersion: "v1", kind: "List",
+               items: ([.[] | (.items // [.])[] | select(. != null)]
+                       | unique_by([(.apiVersion // "" | split("/") | if length > 1 then .[0] else "" end),
+                                  .kind, (.metadata.namespace // ""), .metadata.name]))}') \
+    || { echo "release_objects: cannot read the kubectl reply" >&2; return 1; }
+  if [ "$fmt" = "yaml" ]; then
+    printf '%s\n' "$list" | yq -P
+  else
+    printf '%s\n' "$list"
+  fi
+}

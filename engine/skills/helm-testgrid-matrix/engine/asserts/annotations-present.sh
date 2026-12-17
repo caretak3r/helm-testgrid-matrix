@@ -22,11 +22,6 @@ if [ "$ANNS_JSON" = "null" ] || [ -z "$ANNS_JSON" ] || [ "$ANNS_JSON" = "{}" ]; 
   exit 1
 fi
 
-kubectl_args=()
-if [ -n "${KUBE_CONTEXT:-}" ]; then
-  kubectl_args+=(--context "$KUBE_CONTEXT")
-fi
-
 ann_keys()  { printf '%s' "$ANNS_JSON" | jq -r 'keys[]'; }
 ann_value() { printf '%s' "$ANNS_JSON" | jq -r --arg k "$1" '.[$k]'; }
 
@@ -134,10 +129,10 @@ check_live_annotations() {
     query_kinds="deployment,service,configmap,ingress,networkpolicy,serviceaccount,role,rolebinding"
   fi
   local live_yaml
-  # kubectl stderr stays out of the parsed YAML and lands in the assert log.
-  if ! live_yaml=$(kubectl "${kubectl_args[@]}" get "$query_kinds" -n "$NS" \
-        -l "app.kubernetes.io/instance=${RELEASE}" -o yaml); then
-    echo "FAIL: live query failed: kubectl get $query_kinds -n $NS" >&2
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects. The cause of a
+  # failure lands on stderr (the assert log), not in the parsed YAML.
+  if ! live_yaml=$(release_objects "$NS" "$query_kinds" yaml); then
+    echo "FAIL: live query failed: release_objects $query_kinds -n $NS (cause above)" >&2
     return 1
   fi
   obj_count=$(printf '%s' "$live_yaml" | yq '.items | length' 2>/dev/null || echo "0")

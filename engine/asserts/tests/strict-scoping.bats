@@ -245,6 +245,38 @@ STUBEOF
   chmod +x "$STUB_BIN/kubectl"
 }
 
+# Helper: stub helm. `get manifest` prints $HELM_MANIFEST (empty by default),
+# so release_objects has no manifest objects to add to the selector result.
+stub_helm_manifest() {
+  export HELM_MANIFEST="${1:-}"
+  cat > "$STUB_BIN/helm" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "${HELM_MANIFEST:-}"
+STUBEOF
+  chmod +x "$STUB_BIN/helm"
+}
+
+# Helper: stub kubectl for a chart without the instance label: the selector
+# query finds nothing and the manifest object (read with `get -f -`) is live.
+stub_kubectl_unlabelled() {
+  cat > "$STUB_BIN/kubectl" <<'STUBEOF'
+#!/usr/bin/env bash
+case " $* " in
+  *" -f - "*)
+    cat > /dev/null
+    echo '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"plain-dep","labels":{"team":"platform"},"annotations":{"example.com/owner":"platform"}}}' ;;
+  *) echo 'items: []' ;;
+esac
+STUBEOF
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+PLAIN_MANIFEST='apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plain-dep
+spec: {}'
+
 # ═══════════════════════════════════════════════════════════════════════
 # resources-present (live) — release-scoped
 # ═══════════════════════════════════════════════════════════════════════
@@ -774,6 +806,7 @@ EOF
 }
 
 @test "labels-present (live) FAILs when no release objects exist" {
+  stub_helm_manifest
   stub_kubectl_empty
   local s="$TEST_TMPDIR/lbl-live-empty.yaml"
   write_meta_scenario "$s" labels-present labels
@@ -792,6 +825,7 @@ EOF
 }
 
 @test "labels-present (live) queries with the release instance selector" {
+  stub_helm_manifest
   stub_kubectl_recording
   local s="$TEST_TMPDIR/lbl-live-scoped.yaml"
   write_meta_scenario "$s" labels-present labels
@@ -803,6 +837,7 @@ EOF
 }
 
 @test "labels-present (live) falls back to product.release when RELEASE is unset" {
+  stub_helm_manifest
   stub_kubectl_recording
   unset RELEASE
   local s="$TEST_TMPDIR/lbl-live-fallback.yaml"
@@ -815,6 +850,7 @@ EOF
 }
 
 @test "annotations-present (live) FAILs when no release objects exist" {
+  stub_helm_manifest
   stub_kubectl_empty
   local s="$TEST_TMPDIR/ann-live-empty.yaml"
   write_meta_scenario "$s" annotations-present annotations
@@ -833,6 +869,7 @@ EOF
 }
 
 @test "annotations-present (live) queries with the release instance selector" {
+  stub_helm_manifest
   stub_kubectl_recording
   local s="$TEST_TMPDIR/ann-live-scoped.yaml"
   write_meta_scenario "$s" annotations-present annotations
@@ -841,4 +878,70 @@ EOF
   [[ "$output" == *"PASS: all 1 live objects"* ]]
   run grep -c -- "-l app.kubernetes.io/instance=test-release" "$KUBECTL_ARGS_LOG"
   [ "$output" -eq 1 ]
+}
+
+@test "labels-present (live) checks an object that has no instance label (found from the manifest)" {
+  stub_kubectl_unlabelled
+  stub_helm_manifest "$PLAIN_MANIFEST"
+  local s="$TEST_TMPDIR/lbl-live-plain.yaml"
+  write_meta_scenario "$s" labels-present labels
+  run_assert "labels-present.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: all 1 live objects"* ]]
+}
+
+@test "labels-present (live) FAILs on a manifest object that lacks the label" {
+  stub_kubectl_unlabelled
+  stub_helm_manifest "$PLAIN_MANIFEST"
+  local s="$TEST_TMPDIR/lbl-live-plain-missing.yaml"
+  write_meta_scenario "$s" labels-present labels
+  yq -i '.asserts[0].labels = {"team": "other"}' "$s"
+  run_assert "labels-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"missing label 'team=other' on Deployment/plain-dep"* ]]
+}
+
+@test "labels-present (live) FAILs with the cause when helm cannot read the release" {
+  stub_kubectl_unlabelled
+  printf '#!/usr/bin/env bash\necho "Error: release: not found" >&2\nexit 1\n' > "$STUB_BIN/helm"
+  chmod +x "$STUB_BIN/helm"
+  local s="$TEST_TMPDIR/lbl-live-helm-fail.yaml"
+  write_meta_scenario "$s" labels-present labels
+  run_assert "labels-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed"* ]]
+}
+
+@test "annotations-present (live) checks an object that has no instance label (found from the manifest)" {
+  stub_kubectl_unlabelled
+  stub_helm_manifest "$PLAIN_MANIFEST"
+  local s="$TEST_TMPDIR/ann-live-plain.yaml"
+  write_meta_scenario "$s" annotations-present annotations
+  run_assert "annotations-present.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: all 1 live objects"* ]]
+}
+
+@test "annotations-present (live) FAILs on a manifest object that lacks the annotation" {
+  stub_kubectl_unlabelled
+  stub_helm_manifest "$PLAIN_MANIFEST"
+  local s="$TEST_TMPDIR/ann-live-plain-missing.yaml"
+  write_meta_scenario "$s" annotations-present annotations
+  yq -i '.asserts[0].annotations = {"example.com/owner": "other"}' "$s"
+  run_assert "annotations-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"missing annotation 'example.com/owner=other' on Deployment/plain-dep"* ]]
+}
+
+@test "annotations-present (live) FAILs with the cause when helm cannot read the release" {
+  stub_kubectl_unlabelled
+  printf '#!/usr/bin/env bash\necho "Error: release: not found" >&2\nexit 1\n' > "$STUB_BIN/helm"
+  chmod +x "$STUB_BIN/helm"
+  local s="$TEST_TMPDIR/ann-live-helm-fail.yaml"
+  write_meta_scenario "$s" annotations-present annotations
+  run_assert "annotations-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed"* ]]
 }

@@ -21,7 +21,7 @@ product:
   release: sample
   namespace: sample
   set:
-    gke.workloadIdentity.enabled: "true"
+    gke.workloadIdentity.enabled: true
     gke.workloadIdentity.gcpServiceAccount: "<REPLACE_WITH_GCP_SA_EMAIL>"
 asserts:
   - type: helm-status-deployed

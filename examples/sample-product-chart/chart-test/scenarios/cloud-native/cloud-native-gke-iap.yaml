@@ -20,10 +20,10 @@ product:
   release: sample
   namespace: sample
   set:
-    gke.iap.enabled: "true"
+    gke.iap.enabled: true
     gke.iap.oauthClientId: "<REPLACE_WITH_OAUTH_CLIENT_ID>"
     gke.iap.oauthClientSecret: "<REPLACE_WITH_OAUTH_CLIENT_SECRET>"
-    ingress.enabled: "true"
+    ingress.enabled: true
 asserts:
   - type: helm-status-deployed
     release: sample

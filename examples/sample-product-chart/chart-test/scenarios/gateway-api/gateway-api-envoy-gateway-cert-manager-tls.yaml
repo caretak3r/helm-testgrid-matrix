@@ -46,7 +46,7 @@ product:
   set:
     image.repository: "public.ecr.aws/nginx/nginx"
     image.tag: "1.27-alpine"
-    gatewayRoute.enabled: "true"
+    gatewayRoute.enabled: true
     gatewayRoute.parentRef.name: "sample-gw"
     gatewayRoute.parentRef.sectionName: "https"
 asserts:

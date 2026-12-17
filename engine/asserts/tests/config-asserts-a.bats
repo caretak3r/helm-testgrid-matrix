@@ -774,6 +774,95 @@ EOF
   [ "$all_match" = "true" ]
 }
 
+# live source: the objects come from the release manifest, not the instance label.
+# The kubectl stub answers `get -f -` with the objects of $LIVE_OBJECTS whose kind
+# is in the stdin documents; any other `get` (a label lookup) finds nothing.
+stub_live_objects() {
+  local bin="$TEST_TMPDIR/bin"
+  export TEST_TMPDIR
+  mkdir -p "$bin"
+  printf '%s\n' "$1" > "$TEST_TMPDIR/live-objects.json"
+  printf '%s\n' "$2" > "$TEST_TMPDIR/live-manifest.yaml"
+  cat > "$bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" -f "*)
+    kinds=$(jq -sc '[.[].kind]')
+    jq -c --argjson k "$kinds" '{apiVersion: "v1", kind: "List", items: [.[] | select(.kind as $x | $k | index($x))]}' \
+      "$TEST_TMPDIR/live-objects.json" ;;
+  *) echo '{"apiVersion":"v1","kind":"List","items":[]}' ;;
+esac
+STUB
+  cat > "$bin/helm" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${HELM_FAIL:-}" ] || { echo "Error: release: not found" >&2; exit 1; }
+cat "$TEST_TMPDIR/live-manifest.yaml"
+STUB
+  chmod +x "$bin/kubectl" "$bin/helm"
+  export PATH="$bin:$PATH"
+}
+
+# run_live_scenario <assert type> <expect_present> — live source, release test-release, namespace sample.
+run_live_scenario() {
+  local s="$TEST_TMPDIR/live-$1.yaml"
+  {
+    printf 'id: live-%s\nname: live %s\ncluster:\n  provider: kind\n' "$1" "$1"
+    printf 'product:\n  chart: %s\n  release: test-release\n  namespace: sample\n' "$TEST_TMPDIR"
+    printf 'asserts:\n  - type: %s\n    namespace: sample\n    source: live\n    expect_present: %s\n' "$1" "$2"
+  } > "$s"
+  run_assert "$1.sh" "$s"
+}
+
+# The live objects of a web release, none with an instance label. $1 and $2 are the
+# namespaces of the PDB and of the Deployment.
+pdb_web_objects() {
+  jq -nc --arg p "$1" --arg d "$2" '[
+    {apiVersion: "policy/v1", kind: "PodDisruptionBudget", metadata: {name: "web", namespace: $p},
+     spec: {selector: {matchLabels: {app: "web"}}}},
+    {apiVersion: "apps/v1", kind: "Deployment", metadata: {name: "web", namespace: $d},
+     spec: {template: {metadata: {labels: {app: "web"}}}}}]'
+}
+pdb_web_manifest() {
+  printf 'apiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: web\n  namespace: %s\n---\n' "$1"
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n  namespace: %s\n' "$2"
+}
+
+@test "pdb-present: live source finds a release PDB that has no instance label" {
+  stub_live_objects "$(pdb_web_objects sample sample)" "$(pdb_web_manifest sample sample)"
+  run_live_scenario pdb-present true
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: PodDisruptionBudget web selects release workload test-release"* ]]
+}
+
+@test "pdb-present: live source FAILs when expect_present=false and the release has a PDB without instance label" {
+  stub_live_objects "$(pdb_web_objects sample sample)" "$(pdb_web_manifest sample sample)"
+  run_live_scenario pdb-present false
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: unexpected PodDisruptionBudget present for release test-release"* ]]
+}
+
+@test "pdb-present: live source FAILs with the cause when helm get manifest fails" {
+  stub_live_objects "$(pdb_web_objects sample sample)" "$(pdb_web_manifest sample sample)"
+  HELM_FAIL=1 run_live_scenario pdb-present true
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects poddisruptionbudget -n sample"* ]]
+}
+
+@test "pdb-present: live source does not use a release PDB of another namespace" {
+  stub_live_objects "$(pdb_web_objects other sample)" "$(pdb_web_manifest other sample)"
+  run_live_scenario pdb-present true
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: no PodDisruptionBudget found in namespace sample"* ]]
+}
+
+@test "pdb-present: live source does not match a PDB with a workload of another namespace" {
+  stub_live_objects "$(pdb_web_objects sample other)" "$(pdb_web_manifest sample other)"
+  run_live_scenario pdb-present true
+  [ $status -ne 0 ]
+  [[ "$output" == *"none select the release test-release workload"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # hpa-present: positive PASS & scaleTargetRef exact matching
 # ═══════════════════════════════════════════════════════════════════════
@@ -886,4 +975,54 @@ EOF
   run_assert "hpa-present.sh" "$s"
   [ $status -ne 0 ]
   [[ "$output" == *"FAIL"* ]] || [[ "$output" == *"does not point"* ]]
+}
+
+# live source: the objects come from the release manifest, not the instance label
+# (stub_live_objects and run_live_scenario are defined with the pdb-present cases).
+# $1 and $2 are the namespaces of the HPA and of the Deployment.
+hpa_web_objects() {
+  jq -nc --arg h "$1" --arg d "$2" '[
+    {apiVersion: "autoscaling/v2", kind: "HorizontalPodAutoscaler", metadata: {name: "web", namespace: $h},
+     spec: {scaleTargetRef: {kind: "Deployment", name: "web"}, minReplicas: 2, maxReplicas: 5}},
+    {apiVersion: "apps/v1", kind: "Deployment", metadata: {name: "web", namespace: $d}}]'
+}
+hpa_web_manifest() {
+  printf 'apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: web\n  namespace: %s\n---\n' "$1"
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n  namespace: %s\n' "$2"
+}
+
+@test "hpa-present: live source finds a release HPA that has no instance label" {
+  stub_live_objects "$(hpa_web_objects sample sample)" "$(hpa_web_manifest sample sample)"
+  run_live_scenario hpa-present true
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: HPA web targets release workload Deployment/web"* ]]
+}
+
+@test "hpa-present: live source FAILs when expect_present=false and the release has an HPA without instance label" {
+  stub_live_objects "$(hpa_web_objects sample sample)" "$(hpa_web_manifest sample sample)"
+  run_live_scenario hpa-present false
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: unexpected HorizontalPodAutoscaler present for release test-release"* ]]
+}
+
+@test "hpa-present: live source FAILs with the cause when helm get manifest fails" {
+  stub_live_objects "$(hpa_web_objects sample sample)" "$(hpa_web_manifest sample sample)"
+  HELM_FAIL=1 run_live_scenario hpa-present true
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects horizontalpodautoscaler -n sample"* ]]
+}
+
+@test "hpa-present: live source does not use a release HPA of another namespace" {
+  stub_live_objects "$(hpa_web_objects other sample)" "$(hpa_web_manifest other sample)"
+  run_live_scenario hpa-present true
+  [ $status -ne 0 ]
+  [[ "$output" == *"FAIL: no HorizontalPodAutoscaler found in namespace sample"* ]]
+}
+
+@test "hpa-present: live source does not match an HPA with a workload of another namespace" {
+  stub_live_objects "$(hpa_web_objects sample other)" "$(hpa_web_manifest sample other)"
+  run_live_scenario hpa-present true
+  [ $status -ne 0 ]
+  [[ "$output" == *"does not point at a release workload"* ]]
 }

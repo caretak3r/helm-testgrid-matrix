@@ -25,11 +25,6 @@ if [ "$EXPECT_PRESENT" != "true" ] && [ "$EXPECT_PRESENT" != "false" ]; then
   exit 1
 fi
 
-kubectl_args=()
-if [ -n "${KUBE_CONTEXT:-}" ]; then
-  kubectl_args+=(--context "$KUBE_CONTEXT")
-fi
-
 rendered_file=""
 # shellcheck disable=SC2329
 cleanup() { [ -n "$rendered_file" ] && [ -f "$rendered_file" ] && rm -f "$rendered_file"; return 0; }
@@ -168,17 +163,25 @@ check_rendered_pdb() {
 }
 
 check_live_pdb() {
-  local release_sel="app.kubernetes.io/instance=${RELEASE}"
-
-  # Get all PDBs in namespace
+  # Get the PDBs of the release
   local pdb_yaml
-  pdb_yaml=$(kubectl "${kubectl_args[@]}" get pdb -n "$NS" -o yaml 2>/dev/null || echo "items: []")
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
+  if ! pdb_yaml=$(release_objects "$NS" "poddisruptionbudget" yaml); then
+    echo "FAIL: live query failed: release_objects poddisruptionbudget -n $NS (cause above)" >&2
+    return 1
+  fi
+  # A PDB selects pods in its own namespace: keep only the PDBs in $NS.
+  pdb_yaml=$(printf '%s' "$pdb_yaml" | NS="$NS" yq '.items |= map(select(.metadata.namespace == strenv(NS)))')
   local pdb_count; pdb_count=$(printf '%s' "$pdb_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   # Get release workload pod template labels for selector matching
   local workload_labels="{}"
   local dep_yaml
-  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy -n "$NS" -l "$release_sel" -o yaml 2>/dev/null || echo "items: []")
+  if ! dep_yaml=$(release_objects "$NS" "deployment" yaml); then
+    echo "FAIL: live query failed: release_objects deployment -n $NS (cause above)" >&2
+    return 1
+  fi
+  dep_yaml=$(printf '%s' "$dep_yaml" | NS="$NS" yq '.items |= map(select(.metadata.namespace == strenv(NS)))')
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
   if [ "$dep_count" -gt 0 ]; then
     workload_labels=$(printf '%s' "$dep_yaml" | yq '.items[0].spec.template.metadata.labels // {}' -o json 2>/dev/null || echo "{}")
@@ -190,24 +193,14 @@ check_live_pdb() {
       return 1
     fi
 
-    # Check each PDB: it must have the release instance label AND its
-    # spec.selector must actually match release workload pod labels.
+    # Check each release PDB: its spec.selector must actually match release
+    # workload pod labels.
     local di=0 found_matching_pdb=0
     while [ "$di" -lt "$pdb_count" ]; do
       local pdb_name
       pdb_name=$(printf '%s' "$pdb_yaml" | yq ".items[$di].metadata.name // \"\"" 2>/dev/null || echo "")
 
-      # Check release scope via metadata labels
-      local pdb_labels
-      pdb_labels=$(printf '%s' "$pdb_yaml" | yq ".items[$di].metadata.labels // {}" -o json 2>/dev/null || echo "{}")
-      local instance_label
-      instance_label=$(printf '%s' "$pdb_labels" | jq -r '.["app.kubernetes.io/instance"] // ""' 2>/dev/null || echo "")
-
-      if [ "$instance_label" != "$RELEASE" ]; then
-        di=$((di + 1)); continue
-      fi
-
-      # PDB has the release instance label — now verify spec.selector matches
+      # Verify spec.selector matches
       local pdb_sel
       pdb_sel=$(printf '%s' "$pdb_yaml" | yq ".items[$di].spec.selector.matchLabels // {}" -o json 2>/dev/null || echo "{}")
 
@@ -230,21 +223,8 @@ check_live_pdb() {
       return 1
     fi
   else
-    # expect_present=false: check if any PDB is release-scoped
-    local di=0 found_any=0
-    while [ "$di" -lt "$pdb_count" ]; do
-      local pdb_labels
-      pdb_labels=$(printf '%s' "$pdb_yaml" | yq ".items[$di].metadata.labels // {}" -o json 2>/dev/null || echo "{}")
-      local instance_label
-      instance_label=$(printf '%s' "$pdb_labels" | jq -r '.["app.kubernetes.io/instance"] // ""' 2>/dev/null || echo "")
-      if [ "$instance_label" = "$RELEASE" ]; then
-        found_any=1
-        break
-      fi
-      di=$((di + 1))
-    done
-
-    if [ "$found_any" -eq 1 ]; then
+    # expect_present=false: any returned PDB is a release PDB
+    if [ "$pdb_count" -gt 0 ]; then
       echo "FAIL: unexpected PodDisruptionBudget present for release $RELEASE" >&2
       return 1
     fi

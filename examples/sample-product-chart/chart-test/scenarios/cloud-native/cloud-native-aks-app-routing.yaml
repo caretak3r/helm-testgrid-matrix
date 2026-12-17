@@ -17,9 +17,9 @@ product:
   release: sample
   namespace: sample
   set:
-    aks.appRouting.enabled: "true"
+    aks.appRouting.enabled: true
     aks.appRouting.dnsZoneResourceGroup: "<REPLACE_WITH_DNS_RG>"
-    ingress.enabled: "true"
+    ingress.enabled: true
     ingress.className: "webapprouting.kubernetes.azure.com"
     ingress.hosts[0].host: "<REPLACE_WITH_HOSTNAME>"
 asserts:

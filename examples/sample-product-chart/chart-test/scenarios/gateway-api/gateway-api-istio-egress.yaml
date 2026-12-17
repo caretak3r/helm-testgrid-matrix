@@ -86,7 +86,7 @@ product:
   set:
     image.repository: "public.ecr.aws/nginx/nginx"
     image.tag: "1.27-alpine"
-    mesh.inject: "true"
+    mesh.inject: true
 asserts:
   - type: helm-status-deployed
     release: istio-base

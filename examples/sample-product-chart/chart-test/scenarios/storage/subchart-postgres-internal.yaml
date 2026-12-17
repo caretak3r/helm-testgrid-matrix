@@ -11,7 +11,7 @@ product:
   release: sample
   namespace: sample
   set:
-    postgres.enabled: "true"
+    postgres.enabled: true
   subcharts: {postgres: internal}
 asserts:
   - {type: helm-status-deployed, release: sample, namespace: sample}

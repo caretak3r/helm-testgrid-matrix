@@ -42,8 +42,8 @@ product:
   release: sample
   namespace: sample
   set:
-    darkroom.enabled: "true"
-    darkroom.persistence.enabled: "true"
+    darkroom.enabled: true
+    darkroom.persistence.enabled: true
     darkroom.persistence.storageClassName: "ebs-sc"
     darkroom.persistence.accessMode: "ReadWriteOnce"
     darkroom.persistence.size: "10Gi"

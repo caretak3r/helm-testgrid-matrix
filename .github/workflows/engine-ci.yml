@@ -22,11 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The suite is hermetic: no cluster is created and CTS_BATS_REAL_CLUSTERS is
+      # The suite step is hermetic: no cluster is created and CTS_BATS_REAL_CLUSTERS is
       # deliberately left unset. kind/helm/kubectl/yq are still needed as *binaries* —
       # several tests shell out to `kind version -q` and `helm template` and would
       # silently skip themselves if the binary were missing. Real-cluster tests are
-      # gated behind CTS_BATS_REAL_CLUSTERS=1 and skip here.
+      # gated behind CTS_BATS_REAL_CLUSTERS=1 and skip in that step. The one live
+      # step ("Run bats (live dispatch, real kind clusters)") creates kind clusters.
       - name: Install bats
         run: sudo apt-get update && sudo apt-get install -y bats
 
@@ -78,6 +79,9 @@ jobs:
 
       - name: Run bats (engine scripts)
         run: bats -r engine/scripts/tests
+
+      - name: Run bats (live dispatch, real kind clusters)
+        run: CTS_BATS_REAL_CLUSTERS=1 bats engine/scripts/tests/curated-live-dispatch.bats
 
       - name: Run bats (assert runners)
         run: bats -r engine/asserts/tests

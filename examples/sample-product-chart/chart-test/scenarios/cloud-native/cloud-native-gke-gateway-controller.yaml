@@ -21,9 +21,9 @@ product:
   release: sample
   namespace: sample
   set:
-    gke.gatewayController.enabled: "true"
+    gke.gatewayController.enabled: true
     gke.gatewayController.gatewayClassName: "gke-l7-global-external-managed"
-    gatewayRoute.enabled: "true"
+    gatewayRoute.enabled: true
 asserts:
   - type: helm-status-deployed
     release: sample

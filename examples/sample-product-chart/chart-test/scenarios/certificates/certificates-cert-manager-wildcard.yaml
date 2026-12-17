@@ -29,7 +29,7 @@ product:
   release: sample
   namespace: sample
   set:
-    tls.enabled: "false"
+    tls.enabled: false
 asserts:
   - type: helm-status-deployed
     release: sample

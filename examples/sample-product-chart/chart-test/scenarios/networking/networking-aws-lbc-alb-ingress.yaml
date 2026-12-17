@@ -39,7 +39,7 @@ product:
   release: sample
   namespace: sample
   set:
-    ingress.enabled: "true"
+    ingress.enabled: true
     ingress.className: "alb"
     ingress.annotations.alb.ingress.kubernetes.io/scheme: "internet-facing"
     ingress.annotations.alb.ingress.kubernetes.io/target-type: "ip"

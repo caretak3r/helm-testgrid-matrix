@@ -21,11 +21,6 @@ if [ "$SCHEME" != "https-only" ] && [ "$SCHEME" != "allow-http" ]; then
   exit 1
 fi
 
-kubectl_args=()
-if [ -n "${KUBE_CONTEXT:-}" ]; then
-  kubectl_args+=(--context "$KUBE_CONTEXT")
-fi
-
 rendered_file=""
 # shellcheck disable=SC2329  # invoked via trap
 cleanup() { [ -n "$rendered_file" ] && [ -f "$rendered_file" ] && rm -f "$rendered_file"; return 0; }
@@ -147,10 +142,11 @@ check_rendered_scheme() {
 check_live_scheme() {
   local http_violations=0 http_found=0 objects_examined=0
 
-  # Check Service — release-scoped. kubectl stderr lands in the assert log.
+  # Check Service — release-scoped. The cause of a failed query lands in the assert log.
   local svc_yaml
-  if ! svc_yaml=$(kubectl "${kubectl_args[@]}" get svc -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml); then
-    echo "FAIL: live query failed: kubectl get svc -n $NS" >&2
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
+  if ! svc_yaml=$(release_objects "$NS" "service" yaml); then
+    echo "FAIL: live query failed: release_objects service -n $NS (cause above)" >&2
     return 1
   fi
   local svc_count; svc_count=$(printf '%s' "$svc_yaml" | yq '.items | length' 2>/dev/null || echo "0")
@@ -168,8 +164,8 @@ check_live_scheme() {
 
   # Check Deployment container ports — release-scoped
   local dep_yaml
-  if ! dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml); then
-    echo "FAIL: live query failed: kubectl get deploy -n $NS" >&2
+  if ! dep_yaml=$(release_objects "$NS" "deployment" yaml); then
+    echo "FAIL: live query failed: release_objects deployment -n $NS (cause above)" >&2
     return 1
   fi
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
@@ -187,8 +183,8 @@ check_live_scheme() {
 
   # Check Ingress — release-scoped
   local ing_yaml
-  if ! ing_yaml=$(kubectl "${kubectl_args[@]}" get ingress -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml); then
-    echo "FAIL: live query failed: kubectl get ingress -n $NS" >&2
+  if ! ing_yaml=$(release_objects "$NS" "ingress" yaml); then
+    echo "FAIL: live query failed: release_objects ingress -n $NS (cause above)" >&2
     return 1
   fi
   local ing_count; ing_count=$(printf '%s' "$ing_yaml" | yq '.items | length' 2>/dev/null || echo "0")

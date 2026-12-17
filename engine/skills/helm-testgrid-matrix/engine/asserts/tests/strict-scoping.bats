@@ -539,6 +539,63 @@ EOF
   [[ "$output" == *"FAIL: live query failed"* ]]
 }
 
+# A Service that is only in the release manifest (no instance label), on port 80.
+write_scheme_plain_service() {
+  jq -nc '[{apiVersion: "v1", kind: "Service", metadata: {name: "plain-svc", namespace: "sample"},
+            spec: {ports: [{port: 80}]}}]' > "$TEST_TMPDIR/live.json"
+  stub_kubectl_manifest_only "$TEST_TMPDIR/live.json"
+  stub_helm_manifest 'apiVersion: v1
+kind: Service
+metadata:
+  name: plain-svc'
+}
+
+write_scheme_live_scenario() {
+  cat > "$1" <<EOF
+id: scheme-live-unlabelled
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: scheme-enforced
+    namespace: sample
+    source: live
+    scheme: $2
+EOF
+}
+
+@test "scheme-enforced (live) allow-http finds a port 80 Service that has no instance label (found from the manifest)" {
+  write_scheme_plain_service
+  local s="$TEST_TMPDIR/scheme-live-plain-allow.yaml"
+  write_scheme_live_scenario "$s" allow-http
+  run_assert "scheme-enforced.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: HTTP port 80 found in live objects (1 instance(s)), scheme=allow-http"* ]]
+}
+
+@test "scheme-enforced (live) https-only FAILs on a port 80 Service that has no instance label" {
+  write_scheme_plain_service
+  local s="$TEST_TMPDIR/scheme-live-plain-https.yaml"
+  write_scheme_live_scenario "$s" https-only
+  run_assert "scheme-enforced.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"HTTP port 80 on Service/plain-svc"* ]]
+}
+
+@test "scheme-enforced (live) FAILs with the cause when helm cannot read the release" {
+  write_scheme_plain_service
+  stub_helm_fails
+  local s="$TEST_TMPDIR/scheme-live-helm-fails.yaml"
+  write_scheme_live_scenario "$s" https-only
+  run_assert "scheme-enforced.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects service -n sample"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # security-context (live) — release-scoped
 # ═══════════════════════════════════════════════════════════════════════

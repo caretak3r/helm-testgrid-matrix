@@ -7,12 +7,15 @@ and dashboard rebuild from ``engine/scripts/build-dashboard.sh``.
 
 Loop (observable behavior):
   1. Run verify.sh; if non-zero, abort with non-zero exit (no cluster-up).
-  2. Default: run cluster-up.sh once with validated CLUSTER_NAME; all
-     scenarios share that cluster. With --isolate, steps 2 and 7 run around
-     each scenario run instead (and around each fix-loop re-run).
+  2. Default (--isolate): steps 2 and 7 run around each scenario run (and
+     around each fix-loop re-run), so a result cannot depend on an earlier
+     scenario. This is slower: one cluster start for each run. With
+     --shared-cluster, run cluster-up.sh once with validated CLUSTER_NAME;
+     all scenarios share that cluster. This is faster, but a result can
+     depend on an earlier scenario.
   3. Discover scenarios for --suite or all.
   4. Per scenario in catalog order:
-     a. Run via run-scenario.sh (on the shared cluster unless --isolate).
+     a. Run via run-scenario.sh (on the shared cluster with --shared-cluster).
      b. PASS → record, continue.
      c. FAIL (unless --no-fix) → bounded fix sub-loop using recommendations
         + fix_cmd via CTS_LLM_CMD, up to --max-fix-attempts.
@@ -20,7 +23,8 @@ Loop (observable behavior):
   5. Rebuild dashboard every --rebuild-interval scenarios + once at the end.
   6. Print summary.
   7. Cluster-down.sh in a finally block unless --keep-cluster. With
-     --isolate and --keep-cluster only the cluster of the last scenario stays.
+     --keep-cluster only the cluster of the last scenario stays; with
+     --shared-cluster and --keep-cluster the shared cluster stays.
 """
 
 from __future__ import annotations
@@ -165,7 +169,7 @@ def _run_dispatch_scenario(
 
 
 class _ScenarioClusters:
-    """Per-run cluster lifecycle for ``--isolate``: one cluster per scenario run."""
+    """Per-run cluster lifecycle (default): one cluster per scenario run."""
 
     def __init__(self, env: dict[str, str]) -> None:
         self._env = env
@@ -257,7 +261,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     cluster_name: str = "helm-testgrid-matrix-default",
     backend: str = "kind",
     keep_cluster: bool = False,
-    isolate: bool = False,
+    isolate: bool = True,
     project_dir: str | None = None,
     reports_dir: str | None = None,
 ) -> None:
@@ -265,8 +269,9 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
     Orchestrates verify → cluster up → discover → per-scenario run
     (with bounded fix loop) → progressive dashboard rebuild → summary
-    → cluster teardown. All scenarios share one cluster unless *isolate*
-    gives each scenario run (and each fix-loop re-run) its own cluster.
+    → cluster teardown. By default (*isolate*) each scenario run (and each
+    fix-loop re-run) gets its own cluster; with ``isolate=False`` all
+    scenarios share one cluster.
 
     Exit codes: 0 when every scenario ended PASS, SKIP or (cloud) AUTHORED;
     1 when any scenario ended FAIL, INTERRUPTED or without a result.yaml
@@ -357,7 +362,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
     @contextmanager
     def _cluster_for_run() -> Iterator[None]:
-        # --isolate: a new cluster per run; the last scenario's last run may stay (--keep-cluster)
+        # default: a new cluster per run; the last scenario's last run may stay (--keep-cluster)
         if isolate:
             with clusters.lease(keep=keep_cluster and scenario_index == total):
                 yield

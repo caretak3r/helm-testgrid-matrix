@@ -40,3 +40,30 @@ run_verify() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"Cluster providers found: kind, k3d."* ]]
 }
+
+@test "verify.sh with VERIFY_TOOLS_ONLY=1 checks tools and lints no project" {
+  stub_tools kind kubectl helm yq jq docker
+  PATH="$STUBS:/usr/bin:/bin" VERIFY_TOOLS_ONLY=1 CONSUMER_PROJECT_DIR="$BATS_TEST_TMPDIR" \
+    run "$BASH" "$SCRIPTS_DIR/verify.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK: all required tools are installed"* ]]
+  [[ "$output" != *"Linting consumer asserts"* ]]
+}
+
+@test "verify.sh with VERIFY_TOOLS_ONLY=1 still exits 1 when a tool is missing" {
+  stub_tools kind kubectl helm jq docker
+  # PATH is only the stub dir (plus dirname), so a yq in /usr/bin cannot hide the gap.
+  ln -s "$(command -v dirname)" "$STUBS/dirname"
+  PATH="$STUBS" VERIFY_TOOLS_ONLY=1 run "$BASH" "$SCRIPTS_DIR/verify.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"MISSING: yq"* ]]
+}
+
+@test "verify.sh with VERIFY_TOOLS_ONLY=0 still runs the full check" {
+  stub_tools kind kubectl helm yq jq docker
+  PATH="$STUBS:/usr/bin:/bin" VERIFY_TOOLS_ONLY=0 CONSUMER_PROJECT_DIR=/nonexistent \
+    run "$BASH" "$SCRIPTS_DIR/verify.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK: all required tools are installed"* ]]
+  [[ "$output" == *"Linting consumer asserts"* ]]
+}

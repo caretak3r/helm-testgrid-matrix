@@ -52,7 +52,9 @@ run_verify() {
 
 @test "verify.sh with VERIFY_TOOLS_ONLY=1 still exits 1 when a tool is missing" {
   stub_tools kind kubectl helm jq docker
-  PATH="$STUBS:/usr/bin:/bin" VERIFY_TOOLS_ONLY=1 run "$BASH" "$SCRIPTS_DIR/verify.sh"
+  # PATH is only the stub dir (plus dirname), so a yq in /usr/bin cannot hide the gap.
+  ln -s "$(command -v dirname)" "$STUBS/dirname"
+  PATH="$STUBS" VERIFY_TOOLS_ONLY=1 run "$BASH" "$SCRIPTS_DIR/verify.sh"
   [ "$status" -eq 1 ]
   [[ "$output" == *"MISSING: yq"* ]]
 }

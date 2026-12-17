@@ -78,6 +78,11 @@ providers=""
 [ $have_k3d -eq 1 ] && providers="${providers:+$providers, }k3d"
 echo "OK: all required tools are installed (kubectl, helm, yq, jq). Cluster providers found: $providers."
 
+# `htm doctor` sets this: report the tool check only, lint no project.
+if [ -n "${VERIFY_TOOLS_ONLY:-}" ]; then
+  exit 0
+fi
+
 # ── Consumer assert linting (Area E §3.E.3) ──
 CUSTOM_ASSERT_LINTER="$SCRIPT_DIR/check-custom-assertions.sh"
 if [ -x "$CUSTOM_ASSERT_LINTER" ]; then

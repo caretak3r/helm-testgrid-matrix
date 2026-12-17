@@ -815,6 +815,26 @@ def check_cmd_wrapper(
     )
 
 
+# -- doctor (fy2.21 — prerequisite check only) -------------------------------
+
+
+@app.command(
+    name="doctor",
+    help="Check that the required tools (kubectl, helm, yq, jq, kind or k3d) are "
+    "installed. Needs no project and creates no cluster.",
+)
+def doctor_cmd_wrapper() -> None:
+    """Run the prerequisite check that ``test`` runs first, and nothing else.
+
+    Prints the result of engine/scripts/verify.sh (tools check only) and exits
+    with its exit code: 0 when all tools are present, 1 when one is missing.
+    It does not check Docker, the cluster, the chart or any scenario.
+    """
+    from helm_testgrid_matrix.commands.doctor_cmd import doctor_cmd as _doctor_impl
+
+    _doctor_impl()
+
+
 # -- test (F-HST-1 — agentic full-matrix test loop) -----------------------------
 
 

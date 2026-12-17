@@ -29,7 +29,7 @@ htm() { uv run --project <engine-clone>/engine/testgrid helm-testgrid-matrix "$@
 To check the prerequisites, run this command:
 
 ```bash
-bash <engine-clone>/engine/scripts/verify.sh
+htm doctor
 ```
 
 On a host that has kind and k3d, it prints this line:

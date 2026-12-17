@@ -32,11 +32,6 @@ ANNOTATIONS_JSON=$(yq ".asserts[$IDX].annotations // {}" -o json "$SCENARIO")
 # Cloud-identity keys to check for absence (used when expect_present=false)
 IDENTITY_KEYS_JSON=$(yq ".asserts[$IDX].identity_keys // []" -o json "$SCENARIO")
 
-kubectl_args=()
-if [ -n "${KUBE_CONTEXT:-}" ]; then
-  kubectl_args+=(--context "$KUBE_CONTEXT")
-fi
-
 rendered_file=""
 # shellcheck disable=SC2329  # invoked via trap
 cleanup() { [ -n "$rendered_file" ] && [ -f "$rendered_file" ] && rm -f "$rendered_file"; return 0; }
@@ -149,8 +144,12 @@ check_live_sa_annotations() {
   local sa_count=0 fail_count=0
 
   # Get ServiceAccounts — release-scoped, excluding the auto-created "default"
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
   local sa_yaml
-  sa_yaml=$(kubectl "${kubectl_args[@]}" get sa -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml 2>/dev/null || echo "items: []")
+  if ! sa_yaml=$(release_objects "$NS" "serviceaccount" yaml); then
+    echo "FAIL: live query failed: release_objects serviceaccount -n $NS (cause above)" >&2
+    return 1
+  fi
   sa_count=$(printf '%s' "$sa_yaml" | yq '[.items[] | select(.metadata.name != "default")] | length' 2>/dev/null || echo "0")
 
   if [ "$EXPECT_PRESENT" = "true" ] && [ "$sa_count" -eq 0 ]; then

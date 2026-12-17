@@ -13,30 +13,45 @@ setup() {
   mkdir -p "$STUB_BIN"
   export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
   export LIVE_YAML="$TEST_TMPDIR/live.yaml"
+  cat > "$STUB_BIN/helm" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${HELM_FAIL:-}" ] || { echo "Error: release: not found" >&2; exit 1; }
+printf '%s\n' "${HELM_MANIFEST:-}"
+STUB
   cat > "$STUB_BIN/kubectl" <<'STUB'
 #!/usr/bin/env bash
 [ -n "${KUBECTL_FAIL:-}" ] && exit 1
 [ "$1" = "get" ] || exit 0
+# ONLY_MANIFEST=1: the instance-label query finds nothing; `get -f -` (the manifest
+# objects) finds the live fixture.
 case " $* " in
-  *" -o yaml "*)
-    kinds=""
-    IFS=, read -ra want <<< "$2"
-    for k in "${want[@]}"; do
-      case "$k" in
-        deploy|deployment|deployments) kinds="$kinds Deployment" ;;
-        sts|statefulset|statefulsets) kinds="$kinds StatefulSet" ;;
-        ds|daemonset|daemonsets) kinds="$kinds DaemonSet" ;;
-      esac
-    done
-    KINDS="$kinds" yq '.items |= map(select(.kind as $k | env(KINDS) | contains($k)))' "$LIVE_YAML"
-    ;;
+  *" -f - "*)
+    cat > /dev/null
+    if [ -n "${ONLY_MANIFEST:-}" ]; then yq -o json '.' "$LIVE_YAML"; else echo '{"items":[]}'; fi
+    exit 0 ;;
+esac
+kinds=""
+IFS=, read -ra want <<< "$2"
+for k in "${want[@]}"; do
+  case "$k" in
+    deploy|deployment|deployments) kinds="$kinds Deployment" ;;
+    sts|statefulset|statefulsets) kinds="$kinds StatefulSet" ;;
+    ds|daemonset|daemonsets) kinds="$kinds DaemonSet" ;;
+  esac
+done
+if [ -n "$kinds" ]; then
+  if [ -n "${ONLY_MANIFEST:-}" ]; then echo '{"items":[]}'; exit 0; fi
+  KINDS="$kinds" yq -o json '.items |= map(select(.kind as $k | env(KINDS) | contains($k)))' "$LIVE_YAML"
+  exit 0
+fi
+case " $* " in
   *"-o name"*) echo "pod/x-0" ;;
   *jsonpath*) echo "True" ;;
   *--no-headers*) echo "x-0 1/1 Running 0 1m" ;;
   *) echo "NAME READY"; echo "x-0 1/1" ;;
 esac
 STUB
-  chmod +x "$STUB_BIN/kubectl"
+  chmod +x "$STUB_BIN/kubectl" "$STUB_BIN/helm"
 }
 
 teardown() {
@@ -121,7 +136,23 @@ EOF2
   workload StatefulSet db probe
   KUBECTL_FAIL=1 run_live
   [ "$status" -ne 0 ]
-  [[ "$output" == *"no live workload objects found"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment,statefulset,daemonset -n ns"* ]]
+}
+
+@test "probes-present live: a workload without the instance label is found from the release manifest" {
+  workload Deployment plain probe
+  HELM_MANIFEST=$'kind: Deployment\nmetadata:\n  name: plain' ONLY_MANIFEST=1 run_live
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Deployment/plain"* ]]
+  [[ "$output" == *"PASS"* ]]
+}
+
+@test "probes-present live: FAILs with the cause when helm cannot read the release" {
+  workload Deployment plain probe
+  HELM_FAIL=1 run_live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"helm get manifest rel -n ns failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment,statefulset,daemonset -n ns"* ]]
 }
 
 @test "probes-present live: a fallback pod of another owner FAILs, not 'no release pods'" {

@@ -184,12 +184,13 @@ show_release_pods() {
 check_live_probes() {
   local fail_count=0 workload_count=0
 
-  # Build release selector
-  local release_sel="app.kubernetes.io/instance=${RELEASE}"
-
   # Step 1 (L1): Check probe field presence on live workload specs (Deployment, StatefulSet, DaemonSet)
+  # — release-scoped. KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
   local dep_yaml
-  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy,statefulset,daemonset -n "$NS" -l "$release_sel" -o yaml 2>/dev/null || echo "items: []")
+  if ! dep_yaml=$(release_objects "$NS" "deployment,statefulset,daemonset" yaml); then
+    echo "FAIL: live query failed: release_objects deployment,statefulset,daemonset -n $NS (cause above)" >&2
+    return 1
+  fi
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   local i=0

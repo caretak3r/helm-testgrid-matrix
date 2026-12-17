@@ -195,11 +195,18 @@ check_rendered_volume_mounts() {
 check_live_volume_mounts() {
   local fail_count=0 workload_count=0
 
-  local release_sel="app.kubernetes.io/instance=${RELEASE}"
-
   # Step 1 (L1): Check volumeMount field presence on live workload specs (Deployment, StatefulSet, DaemonSet)
+  # — release-scoped. KUBE_CONTEXT picks the kubectl and helm context inside release_objects.
   local dep_yaml
-  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy,statefulset,daemonset -n "$NS" -l "$release_sel" -o yaml 2>/dev/null || echo "items: []")
+  if ! dep_yaml=$(release_objects "$NS" "deployment,statefulset,daemonset" yaml); then
+    echo "FAIL: live query failed: release_objects deployment,statefulset,daemonset -n $NS (cause above)" >&2
+    return 1
+  fi
+  # Step 2 stats the mounts of items[0] in a pod of $NS: keep only the workloads of $NS.
+  if ! dep_yaml=$(printf '%s\n' "$dep_yaml" | NS="$NS" yq '.items |= map(select(.metadata.namespace == strenv(NS)))'); then
+    echo "FAIL: cannot read the live workloads of release $RELEASE in ns/$NS" >&2
+    return 1
+  fi
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   local i=0

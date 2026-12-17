@@ -669,6 +669,26 @@ EOF
   # FAILs because "no live workload objects found" — empty namespace edge case
 }
 
+@test "security-context (live) checks a deployment that has no instance label (found from the manifest)" {
+  write_unlabelled_objects '{"securityContext":{"runAsNonRoot":true},"containers":[{"name":"app","securityContext":{"runAsNonRoot":true}}]}'
+  local s="$TEST_TMPDIR/secctx-live-plain.yaml"
+  write_live_scenario "$s" security-context true
+  run_assert "security-context.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: pod-level and container-level securityContext fields present on 1 live workload(s)"* ]]
+}
+
+@test "security-context (live) FAILs with the cause when helm cannot read the release" {
+  write_unlabelled_objects '{"containers":[{"name":"app"}]}'
+  stub_helm_fails
+  local s="$TEST_TMPDIR/secctx-live-helm-fail.yaml"
+  write_live_scenario "$s" security-context true
+  run_assert "security-context.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment -n sample"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # scheduling-present (live) — release-scoped
 # ═══════════════════════════════════════════════════════════════════════
@@ -921,6 +941,26 @@ EOF
   run_assert "serviceaccount-annotations.sh" "$s"
   [ $status -eq 0 ]
   [[ "$output" == *"PASS"* ]]
+}
+
+@test "serviceaccount-annotations (live) checks a ServiceAccount that has no instance label (found from the manifest)" {
+  write_unlabelled_objects '{}' '{"metadata":{"name":"plain-sa","namespace":"sample","annotations":{"eks.amazonaws.com/role-arn":"arn:aws:iam::1:role/x"}}}'
+  local s="$TEST_TMPDIR/saann-live-plain.yaml"
+  write_live_scenario "$s" serviceaccount-annotations true "annotations:" "  eks.amazonaws.com/role-arn: arn:aws:iam::1:role/x"
+  run_assert "serviceaccount-annotations.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: ServiceAccount annotations present on 1 live ServiceAccount(s)"* ]]
+}
+
+@test "serviceaccount-annotations (live) FAILs with the cause when helm cannot read the release" {
+  write_unlabelled_objects '{}' '{"metadata":{"name":"plain-sa","namespace":"sample"}}'
+  stub_helm_fails
+  local s="$TEST_TMPDIR/saann-live-helm-fail.yaml"
+  write_live_scenario "$s" serviceaccount-annotations true
+  run_assert "serviceaccount-annotations.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects serviceaccount -n sample"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

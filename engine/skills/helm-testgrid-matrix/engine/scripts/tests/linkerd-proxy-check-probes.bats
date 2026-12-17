@@ -20,7 +20,7 @@ case "$args" in
     [ -z "${STUB_METRICS_FAIL:-}" ] || { printf 'stub: proxy metrics unreachable\nsecond line\n' >&2; exit 1; }
     printf '# TYPE identity_cert_expiration_timestamp_seconds gauge\nidentity_cert_validation_total 1\n'
     [ -n "${STUB_NO_EXPIRY:-}" ] ||
-      printf 'identity_cert_expiration_timestamp_seconds %s\n' "${STUB_EXPIRY:-9999999999}" ;;
+      printf 'identity_cert_expiration_timestamp_seconds %s\n' "${STUB_EXPIRY-9999999999}" ;;
   *" get deploy sample "*) printf '{"app":"sample"}' ;;
   *" get deploy "*)
     [ -z "${STUB_DEPLOY_LIST_FAILS:-}" ] || { echo "stub: list failed" >&2; exit 1; }
@@ -151,4 +151,28 @@ MESHED_PODS='{"items":[{"metadata":{"name":"sample-pod"},"spec":{"containers":[{
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"zero pods checked"* ]]
   [[ "${output}" != *"PASS"* ]]
+}
+
+@test "mtls-rotation probe fails when the certificate expiry is not a plain number" {
+  local raw
+  for raw in '+Inf' 'NaN' '' 'abc'; do
+    probe_run linkerd-mtls-rotation.sh STUB_PODS_JSON="${MESHED_PODS}" \
+      STUB_CONTAINERS='app linkerd-proxy' STUB_EXPIRY="${raw}"
+    [ "${status}" -eq 1 ] || {
+      printf 'value %s: %s\n' "${raw}" "${output}" >&2
+      false
+    }
+    [[ "${output}" == *"FAIL: sample/sample-pod: identity_cert_expiration_timestamp_seconds is not a number: '${raw}'"* ]]
+    [[ "${output}" != *"proxy identity certificate valid"* ]]
+  done
+}
+
+@test "mtls-rotation probe converts an exponent-form future expiry and passes" {
+  probe_run linkerd-mtls-rotation.sh STUB_PODS_JSON="${MESHED_PODS}" \
+    STUB_CONTAINERS='app linkerd-proxy' STUB_EXPIRY='4.7663e+09'
+  [ "${status}" -eq 0 ] || {
+    printf '%s\n' "${output}" >&2
+    false
+  }
+  [[ "${output}" == *"✓ Pod sample-pod: proxy identity certificate valid for "* ]]
 }

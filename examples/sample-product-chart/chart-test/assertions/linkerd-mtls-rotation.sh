@@ -146,17 +146,34 @@ for DEPLOY in ${DEPLOYS}; do
       exit 1
     }
     rm -f "${ERR}"
-    EXPIRY=$(printf '%s\n' "${METRICS}" | \
-      awk '$1 ~ /^identity_cert_expiration_timestamp_seconds(\{|$)/ { printf "%d", $NF; exit }')
-    if [ -z "${EXPIRY}" ]; then
+    # One line "found<TAB>raw<TAB>integer"; the integer stays empty unless the raw value is numeric
+    # (an exponent form such as 1.7663e+09 is converted; NaN, +Inf and text are not).
+    FOUND=$(printf '%s\n' "${METRICS}" | awk -F'\t' 'BEGIN { OFS = "\t" }
+      { n = split($0, f, " ") }
+      f[1] ~ /^identity_cert_expiration_timestamp_seconds(\{|$)/ {
+        raw = (n >= 2) ? f[n] : ""
+        conv = (raw ~ /^[0-9]+([.][0-9]*)?([eE][+-]?[0-9]+)?$/) ? sprintf("%.0f", raw) : ""
+        print "found", raw, conv; exit
+      }')
+    if [ -z "${FOUND}" ]; then
       echo "FAIL: pod ${POD} does not expose identity_cert_expiration_timestamp_seconds" >&2
       exit 1
     fi
-    if [ "${EXPIRY}" -le "${NOW}" ]; then
+    RAW_EXPIRY=$(printf '%s' "${FOUND}" | cut -f2)
+    EXPIRY=$(printf '%s' "${FOUND}" | cut -f3)
+    case "${EXPIRY}" in
+      '' | *[!0-9]*)
+        echo "FAIL: ${NS}/${POD}: identity_cert_expiration_timestamp_seconds is not a number: '${RAW_EXPIRY}'" >&2
+        exit 1
+        ;;
+    esac
+    # Fail closed: only a successful comparison prints the valid line.
+    if [ "${EXPIRY}" -gt "${NOW}" ] 2>/dev/null; then
+      echo "  ✓ Pod ${POD}: proxy identity certificate valid for $((EXPIRY - NOW)) more seconds"
+    else
       echo "FAIL: the proxy identity certificate of pod ${POD} expired at ${EXPIRY} (now ${NOW})" >&2
       exit 1
     fi
-    echo "  ✓ Pod ${POD}: proxy identity certificate valid for $((EXPIRY - NOW)) more seconds"
     CHECKED=$((CHECKED + 1))
   done
 done

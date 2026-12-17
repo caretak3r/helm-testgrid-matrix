@@ -129,7 +129,8 @@ check_live_annotations() {
     query_kinds="deployment,service,configmap,ingress,networkpolicy,serviceaccount,role,rolebinding"
   fi
   local live_yaml
-  # The cause of a failure lands on stderr (the assert log), not in the parsed YAML.
+  # KUBE_CONTEXT picks the kubectl and helm context inside release_objects. The cause of a
+  # failure lands on stderr (the assert log), not in the parsed YAML.
   if ! live_yaml=$(release_objects "$NS" "$query_kinds" yaml); then
     echo "FAIL: live query failed: release_objects $query_kinds -n $NS (cause above)" >&2
     return 1

@@ -16,6 +16,16 @@ setup() {
   export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
   export RELEASE="test-release"
   export NAMESPACE="test-ns"
+  # helm stub: `get manifest` prints $MANIFEST (empty by default); HELM_FAIL=1 makes it fail.
+  export MANIFEST="$TEST_TMPDIR/manifest.yaml"
+  : > "$MANIFEST"
+  unset HELM_FAIL
+  cat > "$STUB_BIN/helm" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${HELM_FAIL:-}" ] || { echo "Error: release: not found" >&2; exit 1; }
+cat "$MANIFEST"
+STUB
+  chmod +x "$STUB_BIN/helm"
 }
 
 teardown() {
@@ -589,4 +599,53 @@ STUB2
   [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
   # 4s budget / 2s sleep = 2 polls (the old hardcoded 90s loop polls 45 times)
   [ "$(wc -l < "$POLL_LOG" | tr -d ' ')" -eq 2 ]
+}
+
+# The Service has no app.kubernetes.io/instance label and a name other than the
+# release: only the release manifest names it. The stub answers `get -f -` with
+# the manifest documents; every selector query and the by-name lookup find nothing.
+stub_manifest_only_svc() {
+  stub_probe_env Succeeded 200
+  mv "$STUB_BIN/kubectl" "$STUB_BIN/kubectl-base"
+  cat > "$STUB_BIN/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *"get -f"*) jq -sc '{apiVersion: "v1", kind: "List", items: .}' ;;
+  *"get svc"*"-o json") echo '{"apiVersion":"v1","kind":"List","items":[]}' ;;
+  *"get svc web "*) echo "10.0.0.7" ;;
+  *"get svc"*) exit 1 ;;
+  *) exec "$(dirname "$0")/kubectl-base" "$@" ;;
+esac
+STUB
+  chmod +x "$STUB_BIN/kubectl"
+  cat > "$MANIFEST" <<'EOF'
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec: {}
+EOF
+}
+
+@test "tls-cert-valid finds a Service that only the release manifest names" {
+  stub_manifest_only_svc
+  local s="$TEST_TMPDIR/tcv-manifest-only.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Product Service: web.test-ns.svc.cluster.local (ClusterIP: 10.0.0.7)"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "tls-cert-valid FAILs with the cause when helm cannot read the release manifest" {
+  stub_manifest_only_svc
+  export HELM_FAIL=1
+  local s="$TEST_TMPDIR/tcv-helm-fail.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"helm get manifest test-release -n test-ns failed"* ]]
+  [[ "$output" == *"live query failed: release_objects service -n test-ns"* ]]
 }

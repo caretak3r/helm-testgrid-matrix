@@ -102,13 +102,14 @@ if [ "$ingress_rc" -ne 0 ]; then
     exit 1
   fi
   # Defaulted name: fall back to a release-scoped Ingress; a failed list is a FAIL, not "none".
-  if ! INGRESS_LIST=$(kctl -n "${NS}" get ingress -l "app.kubernetes.io/instance=${RELEASE}" -o jsonpath='{.items[*].metadata.name}' 2>&1); then
-    echo "FAIL: cannot list release-scoped Ingresses in namespace ${NS}: ${INGRESS_LIST}" >&2
+  if ! INGRESS_JSON=$(release_objects "$NS" "ingress" json); then
+    echo "FAIL: live query failed: release_objects ingress -n $NS (cause above)" >&2
     echo "ASSERTION_RESULT: FAIL"
     exit 1
   fi
+  INGRESS_LIST=$(printf '%s' "$INGRESS_JSON" | jq -r --arg ns "$NS" '[.items[] | select(.metadata.namespace == $ns) | .metadata.name][0] // ""')
   if [ -n "${INGRESS_LIST}" ]; then
-    INGRESS_NAME=$(echo "$INGRESS_LIST" | awk '{print $1}')
+    INGRESS_NAME="$INGRESS_LIST"
     echo "Found release-scoped Ingress: ${INGRESS_NAME}"
   else
     echo "SKIP: no Ingress '${INGRESS_NAME}' or release-scoped Ingress found in namespace ${NS}"

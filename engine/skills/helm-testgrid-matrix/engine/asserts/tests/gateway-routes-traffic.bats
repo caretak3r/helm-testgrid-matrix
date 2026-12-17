@@ -14,6 +14,16 @@ setup() {
   export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
   export RELEASE="test-release"
   export NAMESPACE="test-ns"
+  # helm stub: `get manifest` prints $MANIFEST (empty by default); HELM_FAIL=1 makes it fail.
+  export MANIFEST="$TEST_TMPDIR/manifest.yaml"
+  : > "$MANIFEST"
+  unset HELM_FAIL
+  cat > "$STUB_BIN/helm" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${HELM_FAIL:-}" ] || { echo "Error: release: not found" >&2; exit 1; }
+cat "$MANIFEST"
+STUB
+  chmod +x "$STUB_BIN/helm"
   export WAIT_BACKOFF_SLEEP_CMD=true
 }
 
@@ -355,4 +365,97 @@ EOF
   run_assert "$s"
   [ $status -ne 0 ]
   [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+}
+
+# Gateway and HTTPRoute have no app.kubernetes.io/instance label: only the release
+# manifest names them. The stub answers `get -f -` with the manifest documents and
+# every selector query with an empty list. $GRT_GW_DIRECT is the Programmed status
+# of the Gateway that the scenario names (empty: not found, so the fallback runs).
+stub_manifest_only_gateway() {
+  stub_http_sequence "200"
+  mv "$STUB_BIN/kubectl" "$STUB_BIN/kubectl-base"
+  cat > "$STUB_BIN/kubectl" <<'STUBSCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"get gatewayclass"*) echo "True" ;;
+  *"get -f"*) jq -sc '{apiVersion: "v1", kind: "List", items: .}' ;;
+  *"get gateway"*"-o json"|*"get httproute"*"-o json") echo '{"apiVersion":"v1","kind":"List","items":[]}' ;;
+  *"get gateway test-release-gw"*"Programmed"*) echo "${GRT_GW_DIRECT:-}" ;;
+  *"get gateway istio-edge"*"Programmed"*|*"get gateway api-edge"*"Programmed"*) echo "True" ;;
+  *"get httproute web-route"*) echo "True" ;;
+  *"get gateway"*|*"get httproute"*) : ;;
+  *) exec "$(dirname "$0")/kubectl-base" "$@" ;;
+esac
+STUBSCRIPT
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+@test "gateway-routes-traffic finds the Gateway and HTTPRoute that only the release manifest names" {
+  stub_manifest_only_gateway
+  # The Istio Gateway comes first: only the Gateway API one may be used.
+  cat > "$MANIFEST" <<'EOF'
+---
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: istio-edge
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: api-edge
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-route
+EOF
+  local s="$TEST_TMPDIR/grt-manifest-only.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"Found release-scoped Gateway: api-edge"* ]]
+  [[ "$output" == *"Found release-scoped HTTPRoute: web-route"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "gateway-routes-traffic does not use an Istio Gateway of the release manifest" {
+  stub_manifest_only_gateway
+  cat > "$MANIFEST" <<'EOF'
+---
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: istio-edge
+EOF
+  local s="$TEST_TMPDIR/grt-istio-gateway.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"gateway_not_programmed"* ]]
+  [[ "$output" != *"Found release-scoped Gateway"* ]]
+}
+
+@test "gateway-routes-traffic FAILs with the cause when helm cannot read the manifest (Gateway)" {
+  stub_manifest_only_gateway
+  export HELM_FAIL=1
+  local s="$TEST_TMPDIR/grt-helm-fail-gw.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"helm get manifest test-release -n test-ns failed"* ]]
+  [[ "$output" == *"live query failed: release_objects gateway -n test-ns"* ]]
+}
+
+@test "gateway-routes-traffic FAILs with the cause when helm cannot read the manifest (HTTPRoute)" {
+  stub_manifest_only_gateway
+  export GRT_GW_DIRECT=True HELM_FAIL=1
+  local s="$TEST_TMPDIR/grt-helm-fail-route.yaml"
+  make_scenario > "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"live query failed: release_objects httproute -n test-ns"* ]]
 }

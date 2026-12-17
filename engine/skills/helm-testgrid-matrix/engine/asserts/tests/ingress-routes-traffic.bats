@@ -14,6 +14,16 @@ setup() {
   export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
   export RELEASE="test-release"
   export NAMESPACE="test-ns"
+  # helm stub: `get manifest` prints $MANIFEST (empty by default); HELM_FAIL=1 makes it fail.
+  export MANIFEST="$TEST_TMPDIR/manifest.yaml"
+  : > "$MANIFEST"
+  unset HELM_FAIL
+  cat > "$STUB_BIN/helm" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${HELM_FAIL:-}" ] || { echo "Error: release: not found" >&2; exit 1; }
+cat "$MANIFEST"
+STUB
+  chmod +x "$STUB_BIN/helm"
   export WAIT_BACKOFF_SLEEP_CMD=true
   unset IRT_PROBE_EXIT
 }
@@ -506,5 +516,57 @@ esac'
   yq -i 'del(.asserts[0].ingress_name)' "$s"
   run_assert "$s"
   [ $status -ne 0 ]
-  [[ "$output" == *"cannot list release-scoped Ingresses"* ]]
+  [[ "$output" == *"live query failed: release_objects ingress -n test-ns"* ]]
+}
+
+# The Ingress has no app.kubernetes.io/instance label: only the release manifest
+# names it. The kubectl stub answers `get -f -` with the manifest documents and
+# every selector query with an empty list.
+stub_manifest_only_ingress() {
+  stub_http_sequence "200"
+  mv "$STUB_BIN/kubectl" "$STUB_BIN/kubectl-base"
+  cat > "$STUB_BIN/kubectl" <<'STUBSCRIPT'
+#!/usr/bin/env bash
+case "$*" in
+  *"get -f"*) jq -sc '{apiVersion: "v1", kind: "List", items: .}' ;;
+  *"get ingress"*"-o json") echo '{"apiVersion":"v1","kind":"List","items":[]}' ;;
+  *"get ingress"*"-l"*) echo "" ;;
+  *"get ingress"*) echo "Error from server (NotFound): ingresses not found" >&2; exit 1 ;;
+  *) exec "$(dirname "$0")/kubectl-base" "$@" ;;
+esac
+STUBSCRIPT
+  chmod +x "$STUB_BIN/kubectl"
+  cat > "$MANIFEST" <<'EOF'
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-ing
+spec: {}
+EOF
+}
+
+@test "ingress-routes-traffic finds a defaulted-name Ingress that only the release manifest names" {
+  stub_manifest_only_ingress
+  local s="$TEST_TMPDIR/irt-manifest-only.yaml"
+  make_scenario > "$s"
+  yq -i 'del(.asserts[0].ingress_name)' "$s"
+  run_assert "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"Found release-scoped Ingress: web-ing"* ]]
+  [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "ingress-routes-traffic FAILs with the cause when helm cannot read the release manifest" {
+  stub_manifest_only_ingress
+  export HELM_FAIL=1
+  local s="$TEST_TMPDIR/irt-helm-fail.yaml"
+  make_scenario > "$s"
+  yq -i 'del(.asserts[0].ingress_name)' "$s"
+  run_assert "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"helm get manifest test-release -n test-ns failed"* ]]
+  [[ "$output" == *"live query failed: release_objects ingress -n test-ns"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: SKIP"* ]]
 }

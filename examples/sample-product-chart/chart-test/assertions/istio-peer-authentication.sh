@@ -15,15 +15,25 @@ kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 echo "==> Labeling namespace ${NS} for istio injection"
 kctl label namespace "${NS}" istio-injection=enabled --overwrite || true
 
+# A failed list call must not look like an empty list: both end the probe with FAIL.
+if ! DEPLOYS=$(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); then
+  echo "FAIL: cannot list the Deployments in namespace ${NS}" >&2
+  exit 1
+fi
+if [ -z "${DEPLOYS}" ]; then
+  echo "FAIL: no Deployments found in namespace ${NS}; no product pod was checked" >&2
+  exit 1
+fi
+
 echo "==> Restarting deployments to pick up sidecar injection"
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+for DEPLOY in ${DEPLOYS}; do
   echo "  Restarting deployment/${DEPLOY}"
   kctl -n "${NS}" rollout restart "deployment/${DEPLOY}"
   echo "  Waiting for rollout of deployment/${DEPLOY} to complete (3m max)"
   kctl -n "${NS}" rollout status "deployment/${DEPLOY}" --timeout=3m
 done
 echo "==> Verifying istio-proxy sidecar injected into every product pod"
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+for DEPLOY in ${DEPLOYS}; do
   SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
     jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
   # A pod of the old ReplicaSet can still be Running while it terminates; skip it.
@@ -46,7 +56,7 @@ for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name
     fi
   done
   if [ "$POD_COUNT" -eq 0 ]; then
-    echo "FAIL: no Running pods found for deployment/${DEPLOY}" >&2
+    echo "FAIL: no Running pods found for deployment/${DEPLOY} (terminating pods are skipped)" >&2
     exit 1
   fi
 done

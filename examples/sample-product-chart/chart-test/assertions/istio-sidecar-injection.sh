@@ -32,8 +32,18 @@ done
 # Extra settle time for the webhook server to begin serving requests
 sleep 10
 
+# A failed list call must not look like an empty list: both end the probe with FAIL.
+if ! DEPLOYS=$(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); then
+  echo "FAIL: cannot list the Deployments in namespace ${NS}" >&2
+  exit 1
+fi
+if [ -z "${DEPLOYS}" ]; then
+  echo "FAIL: no Deployments found in namespace ${NS}; no product pod was checked" >&2
+  exit 1
+fi
+
 echo "==> Restarting deployments to pick up sidecar injection"
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+for DEPLOY in ${DEPLOYS}; do
   echo "  Restarting deployment/${DEPLOY}"
   kctl -n "${NS}" rollout restart "deployment/${DEPLOY}"
   echo "  Waiting for rollout of deployment/${DEPLOY} to complete (3m max)"
@@ -45,13 +55,13 @@ echo "==> Waiting 5s for old pods to terminate"
 sleep 5
 
 echo "==> Verifying istio-proxy sidecar injected into every product pod"
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+for DEPLOY in ${DEPLOYS}; do
   SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
     jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
-  # Only check Running pods (ignore Terminating)
+  # A pod of the old ReplicaSet can still be Running while it terminates; skip it.
   PODS=$(kctl -n "${NS}" get pods -l "${SELECTOR}" \
-    --field-selector=status.phase=Running \
-    -o jsonpath='{.items[*].metadata.name}')
+    --field-selector=status.phase=Running -o json | \
+    jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name')
   POD_COUNT=0
   for POD in $PODS; do
     POD_COUNT=$((POD_COUNT + 1))
@@ -75,7 +85,7 @@ for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name
     fi
   done
   if [ "$POD_COUNT" -eq 0 ]; then
-    echo "FAIL: no Running pods found for deployment/${DEPLOY}" >&2
+    echo "FAIL: no Running pods found for deployment/${DEPLOY} (terminating pods are skipped)" >&2
     exit 1
   fi
 done

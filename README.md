@@ -195,10 +195,14 @@ which maps each assert `type` to a level:
 
 | Depth | Meaning |
 |-------|---------|
-| L0 | Render-only / static analysis of `helm template` output, or engine-delegates-to-consumer (e.g. `smoke-script`); no live cluster needed |
+| L0 | Render-only / static analysis of `helm template` output; no live cluster needed |
 | L1 | Presence / static-live: queries the live Kubernetes API for object presence, without checking behavioral semantics |
 | L2 | Readiness / exec: validates objects are in their intended operational state (readiness, connectivity, process execution) |
 | L3 | Behavioral / traffic / enforcement: exercises real traffic and proves actual behavior beyond mere presence |
+
+A `smoke-script` assert has no fixed depth in the registry. Its depth is the one
+the probe reports with a line `ASSERTION_DEPTH: L0|L1|L2|L3` in its output. A
+probe that prints no such line records no depth.
 
 Each assert script carries a `# DEPTH: Lx` header that **must** match its
 registry entry. `engine/scripts/sweep-scenarios.sh` enforces this

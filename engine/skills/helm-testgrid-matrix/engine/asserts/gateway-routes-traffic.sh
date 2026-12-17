@@ -101,10 +101,18 @@ GW_PROGRAMMED=$(kctl -n "${NS}" get gateway "${GW_NAME}" -o jsonpath='{.status.l
 
 # Also try release-scoped gateway lookup
 if [ -z "${GW_PROGRAMMED}" ] || [ "${GW_PROGRAMMED}" = "False" ]; then
-  GW_LIST=""
-  GW_LIST=$(kctl -n "${NS}" get gateway -l "app.kubernetes.io/instance=${RELEASE}" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+  # The release manifest also finds a Gateway without the instance label. Only the
+  # Gateway API group counts: an Istio Gateway (networking.istio.io) has the same kind.
+  if ! GW_JSON=$(release_objects "$NS" "gateway" json); then
+    echo "FAIL: live query failed: release_objects gateway -n $NS (cause above)" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
+  fi
+  GW_LIST=$(printf '%s' "$GW_JSON" | jq -r --arg ns "$NS" '
+    [.items[] | select((.apiVersion | startswith("gateway.networking.k8s.io/")) and .metadata.namespace == $ns)
+     | .metadata.name][0] // ""')
   if [ -n "${GW_LIST}" ]; then
-    GW_NAME=$(echo "$GW_LIST" | awk '{print $1}')
+    GW_NAME="$GW_LIST"
     echo "Found release-scoped Gateway: ${GW_NAME}"
     GW_PROGRAMMED=$(kctl -n "${NS}" get gateway "${GW_NAME}" -o jsonpath='{.status.listeners[0].conditions[?(@.type=="Programmed")].status}' 2>/dev/null || echo "False")
   fi
@@ -126,10 +134,16 @@ ROUTE_ACCEPTED=$(kctl -n "${NS}" get httproute "${ROUTE_NAME}" -o jsonpath='{.st
 
 # Fallback: release-scoped HTTPRoute lookup
 if [ -z "${ROUTE_ACCEPTED}" ]; then
-  ROUTE_LIST=""
-  ROUTE_LIST=$(kctl -n "${NS}" get httproute -l "app.kubernetes.io/instance=${RELEASE}" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+  if ! ROUTE_JSON=$(release_objects "$NS" "httproute" json); then
+    echo "FAIL: live query failed: release_objects httproute -n $NS (cause above)" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
+  fi
+  ROUTE_LIST=$(printf '%s' "$ROUTE_JSON" | jq -r --arg ns "$NS" '
+    [.items[] | select((.apiVersion | startswith("gateway.networking.k8s.io/")) and .metadata.namespace == $ns)
+     | .metadata.name][0] // ""')
   if [ -n "${ROUTE_LIST}" ]; then
-    ROUTE_NAME=$(echo "$ROUTE_LIST" | awk '{print $1}')
+    ROUTE_NAME="$ROUTE_LIST"
     echo "Found release-scoped HTTPRoute: ${ROUTE_NAME}"
     ROUTE_ACCEPTED=$(kctl -n "${NS}" get httproute "${ROUTE_NAME}" -o jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].status}' 2>/dev/null || echo "")
   fi

@@ -112,14 +112,18 @@ echo "TLS Secret: ${TLS_SECRET} (namespace: ${NS})"
 SVC_NAME="${RELEASE}"
 SVC_IP=$(kctl -n "${NS}" get svc "${SVC_NAME}" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 if [ -z "${SVC_IP}" ] || [ "${SVC_IP}" = "<none>" ]; then
-  svc_list=""
-  svc_list=$(kctl -n "${NS}" get svc -l "app.kubernetes.io/instance=${RELEASE}" -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+  if ! svc_json=$(release_objects "$NS" "service" json); then
+    echo "FAIL: live query failed: release_objects service -n $NS (cause above)" >&2
+    echo "ASSERTION_RESULT: FAIL"
+    exit 1
+  fi
+  svc_list=$(printf '%s' "$svc_json" | jq -r --arg ns "$NS" '[.items[] | select(.metadata.namespace == $ns) | .metadata.name][0] // ""')
   if [ -z "$svc_list" ]; then
     echo "FAIL: no release-scoped Service found in namespace ${NS}" >&2
     echo "ASSERTION_RESULT: FAIL"
     exit 1
   fi
-  SVC_NAME=$(echo "$svc_list" | awk '{print $1}')
+  SVC_NAME="$svc_list"
   SVC_IP=$(kctl -n "${NS}" get svc "${SVC_NAME}" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
 fi
 

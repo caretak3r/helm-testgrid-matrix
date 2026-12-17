@@ -6,6 +6,7 @@
 # Functions:
 #   wait_with_backoff   — Retry loop with exponential backoff + timeout ceiling
 #   selector_for_release — Build app.kubernetes.io/instance=$RELEASE selector
+#   release_pod_selectors — Selectors that find the release pods (instance label, then workload matchLabels)
 #   parse_http_code      — Anchored, exact 3-digit %{http_code} parser
 #   product_values_files — Resolve product.values to absolute file paths
 #
@@ -135,6 +136,61 @@ selector_for_release() {
   fi
 
   printf '%s' "$sel"
+}
+
+# ──────────────────────────────────────────────────────────────────────
+# release_pod_selectors  —  Label selectors that find the release pods.
+#
+# Usage:  release_pod_selectors <namespace>
+#
+#   RELEASE env var MUST be set. KUBE_CONTEXT, when set, picks the context.
+#
+#   Order: the default selector (selector_for_release) wins when it finds
+#   pods. When it finds none, read the release manifest
+#   (helm get manifest) and take spec.selector.matchLabels of each
+#   Deployment, StatefulSet and DaemonSet. Pods of all those workloads
+#   count (union).
+#
+#   Outputs:  one selector per line, only selectors that find pods.
+#   Returns:  0 when at least one selector finds pods; 1 otherwise. Then
+#             stderr names every selector that was tried.
+# ──────────────────────────────────────────────────────────────────────
+release_pod_selectors() {
+  local ns="$1" default sel tried found=0
+  local kargs=() hargs=()
+  default=$(selector_for_release) || return 1
+  if [ -n "${KUBE_CONTEXT:-}" ]; then
+    kargs+=(--context "$KUBE_CONTEXT")
+    hargs+=(--kube-context "$KUBE_CONTEXT")
+  fi
+
+  if [ -n "$(kubectl "${kargs[@]}" get pods -n "$ns" -l "$default" -o name 2>/dev/null)" ]; then
+    printf '%s\n' "$default"
+    return 0
+  fi
+
+  # shortcut: matchLabels only; read matchExpressions when a chart needs it
+  local wl_sels
+  wl_sels=$(helm "${hargs[@]}" get manifest "$RELEASE" -n "$ns" 2>/dev/null \
+    | yq 'select(.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet")
+          | .spec.selector.matchLabels // {}
+          | to_entries | map(.key + "=" + (.value | tostring)) | join(",")' 2>/dev/null \
+    | sort -u || true)
+
+  tried="'${default}'"
+  while IFS= read -r sel; do
+    [ -n "$sel" ] && [ "$sel" != "---" ] || continue
+    tried="${tried}, '${sel}'"
+    if [ -n "$(kubectl "${kargs[@]}" get pods -n "$ns" -l "$sel" -o name 2>/dev/null)" ]; then
+      printf '%s\n' "$sel"
+      found=1
+    fi
+  done <<< "$wl_sels"
+
+  if [ "$found" -eq 0 ]; then
+    echo "no release pods in ns/$ns; tried selectors: $tried (default, then workload matchLabels from helm get manifest)" >&2
+    return 1
+  fi
 }
 
 # ──────────────────────────────────────────────────────────────────────

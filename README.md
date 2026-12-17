@@ -78,6 +78,10 @@ run-20261216-101500-test/
 
 Only the `result.yaml` file decides PASS.
 
+The time in each run directory name and each scenario directory name is UTC.
+The name has no zone mark. Directories that an older version wrote can have a
+local time in the name.
+
 **Exit codes of `test`.**
 
 - `0`: every scenario is clean (PASS, SKIP, or cloud AUTHORED).
@@ -308,7 +312,7 @@ General dashboard features:
 from test runs and:
 
 - Auto-classifies failures into categories: chart-fix, infrastructure,
-  gap-probe, schema-missing
+  gap-probe, schema-missing (the catch-all: no rule matched the failure)
 - Assigns severity (high / medium / low)
 - Deduplicates across runs
 - Generates fix prompts for LLM-driven chart fixes
@@ -335,6 +339,11 @@ engine, fix workflow, and dashboard builder:
 
 1. `verify` preflight — aborts (non-zero, no cluster) if it fails
 2. `cluster-up` once with a validated `helm-testgrid-matrix-*` cluster name
+   (`CLUSTER_NAME` in the environment is the default name). All scenarios
+   share this one cluster, so a result can depend on an earlier scenario.
+   With `--isolate`, each scenario run and each fix re-run gets its own new
+   cluster instead: `cluster-up` before the run, `cluster-down` after it,
+   also when the run fails. This is slower by one cluster creation per run.
 3. Discover scenarios (filtered by `--suite`, or all)
 4. Run each scenario in catalog order; a FAIL never aborts the matrix
 5. For each FAIL (unless `--no-fix`): a bounded fix sub-loop
@@ -344,7 +353,8 @@ engine, fix workflow, and dashboard builder:
    plus a final rebuild
 7. Prints a summary (total / pass / fail / fixed / open / dashboard path)
 8. Tears the cluster down in a `finally` block (unless `--keep-cluster`),
-   so it cleans up on success, error, or interruption
+   so it cleans up on success, error, or interruption. With `--isolate`
+   and `--keep-cluster`, only the cluster of the last scenario stays.
 
 `--no-fix` guarantees zero `CTS_LLM_CMD` invocations (report-only).
 
@@ -401,7 +411,7 @@ truth for which scenarios exist and which integrations they exercise.
 | `check` | Run a chart with your values and test scripts, then report pass or fail. Needs `--success FILE`. Flags: `-f/--values`, `--release`, `--namespace`, `--k8s-version`, `--keep-cluster`, `--reports-dir`. See [`docs/byo-chart-check.md`](docs/byo-chart-check.md) |
 | `init` | Create `helm-testgrid-matrix.yaml` and a `chart-test/` skeleton in a chart project. Flags: `--project-dir`, `--chart`. Never overwrites files |
 | `run` | Dispatch scenarios with `--scenario`, `--integration`, `--backend`, `--parallelism`, `--cluster-name`, `--reports-dir`, `--include-cloud-native` |
-| `test` | Agentic full-matrix loop: verify → cluster-up → discover → run every scenario → auto-fix FAILs in-flight (bounded) → progressive dashboard rebuilds → summary → teardown. Flags: `--suite`, `--max-fix-attempts` (default 2), `--no-fix`, `--rebuild-interval` (default 5), `--parallelism` (default 1), `--cluster-name` (default `helm-testgrid-matrix-default`), `--backend` (default `kind`), `--keep-cluster`, `--project-dir`, `--reports-dir` |
+| `test` | Agentic full-matrix loop: verify → cluster-up → discover → run every scenario → auto-fix FAILs in-flight (bounded) → progressive dashboard rebuilds → summary → teardown. Flags: `--suite`, `--max-fix-attempts` (default 2), `--no-fix`, `--rebuild-interval` (default 5), `--parallelism` (default 1), `--cluster-name` (default `CLUSTER_NAME` env, else `helm-testgrid-matrix-default`), `--backend` (default `kind`), `--keep-cluster`, `--isolate` (one new cluster per scenario run), `--project-dir`, `--reports-dir` |
 | `dashboard` | Build and serve dashboard with `--reports-dir`, `--project-dir`, `--watch`, `--interval`, `--serve`, `--port`; pages: Home, Getting Started, Support Matrix, Run History, Run Detail, Recommendations, Versions |
 | `new <category>/<integration>` | Scaffold fixture + scenario + smoke script from templates |
 | `list integrations` | Discover available integration primers |
@@ -537,7 +547,8 @@ helm-testgrid-matrix generate pick --category certificates --integration cert-ma
 # Install Python dependencies
 uv sync --directory engine/testgrid
 
-# Shell tests (bats)
+# Shell tests (bats). Tests that create real kind clusters (curated-live-dispatch.bats)
+# skip unless CTS_BATS_REAL_CLUSTERS=1 is set; CI runs that file in its own step.
 bats engine/scripts/tests engine/asserts/tests
 
 # Python tests (pytest)

@@ -82,7 +82,7 @@ product:
   release: sample
   namespace: sample
   set:
-    mesh.inject: "true"
+    mesh.inject: true
 asserts:
   - type: helm-status-deployed
     release: cert-manager

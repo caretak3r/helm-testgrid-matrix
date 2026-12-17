@@ -218,7 +218,7 @@ make_log() {
     local depth; depth=$(lookup_depth "$t")
     echo "  $t → $depth"
     [ -n "$depth" ] || { echo "FAIL: $t has no depth"; return 1; }
-    case "$depth" in L0|L1|L2|L3) ;; *) echo "FAIL: $t has invalid depth $depth"; return 1 ;; esac
+    case "$depth" in L0|L1|L2|L3|dynamic) ;; *) echo "FAIL: $t has invalid depth $depth"; return 1 ;; esac
   done
 }
 
@@ -325,4 +325,85 @@ line 3'
   local log; log=$(make_log "")
   parse_assert_log "$log" 0
   [ "$_PARSED_RESULT" = "PASS" ]
+}
+
+# ── Depth honesty: resolve_effective_depth truth table ──
+@test "resolve_effective_depth: dynamic registry with no emitted depth is unknown" {
+  [ "$(resolve_effective_depth dynamic "" "")" = "" ]
+}
+
+@test "resolve_effective_depth: dynamic registry takes the emitted depth" {
+  [ "$(resolve_effective_depth dynamic L3 "")" = "L3" ]
+}
+
+@test "resolve_effective_depth: registry is a ceiling for the emitted depth" {
+  [ "$(resolve_effective_depth L1 L3 "")" = "L1" ]
+}
+
+@test "resolve_effective_depth: an assert may claim less than the registry" {
+  [ "$(resolve_effective_depth L3 L2 "")" = "L2" ]
+}
+
+@test "resolve_effective_depth: emitted depth with no registry entry is kept" {
+  [ "$(resolve_effective_depth "" L2 "")" = "L2" ]
+}
+
+@test "resolve_effective_depth: L1 with source rendered becomes L0" {
+  [ "$(resolve_effective_depth L1 "" rendered)" = "L0" ]
+}
+
+@test "resolve_effective_depth: L1 with source both stays L1" {
+  [ "$(resolve_effective_depth L1 "" both)" = "L1" ]
+}
+
+@test "resolve_effective_depth: only L1 is downgraded for source rendered" {
+  [ "$(resolve_effective_depth L2 "" rendered)" = "L2" ]
+}
+
+@test "resolve_effective_depth: emitted depth wins over the rendered downgrade" {
+  [ "$(resolve_effective_depth L1 L1 rendered)" = "L1" ]
+}
+
+# ── Depth honesty: ASSERTION_DEPTH parsing ──
+@test "parse_assert_log: reads ASSERTION_DEPTH" {
+  local log; log=$(make_log $'ASSERTION_RESULT: PASS\nASSERTION_DEPTH: L3')
+  parse_assert_log "$log" 0
+  [ "$_PARSED_DEPTH" = "L3" ]
+}
+
+@test "parse_assert_log: last ASSERTION_DEPTH line wins" {
+  local log; log=$(make_log $'ASSERTION_DEPTH: L3\nASSERTION_DEPTH: L1')
+  parse_assert_log "$log" 0
+  [ "$_PARSED_DEPTH" = "L1" ]
+}
+
+@test "parse_assert_log: no ASSERTION_DEPTH line leaves _PARSED_DEPTH empty" {
+  local log; log=$(make_log "ASSERTION_RESULT: PASS")
+  parse_assert_log "$log" 0
+  [ -z "$_PARSED_DEPTH" ]
+}
+
+@test "parse_assert_log: malformed ASSERTION_DEPTH is ignored" {
+  local log; log=$(make_log $'ASSERTION_RESULT: PASS\nASSERTION_DEPTH: deep')
+  parse_assert_log "$log" 0
+  [ -z "$_PARSED_DEPTH" ]
+  [ "$_PARSED_RESULT" = "PASS" ]
+}
+
+@test "parse_assert_log: ASSERTION_DEPTH inside prose is not anchored" {
+  local log; log=$(make_log "checked ASSERTION_DEPTH: L3 in prose")
+  parse_assert_log "$log" 0
+  [ -z "$_PARSED_DEPTH" ]
+}
+
+@test "parse_assert_log: a later parse resets _PARSED_DEPTH" {
+  local first; first=$(make_log "ASSERTION_DEPTH: L2")
+  local second; second=$(make_log "ASSERTION_RESULT: PASS")
+  parse_assert_log "$first" 0
+  parse_assert_log "$second" 0
+  [ -z "$_PARSED_DEPTH" ]
+}
+
+@test "lookup_depth: smoke-script is dynamic" {
+  [ "$(lookup_depth smoke-script)" = "dynamic" ]
 }

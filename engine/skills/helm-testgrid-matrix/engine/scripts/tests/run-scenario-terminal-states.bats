@@ -264,3 +264,15 @@ _line_of() {
   [ "$(find "$WORK_DIR/reports" -maxdepth 1 -type d -name 'scenario-*' 2>/dev/null | wc -l | tr -d ' ')" -eq 0 ]
   ! grep -q '^cluster-up$' "$RS_TEST_STATE/calls.log"
 }
+
+@test "report dir name carries the UTC time, whatever TZ is set" {
+  _write_scenario char-utc kind
+  local before after stamp
+  before="$(date -u +%Y%m%d-%H)"
+  TZ=Etc/GMT-14 _run_scenario
+  after="$(date -u +%Y%m%d-%H)"
+  [ "$status" -eq 0 ]
+  stamp="$(basename "$(dirname "$(_result_file)")")"
+  stamp="${stamp#scenario-char-utc-}"
+  [[ "$stamp" == "$before"* || "$stamp" == "$after"* ]]
+}

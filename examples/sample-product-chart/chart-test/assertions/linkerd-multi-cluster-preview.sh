@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Linkerd multi-cluster preview smoke assertion.
 # Verifies: linkerd-multicluster extension installed, Link and ServiceMirror
-# CRDs are established, a preview Link resource can be authored. No real
-# cross-cluster traffic — this is a scaffolding validation only.
+# CRDs are established, a preview Link resource can be authored, and the
+# product pods carry the linkerd-proxy sidecar. No real cross-cluster
+# traffic — the multicluster part is a scaffolding validation only.
 # Receives: RELEASE, NAMESPACE, KUBECONFIG, KUBE_CONTEXT, PROJECT_DIR
 set -euo pipefail
 
@@ -86,6 +87,29 @@ kctl annotate namespace "${NS}" linkerd.io/inject=enabled --overwrite
 for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
   kctl -n "${NS}" rollout restart "deployment/${DEPLOY}"
   kctl -n "${NS}" rollout status "deployment/${DEPLOY}" --timeout=3m
+done
+
+echo "==> Verifying linkerd-proxy sidecar injected into every product pod"
+for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+  SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
+    jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
+  PODS=$(kctl -n "${NS}" get pods -l "${SELECTOR}" \
+    --field-selector=status.phase=Running \
+    -o jsonpath='{.items[*].metadata.name}')
+  POD_COUNT=0
+  for POD in $PODS; do
+    POD_COUNT=$((POD_COUNT + 1))
+    CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.containers[*].name}')
+    echo "  Pod $POD (deploy/${DEPLOY}) containers: ${CONTAINERS}"
+    if ! echo "$CONTAINERS" | grep -q "linkerd-proxy"; then
+      echo "FAIL: Pod ${POD} missing linkerd-proxy sidecar (containers: ${CONTAINERS})" >&2
+      exit 1
+    fi
+  done
+  if [ "$POD_COUNT" -eq 0 ]; then
+    echo "FAIL: no Running pods found for deployment/${DEPLOY}" >&2
+    exit 1
+  fi
 done
 
 echo "PASS: linkerd multi-cluster preview integration verified"

@@ -37,7 +37,7 @@ product:
   release: sample
   namespace: sample
   set:
-    scope.enabled: "true"
+    scope.enabled: true
     scope.service.port: 80
 asserts:
   - type: helm-status-deployed

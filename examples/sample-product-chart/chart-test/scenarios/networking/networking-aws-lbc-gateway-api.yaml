@@ -41,7 +41,7 @@ product:
   release: sample
   namespace: sample
   set:
-    gatewayRoute.enabled: "true"
+    gatewayRoute.enabled: true
     gatewayRoute.parentGateway.name: "helm-testgrid-matrix-aws-gateway"
     gatewayRoute.parentGateway.namespace: "<REPLACE_WITH_NAMESPACE>"
 asserts:

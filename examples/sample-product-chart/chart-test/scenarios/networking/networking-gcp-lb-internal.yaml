@@ -20,7 +20,7 @@ product:
   release: sample
   namespace: sample
   set:
-    ingress.enabled: "true"
+    ingress.enabled: true
     ingress.className: "gce-internal"
     ingress.annotations.cloud.google.com/load-balancer-type: "Internal"
     ingress.annotations.networking.gke.io/internal-ips: "<REPLACE_WITH_INTERNAL_IP>"

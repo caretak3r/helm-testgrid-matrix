@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from testgrid.collect import Assertion, Run, Scenario
-from testgrid.recommendations import _generate_title, classify_failure, generate_recommendations
+from testgrid.recommendations import (
+    _generate_fix_prompt,
+    _generate_title,
+    classify_failure,
+    generate_recommendations,
+)
 
 SID = "minimal-default"
 LOG = "/tmp/reports/run-1/agent-1/logs"
@@ -58,7 +63,10 @@ def test_unschedulable_is_chart_fix() -> None:
 def test_product_install_without_cause_stays_schema_missing() -> None:
     s = _scenario(None)
     assert classify_failure(s) == "schema-missing"
-    assert _title(s) == f"Schema or values configuration missing for scenario '{SID}'"
+    assert _title(s) == (f"No rule matched this failure in scenario '{SID}'. Read the assert log.")
+    prompt = _generate_fix_prompt(s, "schema-missing", s.fail_stage, "chart")
+    assert "No rule matched this failure" in prompt
+    assert "schema" not in prompt.split("## Suggested Fix")[1].lower()
 
 
 def test_other_stage_with_cause_text_is_unaffected() -> None:

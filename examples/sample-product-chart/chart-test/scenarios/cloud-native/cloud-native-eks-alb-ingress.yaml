@@ -35,10 +35,10 @@ product:
   release: sample
   namespace: sample
   set:
-    eks.loadBalancerController.enabled: "true"
+    eks.loadBalancerController.enabled: true
     eks.loadBalancerController.certificateArn: "<REPLACE_WITH_ACM_CERT_ARN>"
     eks.loadBalancerController.scheme: "internet-facing"
-    ingress.enabled: "true"
+    ingress.enabled: true
     ingress.className: "alb"
 asserts:
   - type: helm-status-deployed

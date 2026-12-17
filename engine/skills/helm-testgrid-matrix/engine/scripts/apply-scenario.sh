@@ -404,12 +404,14 @@ if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
   done
 fi
 
-# Handle product.set inline values
+# Handle product.set inline values via --set-json (keys as-is, values JSON-typed)
 set_count=$(yq '.product.set // {} | length' "$SCENARIO")
 if [ "$set_count" -gt 0 ]; then
-  while IFS=$'\t' read -r k v; do
-    helm_args+=(--set "$k=$v")
-  done < <(yq -o=tsv '.product.set // {} | to_entries | map([.key, .value]) | .[]' "$SCENARIO")
+  while IFS= read -r _entry; do
+    _k=$(jq -r '.key' <<<"$_entry")
+    _vjson=$(jq -c '.value' <<<"$_entry")
+    helm_args+=(--set-json "${_k}=${_vjson}")
+  done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
 fi
 
 echo "    helm: ${helm_args[*]}"

@@ -13,6 +13,8 @@ setup() {
   export PATH="$STUB_BIN:$PATH:/opt/homebrew/bin:/usr/local/bin"
   export LIVE_YAML="$TEST_TMPDIR/live.yaml"
   export RENDERED_YAML="$TEST_TMPDIR/rendered.yaml"
+  export PODS="$TEST_TMPDIR/pods.txt"
+  echo "x-0 app.kubernetes.io/instance=rel" > "$PODS"
   cat > "$STUB_BIN/helm" <<'STUB'
 #!/usr/bin/env bash
 cat "$RENDERED_YAML"
@@ -20,6 +22,28 @@ STUB
   cat > "$STUB_BIN/kubectl" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = "get" ] || exit 0
+if [ "$2" = "pods" ]; then
+  # answer from $PODS ("<pod> <k=v,k=v>" per line); -l is an AND of its pairs
+  sel=""; mode=name
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -l) sel="$2"; shift ;;
+      -o) case "$2" in jsonpath*) mode=run ;; esac; shift ;;
+    esac
+    shift
+  done
+  while read -r pod labels; do
+    [ -n "$pod" ] || continue
+    ok=1
+    IFS=, read -ra want <<< "$sel"
+    for kv in "${want[@]}"; do
+      case ",$labels," in *",$kv,"*) ;; *) ok=0 ;; esac
+    done
+    [ "$ok" -eq 1 ] || continue
+    if [ "$mode" = run ]; then echo "$pod"; else echo "pod/$pod"; fi
+  done < "$PODS"
+  exit 0
+fi
 case " $* " in
   *" -o yaml "*)
     kinds=""
@@ -33,7 +57,6 @@ case " $* " in
     done
     KINDS="$kinds" yq '.items |= map(select(.kind as $k | env(KINDS) | contains($k)))' "$LIVE_YAML"
     ;;
-  *jsonpath*) echo "x-0" ;;
 esac
 STUB
   chmod +x "$STUB_BIN/helm" "$STUB_BIN/kubectl"
@@ -127,4 +150,13 @@ live_items() { { printf 'items:\n'; doc "$@" | sed 's/^/    /;1s/^    /  - /'; }
   [ "$status" -ne 0 ]
   [[ "$output" == *"DaemonSet/w container/app: volumeMount 'data'"* ]]
   [[ "$output" != *"no live workload objects found"* ]]
+}
+
+@test "volume-mounts-present live: pods without the instance label are found by workload matchLabels" {
+  live_items StatefulSet data data
+  echo "w-abc app=web" > "$PODS"
+  printf 'kind: StatefulSet\nmetadata:\n  name: w\nspec:\n  selector:\n    matchLabels:\n      app: web\n' > "$RENDERED_YAML"
+  run_assert live
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Selected pod: w-abc"* ]]
 }

@@ -23,12 +23,13 @@ if [ -n "${KUBE_CONTEXT:-}" ]; then
   kubectl_args+=(--context "$KUBE_CONTEXT")
 fi
 
-# Build release-scoped selector: prefer explicit scenario selector,
-# else use app.kubernetes.io/instance=$RELEASE
+# Explicit scenario selector wins. Otherwise release_pod_selectors picks the
+# selectors that find the release pods (instance label, then workload
+# matchLabels). SEL holds one selector per line.
+explicit_sel=1
 if [ -z "$SEL" ] || [ "$SEL" = "null" ]; then
-  if [ -n "${RELEASE:-}" ]; then
-    SEL="app.kubernetes.io/instance=${RELEASE}"
-  fi
+  explicit_sel=0
+  SEL=""
 fi
 
 # Convert timeout from Go-style (e.g. "5m") to seconds for wait_with_backoff
@@ -48,25 +49,39 @@ esac
 # Check that release pods EXIST before checking readiness.
 # This prevents vacuous PASS when zero release pods exist
 # (kubectl wait --all returns success on empty set).
-echo "Checking for release-scoped pods in ns/$NS (selector=$SEL)..."
-pod_count=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$SEL" -o name 2>/dev/null | wc -l | tr -d ' ')
-if [ "$pod_count" -eq 0 ]; then
-  echo "FAIL: no matching pods found in ns/$NS with selector '$SEL' — 0 release pods exist" >&2
-  exit 1
+if [ "$explicit_sel" -eq 1 ]; then
+  echo "Checking for release-scoped pods in ns/$NS (selector=$SEL)..."
+  pod_count=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$SEL" -o name 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$pod_count" -eq 0 ]; then
+    echo "FAIL: no matching pods found in ns/$NS with selector '$SEL' — 0 release pods exist" >&2
+    exit 1
+  fi
+else
+  echo "Checking for release-scoped pods in ns/$NS..."
+  if ! SEL=$(release_pod_selectors "$NS"); then
+    echo "FAIL: 0 release pods exist in ns/$NS" >&2
+    exit 1
+  fi
+  pod_count=$(while IFS= read -r s; do kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$s" -o name 2>/dev/null; done <<< "$SEL" | wc -l | tr -d ' ')
 fi
-echo "  Found $pod_count release-scoped pod(s)"
+echo "  Found $pod_count release-scoped pod(s) (selector=${SEL//$'\n'/ | })"
+
+show_pods() {
+  local s
+  while IFS= read -r s; do "$@" -l "$s" 2>/dev/null || true; done <<< "$SEL"
+}
 
 # Use wait_with_backoff for retry logic with the shared helper. Scenario-derived
 # values flow to the static probe as environment data, never as shell text.
 export CTS_PROBE_NAMESPACE="$NS"
 export CTS_PROBE_SELECTOR="$SEL"
 if wait_with_backoff "$RETRIES" "$timeout_sec" -- bash "$SCRIPT_DIR/lib/probe-pods-ready.sh"; then
-  echo "PASS: pods Ready in ns/$NS (selector=$SEL)"
-  kubectl "${kubectl_args[@]}" -n "$NS" get pods -l "$SEL" 2>/dev/null || true
+  echo "PASS: pods Ready in ns/$NS (selector=${SEL//$'\n'/ | })"
+  show_pods kubectl "${kubectl_args[@]}" -n "$NS" get pods
   exit 0
 fi
 
-echo "FAIL: pods not Ready in ns/$NS within timeout (selector=$SEL)" >&2
-kubectl "${kubectl_args[@]}" -n "$NS" get pods -l "$SEL" 2>/dev/null || true
-kubectl "${kubectl_args[@]}" -n "$NS" describe pods -l "$SEL" 2>&1 | tail -n 50 || true
+echo "FAIL: pods not Ready in ns/$NS within timeout (selector=${SEL//$'\n'/ | })" >&2
+show_pods kubectl "${kubectl_args[@]}" -n "$NS" get pods
+show_pods kubectl "${kubectl_args[@]}" -n "$NS" describe pods | tail -n 50
 exit 1

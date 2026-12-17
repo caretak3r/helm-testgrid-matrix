@@ -16,6 +16,7 @@ refusal listing available primers, no-clobber on existing ids, and --dry-run.
 from __future__ import annotations
 
 import os
+import shlex
 import stat
 import sys
 from datetime import UTC, datetime
@@ -774,6 +775,9 @@ def _scaffold_integration(
     print(f"  scenario: {scenario_path}")
     print(f"  smoke:    {smoke_path}")
     _report_placeholders([scenario_path, fixture_path, smoke_path], project_root)
+    # `test` cannot select one scenario; the new scenario carries the pr-subset tag.
+    flag = f" --project-dir {shlex.quote(project_dir)}" if project_dir else ""
+    print(f"\nNext: helm-testgrid-matrix test --suite pr-subset --no-fix{flag}")
 
 
 def _scaffold_capability(

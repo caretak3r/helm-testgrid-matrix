@@ -160,6 +160,20 @@ SMOKE='  - type: smoke-script
   ! grep -q dynamic "$RESULT"
 }
 
+@test "smoke-script that prints ASSERTION_DEPTH: L3 then exits 1 is FAIL and keeps depth_level L3" {
+  write_script probe 'echo "ASSERTION_DEPTH: L3"; exit 1'
+  run_scenario "$SMOKE"
+  [ "$(yq '.asserts[0].status' "$RESULT")" = "FAIL" ]
+  [ "$(depth_of 0)" = "L3" ]
+}
+
+@test "smoke-script that exits 1 with no depth line is FAIL and records no depth_level" {
+  write_script probe 'echo "ran"; exit 1'
+  run_scenario "$SMOKE"
+  [ "$(yq '.asserts[0].status' "$RESULT")" = "FAIL" ]
+  [ "$(depth_of 0)" = "" ]
+}
+
 @test "early FAIL for an invalid name on a smoke-script writes no dynamic" {
   run_scenario '  - type: smoke-script
     name: ../evil

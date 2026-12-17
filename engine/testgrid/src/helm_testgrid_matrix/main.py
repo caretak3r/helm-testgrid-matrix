@@ -894,14 +894,17 @@ def test_cmd(
         False,
         "--keep-cluster",
         help="Skip cluster teardown at the end (leave cluster for inspection). "
-        "With --isolate only the cluster of the last scenario stays.",
+        "By default only the cluster of the last scenario stays; "
+        "with --shared-cluster the shared cluster stays.",
     ),
     isolate: bool = typer.Option(
-        False,
-        "--isolate",
-        help="Run each scenario, and each fix re-run, on its own new cluster "
-        "(slower: one cluster creation per run). Default: all scenarios share one "
-        "cluster, so a result can depend on an earlier scenario.",
+        True,
+        "--isolate/--shared-cluster",
+        rich_help_panel="Cluster per scenario",
+        help="--isolate (default): run each scenario, and each fix re-run, on its own "
+        "new cluster. Slower (one cluster start for each run), but a result cannot "
+        "depend on an earlier scenario. --shared-cluster: all scenarios share one "
+        "cluster. Faster, but a result can depend on an earlier scenario.",
     ),
     project_dir: str | None = typer.Option(
         None,
@@ -934,7 +937,7 @@ def test_cmd(
         helm-testgrid-matrix test --suite curated-live --no-fix
         helm-testgrid-matrix test --max-fix-attempts 3 --rebuild-interval 3
         helm-testgrid-matrix test --cluster-name helm-testgrid-matrix-test1 --keep-cluster
-        helm-testgrid-matrix test --isolate
+        helm-testgrid-matrix test --shared-cluster
     """
     from helm_testgrid_matrix.commands.test_cmd import run_test_loop as _test_impl
 

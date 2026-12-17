@@ -15,8 +15,10 @@ setup() {
   export RENDERED_YAML="$TEST_TMPDIR/rendered.yaml"
   export PODS="$TEST_TMPDIR/pods.txt"
   echo "x-0 app.kubernetes.io/instance=rel" > "$PODS"
+  : > "$RENDERED_YAML"
   cat > "$STUB_BIN/helm" <<'STUB'
 #!/usr/bin/env bash
+[ -z "${HELM_FAIL:-}" ] || { echo "Error: release: not found" >&2; exit 1; }
 cat "$RENDERED_YAML"
 STUB
   cat > "$STUB_BIN/kubectl" <<'STUB'
@@ -48,8 +50,14 @@ if [ "$2" = "pods" ]; then
   done < "$PODS"
   exit 0
 fi
+# ONLY_MANIFEST=1: the instance-label query finds nothing; `get -f -` (the manifest
+# objects) finds the live fixture.
 case " $* " in
-  *" -o yaml "*)
+  *" -f - "*)
+    cat > /dev/null
+    if [ -n "${ONLY_MANIFEST:-}" ]; then yq -o json '.' "$LIVE_YAML"; else echo '{"items":[]}'; fi
+    ;;
+  *" -o json "*)
     kinds=""
     IFS=, read -ra want <<< "$2"
     for k in "${want[@]}"; do
@@ -59,7 +67,9 @@ case " $* " in
         ds|daemonset|daemonsets) kinds="$kinds DaemonSet" ;;
       esac
     done
-    KINDS="$kinds" yq '.items |= map(select(.kind as $k | env(KINDS) | contains($k)))' "$LIVE_YAML"
+    [ -n "$kinds" ] || exit 0
+    if [ -n "${ONLY_MANIFEST:-}" ]; then echo '{"items":[]}'; exit 0; fi
+    KINDS="$kinds" yq -o json '.items |= map(select(.kind as $k | env(KINDS) | contains($k)))' "$LIVE_YAML"
     ;;
 esac
 STUB
@@ -75,7 +85,7 @@ teardown() {
 # without it, no volume of any kind is declared.
 doc() {
   local kind="$1" mount="$2" claim="${3:-}"
-  printf 'kind: %s\nmetadata:\n  name: w\nspec:\n' "$kind"
+  printf 'kind: %s\nmetadata:\n  name: w\n  namespace: ns\nspec:\n' "$kind"
   if [ -n "$claim" ]; then
     printf '  volumeClaimTemplates:\n    - metadata:\n        name: %s\n' "$claim"
   fi
@@ -154,6 +164,31 @@ live_items() { { printf 'items:\n'; doc "$@" | sed 's/^/    /;1s/^    /  - /'; }
   [ "$status" -ne 0 ]
   [[ "$output" == *"DaemonSet/w container/app: volumeMount 'data'"* ]]
   [[ "$output" != *"no live workload objects found"* ]]
+}
+
+@test "volume-mounts-present live: a workload without the instance label is found from the release manifest" {
+  live_items StatefulSet data data
+  printf 'kind: StatefulSet\nmetadata:\n  name: w\nspec: {}\n' > "$RENDERED_YAML"
+  ONLY_MANIFEST=1 run_assert live
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"StatefulSet/w"* ]]
+  [[ "$output" == *"PASS"* ]]
+}
+
+@test "volume-mounts-present live: FAILs with the cause when helm cannot read the release" {
+  live_items StatefulSet data data
+  HELM_FAIL=1 run_assert live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"helm get manifest rel -n ns failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment,statefulset,daemonset -n ns"* ]]
+}
+
+@test "volume-mounts-present live: a manifest workload of another namespace is not checked" {
+  { printf 'items:\n'; doc StatefulSet data data | sed 's/^/    /;1s/^    /  - /'; } | sed 's/namespace: ns/namespace: other/' > "$LIVE_YAML"
+  printf 'kind: StatefulSet\nmetadata:\n  name: w\n  namespace: other\nspec: {}\n' > "$RENDERED_YAML"
+  ONLY_MANIFEST=1 run_assert live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no live workload objects found"* ]]
 }
 
 @test "volume-mounts-present live: pods without the instance label are found by workload matchLabels" {

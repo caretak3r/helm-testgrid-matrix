@@ -45,11 +45,6 @@ TOLERATIONS_JSON=$(yq ".asserts[$IDX].tolerations // []" -o json "$SCENARIO")
 AFFINITY_JSON=$(yq ".asserts[$IDX].affinity // {}" -o json "$SCENARIO")
 TSC_JSON=$(yq ".asserts[$IDX].topologySpreadConstraints // []" -o json "$SCENARIO")
 
-kubectl_args=()
-if [ -n "${KUBE_CONTEXT:-}" ]; then
-  kubectl_args+=(--context "$KUBE_CONTEXT")
-fi
-
 rendered_file=""
 # shellcheck disable=SC2329  # invoked via trap
 cleanup() { [ -n "$rendered_file" ] && [ -f "$rendered_file" ] && rm -f "$rendered_file"; return 0; }
@@ -290,7 +285,10 @@ check_live_scheduling() {
   local fail_count=0 workload_count=0
 
   local dep_yaml
-  dep_yaml=$(kubectl "${kubectl_args[@]}" get deploy -n "$NS" -l "app.kubernetes.io/instance=${RELEASE}" -o yaml 2>/dev/null || echo "items: []")
+  if ! dep_yaml=$(release_objects "$NS" "deployment" yaml); then
+    echo "FAIL: live query failed: release_objects deployment -n $NS (cause above)" >&2
+    return 1
+  fi
   local dep_count; dep_count=$(printf '%s' "$dep_yaml" | yq '.items | length' 2>/dev/null || echo "0")
 
   local i=0

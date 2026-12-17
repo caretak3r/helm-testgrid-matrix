@@ -15,6 +15,8 @@ setup() {
   export PATH="$STUB_BIN:$PATH"
   export RELEASE="test-release"
   export KUBE_CONTEXT="kind-helm-testgrid-matrix-strict"
+  # Every case has a helm stub: release_objects reads the release manifest (empty here).
+  stub_helm_manifest
 }
 
 teardown() {
@@ -45,7 +47,7 @@ args="$*"
 resource_type=""
 for a in "$@"; do
   case "$a" in
-    deploy|svc|sa|networkpolicy|ingress|role|rolebinding) resource_type="$a" ;;
+    deploy|deployment|svc|service|sa|serviceaccount|networkpolicy|ingress|role|rolebinding) resource_type="$a" ;;
   esac
 done
 
@@ -62,7 +64,7 @@ done
 echo "stub kubectl: resource=$resource_type scoped=$release_scoped label=$label_value" >&2
 
 case "$resource_type" in
-  deploy)
+  deploy|deployment)
     if [ "$release_scoped" = "1" ] && [ -n "$label_value" ]; then
       # Return release-scoped deployment with expected fields
       cat <<YAML
@@ -124,7 +126,7 @@ YAML
       echo 'items: []'
     fi
     ;;
-  svc)
+  svc|service)
     if [ "$release_scoped" = "1" ]; then
       cat <<YAML
 apiVersion: v1
@@ -147,7 +149,7 @@ YAML
       echo 'items: []'
     fi
     ;;
-  sa)
+  sa|serviceaccount)
     if [ "$release_scoped" = "1" ]; then
       cat <<YAML
 apiVersion: v1
@@ -195,7 +197,7 @@ set -euo pipefail
 resource_type=""
 for a in "$@"; do
   case "$a" in
-    deploy|svc|sa|networkpolicy|ingress|role|rolebinding) resource_type="$a" ;;
+    deploy|deployment|svc|service|sa|serviceaccount|networkpolicy|ingress|role|rolebinding) resource_type="$a" ;;
   esac
 done
 echo "stub kubectl empty: resource=$resource_type" >&2
@@ -350,6 +352,93 @@ EOF
   run_assert "resources-present.sh" "$s"
   [ $status -ne 0 ]
   # FAILs because "no live workload objects found" — documented gap for empty namespace
+}
+
+# stub_kubectl_manifest_only <live-objects.json> — the selector query finds nothing; `get -f -`
+# prints the objects of that JSON array whose Kind is in the manifest documents it reads.
+stub_kubectl_manifest_only() {
+  export LIVE_OBJECTS="$1"
+  cat > "$STUB_BIN/kubectl" <<'STUBEOF'
+#!/usr/bin/env bash
+case " $* " in
+  *" -f - "*)
+    kinds=$(jq -r '.kind' | jq -R . | jq -sc .)
+    jq -c --argjson k "$kinds" \
+      '{apiVersion: "v1", kind: "List", items: [.[] | select(.kind as $x | $k | index($x))]}' \
+      "$LIVE_OBJECTS" ;;
+  *) echo 'items: []' ;;
+esac
+STUBEOF
+  chmod +x "$STUB_BIN/kubectl"
+}
+
+# stub_helm_fails — helm cannot read the release.
+stub_helm_fails() {
+  printf '#!/usr/bin/env bash\necho "Error: release: not found" >&2\nexit 1\n' > "$STUB_BIN/helm"
+  chmod +x "$STUB_BIN/helm"
+}
+
+# write_live_scenario <path> <assert-type> <expect_present> [extra assert line...]
+write_live_scenario() {
+  local path="$1" atype="$2" expect="$3"
+  shift 3
+  cat > "$path" <<EOF
+id: live-unlabelled
+cluster:
+  provider: kind
+product:
+  chart: chart
+  release: test-release
+  namespace: sample
+asserts:
+  - type: $atype
+    namespace: sample
+    source: live
+    expect_present: $expect
+EOF
+  local l
+  for l in "$@"; do printf '    %s\n' "$l" >> "$path"; done
+}
+
+# A Deployment and a ServiceAccount that are only in the release manifest (no instance label).
+UNLABELLED_MANIFEST='apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plain-dep
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plain-sa'
+
+write_unlabelled_objects() {
+  jq -nc --argjson spec "$1" --argjson sa "${2:-{\}}" '[
+    {apiVersion: "apps/v1", kind: "Deployment", metadata: {name: "plain-dep", namespace: "sample"},
+     spec: {template: {spec: $spec}}},
+    ({apiVersion: "v1", kind: "ServiceAccount", metadata: {name: "plain-sa", namespace: "sample"}} + $sa)
+  ]' > "$TEST_TMPDIR/live.json"
+  stub_kubectl_manifest_only "$TEST_TMPDIR/live.json"
+  stub_helm_manifest "$UNLABELLED_MANIFEST"
+}
+
+@test "resources-present (live) checks a deployment that has no instance label (found from the manifest)" {
+  write_unlabelled_objects '{"containers":[{"name":"app","resources":{"requests":{"cpu":"1"}}}]}'
+  local s="$TEST_TMPDIR/res-live-plain.yaml"
+  write_live_scenario "$s" resources-present true
+  run_assert "resources-present.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: resources present on 1 live workload(s)"* ]]
+}
+
+@test "resources-present (live) FAILs with the cause when helm cannot read the release" {
+  write_unlabelled_objects '{"containers":[{"name":"app"}]}'
+  stub_helm_fails
+  local s="$TEST_TMPDIR/res-live-helm-fail.yaml"
+  write_live_scenario "$s" resources-present true
+  run_assert "resources-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment -n sample"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -573,6 +662,26 @@ EOF
   [[ "$output" == *"PASS"* ]]
 }
 
+@test "scheduling-present (live) checks a deployment that has no instance label (found from the manifest)" {
+  write_unlabelled_objects '{"nodeSelector":{"disk":"ssd"}}'
+  local s="$TEST_TMPDIR/sched-live-plain.yaml"
+  write_live_scenario "$s" scheduling-present false
+  run_assert "scheduling-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"Deployment/plain-dep: unexpected nodeSelector present"* ]]
+}
+
+@test "scheduling-present (live) FAILs with the cause when helm cannot read the release" {
+  write_unlabelled_objects '{"containers":[{"name":"app"}]}'
+  stub_helm_fails
+  local s="$TEST_TMPDIR/sched-live-helm-fail.yaml"
+  write_live_scenario "$s" scheduling-present true
+  run_assert "scheduling-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment -n sample"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # imagepullsecrets-present (live) — release-scoped
 # ═══════════════════════════════════════════════════════════════════════
@@ -647,6 +756,35 @@ EOF
   run_assert "imagepullsecrets-present.sh" "$s"
   [ $status -ne 0 ]
   # FAILs because "no live workload objects found" — empty namespace edge case
+}
+
+@test "imagepullsecrets-present (live) checks a deployment and a ServiceAccount that have no instance label" {
+  write_unlabelled_objects '{"imagePullSecrets":[{"name":"regcred"}]}' '{"imagePullSecrets":[{"name":"regcred"}]}'
+  local s="$TEST_TMPDIR/ips-live-plain.yaml"
+  write_live_scenario "$s" imagepullsecrets-present true "check_service_account: true"
+  run_assert "imagepullsecrets-present.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: imagePullSecrets present on 1 live workload(s)"* ]]
+}
+
+@test "imagepullsecrets-present (live) FAILs on a ServiceAccount from the manifest that lacks imagePullSecrets" {
+  write_unlabelled_objects '{"imagePullSecrets":[{"name":"regcred"}]}'
+  local s="$TEST_TMPDIR/ips-live-plain-sa.yaml"
+  write_live_scenario "$s" imagepullsecrets-present true "check_service_account: true"
+  run_assert "imagepullsecrets-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"ServiceAccount/plain-sa: missing imagePullSecrets"* ]]
+}
+
+@test "imagepullsecrets-present (live) FAILs with the cause when helm cannot read the release" {
+  write_unlabelled_objects '{"imagePullSecrets":[{"name":"regcred"}]}'
+  stub_helm_fails
+  local s="$TEST_TMPDIR/ips-live-helm-fail.yaml"
+  write_live_scenario "$s" imagepullsecrets-present true "check_service_account: true"
+  run_assert "imagepullsecrets-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment -n sample"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -777,6 +915,26 @@ EOF
   run_assert "priority-class-present.sh" "$s"
   [ $status -eq 0 ]
   [[ "$output" == *"PASS"* ]]
+}
+
+@test "priority-class-present (live) checks a deployment that has no instance label (found from the manifest)" {
+  write_unlabelled_objects '{"priorityClassName":"high-priority"}'
+  local s="$TEST_TMPDIR/pc-live-plain.yaml"
+  write_live_scenario "$s" priority-class-present true "priority_class_name: high-priority"
+  run_assert "priority-class-present.sh" "$s"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: priorityClassName present on 1 live workload(s)"* ]]
+}
+
+@test "priority-class-present (live) FAILs with the cause when helm cannot read the release" {
+  write_unlabelled_objects '{"priorityClassName":"high-priority"}'
+  stub_helm_fails
+  local s="$TEST_TMPDIR/pc-live-helm-fail.yaml"
+  write_live_scenario "$s" priority-class-present true "priority_class_name: high-priority"
+  run_assert "priority-class-present.sh" "$s"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest test-release -n sample failed"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment -n sample"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

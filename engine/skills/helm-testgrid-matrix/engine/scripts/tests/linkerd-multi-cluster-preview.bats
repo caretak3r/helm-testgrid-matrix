@@ -18,6 +18,10 @@ case "$args" in
     [ -z "${STUB_DEPLOY_LIST_FAILS:-}" ] || { echo "stub: list failed" >&2; exit 1; }
     printf '%s' "${STUB_DEPLOYS-sample}" ;;
   *" get pods -l app=sample "*)
+    [ -z "${STUB_PODS_LIST_FAILS:-}" ] || {
+      printf 'stub: forbidden to list pods\nsecond line\n' >&2
+      exit 1
+    }
     # -o json lists the pods as JSON; a jsonpath call lists the names only (old probe form).
     case "$args" in
       *" -o json "*) printf '%s' "$PODS_JSON" ;;
@@ -86,4 +90,11 @@ teardown() {
   run env STUB_CONTAINERS=app STUB_INIT_CONTAINERS=linkerd-proxy RELEASE=sample \
     NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
   [ "${status}" -eq 0 ]
+}
+
+@test "preview probe names the cause when the pod list call fails" {
+  run env STUB_PODS_LIST_FAILS=1 RELEASE=sample NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL: could not list the pods of release sample in ns/sample: stub: forbidden to list pods"* ]]
+  [[ "${output}" != *"second line"* ]]
 }

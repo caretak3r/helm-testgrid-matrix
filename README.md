@@ -106,9 +106,9 @@ values fixture, and a probe stub. Example: `htm new ingress-controllers/traefik`
 The stub fails until you write the probe. It prints:
 `FAIL: traefik-smoke.sh is a scaffold stub. Write the probe before you run this scenario.`
 
-`htm list integrations` prints the category and the integration in two columns.
-`new` needs them as one name with a `/` between them. For example, the row
-`ingress-controllers` and `kong` becomes `htm new ingress-controllers/kong`.
+`htm list integrations` prints one `category/integration` name on each line.
+`htm new` takes the same name. For example, the line
+`ingress-controllers/kong` gives `htm new ingress-controllers/kong`.
 
 `new` tags the scenario `pr-subset`. After you write the probe, run the same
 command as in Path B. It runs every `pr-subset` scenario, with the new one:

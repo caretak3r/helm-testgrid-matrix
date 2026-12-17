@@ -1313,7 +1313,7 @@ Evidence: exit-code 0; file(reports/dist/index.html) or file(reports/<run-id>/di
 ### VAL-CLI-012: `list integrations` enumerates every (category, integration) tuple
 `helm-testgrid-matrix list integrations` walks `engine/skills/helm-testgrid-matrix/references/integrations/<category>/<integration>.md` and prints one line per primer in a stable, sorted order, with category and integration both visible.
 Tool: pytest
-Evidence: pytest test asserts that for a fixture integrations tree (`certificates/cert-manager.md`, `ingress-controllers/nginx-ingress.md`), the stdout contains both `certificates\tcert-manager` and `ingress-controllers\tnginx-ingress` (or equivalent two-column format) and lines are sorted.
+Evidence: pytest test asserts that for a fixture integrations tree (`certificates/cert-manager.md`, `ingress-controllers/nginx-ingress.md`), the stdout contains both `certificates/cert-manager` and `ingress-controllers/nginx-ingress` (one `category/integration` name per line) and lines are sorted.
 
 ### VAL-CLI-013: `list variants --integration <name>` enumerates matching scenario YAMLs
 `helm-testgrid-matrix list variants --integration cert-manager` prints every scenario YAML path under `examples/*/scenarios/` whose filename or `integration:` field matches `cert-manager`; omitting `--integration` lists all variants across all integrations.
@@ -1373,7 +1373,7 @@ Evidence: terminal-output (`grep -E 'kubectl .* run' engine/asserts/service-reac
 ### VAL-CLI-024: `list integrations` enumerates all six expected category subdirectories
 Running `helm-testgrid-matrix list integrations` against a populated production integrations tree (post-F1.3 reorg) emits at least one line per the six expected categories: `certificates`, `ingress-controllers`, `gateway-api`, `service-mesh`, `policy`, `cloud-native`. The output is sorted deterministically, and no spurious top-level categories (e.g. legacy unmoved primers) appear. Pass requires: all six categories present in the output AND no top-level categories outside the expected set.
 Tool: bash
-Evidence: terminal-output (`helm-testgrid-matrix list integrations | awk '{print $1}' | sort -u` produces the exact set `{certificates, ingress-controllers, gateway-api, service-mesh, policy, cloud-native}`)
+Evidence: terminal-output (`helm-testgrid-matrix list integrations | awk -F/ '{print $1}' | sort -u` produces the exact set `{certificates, ingress-controllers, gateway-api, service-mesh, policy, cloud-native}`)
 
 ---
 

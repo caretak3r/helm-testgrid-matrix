@@ -268,7 +268,7 @@ def list_integrations_cmd(
     """List available integration categories and their primers.
 
     Walks ``engine/skills/helm-testgrid-matrix/references/integrations/<category>/``
-    and emits one tab-separated line per primer in sorted order.  When
+    and emits one ``category/integration`` name per line in sorted order.  When
     ``--project-dir`` is provided, consumer primers are merged in
     (consumer-preferred, de-duplicated).
 

@@ -2,7 +2,7 @@
 
 ``list integrations`` walks
 ``engine/skills/helm-testgrid-matrix/references/integrations/<category>/``
-and emits one line per primer (category + integration) in sorted order.
+and emits one ``category/integration`` line per primer in sorted order.
 
 ``list variants`` walks scenario YAML directories and prints matching file paths,
 optionally filtered by ``--integration <name>``.
@@ -119,7 +119,8 @@ def list_integrations(
 ) -> None:
     """Walk the integrations directory and print one line per primer.
 
-    Output format: ``{category}  {integration}`` (tab-separated, sorted).
+    Output format: ``{category}/{integration}``, one name per line, sorted. This is
+    the name that ``new`` takes.
     When *project_dir* is provided, consumer primers from
     ``chart-test/primers/`` are merged with engine primers (consumer
     preferred — consumer entries appear first and engine duplicates are
@@ -166,7 +167,7 @@ def list_integrations(
     # Print merged list (already sorted: consumer entries first, then
     # non-overlapping engine entries, both alphabetically within group)
     for category, integration in merged:
-        print(f"{category}\t{integration}")
+        print(f"{category}/{integration}")
 
 
 # ── list variants ──────────────────────────────────────────────────────────

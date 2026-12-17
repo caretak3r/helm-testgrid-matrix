@@ -273,9 +273,15 @@ check_live_volume_mounts() {
   # configured mountPath to prove the volume is actually mounted in-container.
   if [ "$EXPECT_PRESENT" = "true" ]; then
     echo "Selecting a Ready release pod to verify mount in-container..."
-    local pod_name
-    pod_name=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$release_sel" \
-      -o jsonpath='{.items[?(@.status.phase=="Running")].metadata.name}' 2>/dev/null | tr ' ' '\n' | head -n1)
+    local pod_name pod_sels
+    if ! pod_sels=$(release_pod_selectors "$NS"); then
+      echo "FAIL: no Running pod found for release in ns/$NS" >&2
+      return 1
+    fi
+    pod_name=$(while IFS= read -r s; do
+      kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$s" \
+        -o jsonpath='{.items[?(@.status.phase=="Running")].metadata.name}' 2>/dev/null
+    done <<< "$pod_sels" | tr ' ' '\n' | grep . | head -n1 || true)
     if [ -z "$pod_name" ]; then
       echo "FAIL: no Running pod found for release in ns/$NS" >&2
       return 1

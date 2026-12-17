@@ -228,6 +228,42 @@ bad-check: L1' \
   [ "$status" -eq 0 ]
 }
 
+# ── Depth honesty: dynamic depth ──
+@test "PASSes a dynamic header with a dynamic consumer registry entry" {
+  local dir; dir=$(make_consumer_project \
+    'my-check: dynamic' \
+    'my-check.sh' $'#!/usr/bin/env bash\n# DEPTH: dynamic\necho "ok"\nexit 0'
+  )
+  _CCA_TEMPFILES+=("$dir")
+  chmod +x "$dir/chart-test/asserts/my-check.sh"
+  run bash "$LINTER" "$dir"
+  [ "$status" -eq 0 ]
+}
+
+@test "FAILs when header is dynamic and registry is L2" {
+  local dir; dir=$(make_consumer_project \
+    'my-check: L2' \
+    'my-check.sh' $'#!/usr/bin/env bash\n# DEPTH: dynamic\necho "ok"\nexit 0'
+  )
+  _CCA_TEMPFILES+=("$dir")
+  chmod +x "$dir/chart-test/asserts/my-check.sh"
+  run bash "$LINTER" "$dir"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"dynamic"*"L2"* ]]
+}
+
+@test "FAILs a bogus DEPTH value next to the dynamic value" {
+  local dir; dir=$(make_consumer_project \
+    'my-check: dynamic' \
+    'my-check.sh' $'#!/usr/bin/env bash\n# DEPTH: dynamically\necho "ok"\nexit 0'
+  )
+  _CCA_TEMPFILES+=("$dir")
+  chmod +x "$dir/chart-test/asserts/my-check.sh"
+  run bash "$LINTER" "$dir"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"invalid"*"DEPTH"* ]]
+}
+
 # ── VAL-PLUGGABLE-028: Resolve against the correct consumer project dir ──
 @test "VAL-PLUGGABLE-028: resolves checks against the correct consumer project dir" {
   local dir1; dir1=$(make_consumer_project \

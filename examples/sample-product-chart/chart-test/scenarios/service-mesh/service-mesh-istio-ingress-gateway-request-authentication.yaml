@@ -4,7 +4,8 @@ name: "Istio Ingress Gateway — RequestAuthentication (No Deny)"
 description: >-
   Installs istio/base + istio/istiod + istio/gateway, deploys the product chart, creates an Istio Gateway + VirtualService, applies a RequestAuthentication that validates JWTs from
   the test issuer but does NOT require them (no AuthorizationPolicy). Verifies: (a) requests without a token still pass through (HTTP 200), (b) requests with a valid JWT also
-  return 200, and (c) requests with an invalid JWT (wrong issuer) are rejected with 401 by RequestAuthentication validation alone.
+  return 200, and (c) requests with an invalid JWT (wrong issuer) are rejected with 401 by RequestAuthentication validation alone. This scenario proves gateway behaviour only: the
+  product pod has no sidecar and the scenario does not check for one.
 labels: {customer: any, profile: mesh}
 cluster:
   provider: kind

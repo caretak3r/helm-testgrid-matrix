@@ -233,7 +233,7 @@ helm_ctx() {
   helm --kube-context "$KUBE_CONTEXT" "$@"
 }
 
-TS="$(date +%Y%m%d-%H%M%S)"
+TS="$(date -u +%Y%m%d-%H%M%S)"
 # Reports root: explicit env > project's chart-test/reports > engine root reports
 if [ -n "${REPORTS_DIR:-}" ]; then
   _REPORTS_ROOT="$REPORTS_DIR"
@@ -967,12 +967,15 @@ if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
   done
 fi
 
-# --set overrides (preserve escaped-dot keys as-is)
+# --set-json overrides (keys pass through as-is, preserving escaped-dot paths;
+# values are JSON so tabs, commas and YAML types survive)
 set_count=$(yq '.product.set // {} | length' "$SCENARIO")
 if [ "$set_count" -gt 0 ]; then
-  while IFS=$'\t' read -r k v; do
-    helm_args+=(--set "$k=$v")
-  done < <(yq -o=tsv '.product.set // {} | to_entries | map([.key, .value]) | .[]' "$SCENARIO")
+  while IFS= read -r _entry; do
+    _k=$(jq -r '.key' <<<"$_entry")
+    _vjson=$(jq -c '.value' <<<"$_entry")
+    helm_args+=(--set-json "${_k}=${_vjson}")
+  done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
 fi
 
 # Best-effort: save pod/event listings and echo one cause line (reason strings
@@ -1007,11 +1010,13 @@ overall=PASS
 for i in $(seq 0 $((acount - 1))); do
   atype=$(yq ".asserts[$i].type" "$SCENARIO")
   aname=$(yq ".asserts[$i].name // \"\"" "$SCENARIO")
+  asrc=$(yq ".asserts[$i].source // \"\"" "$SCENARIO")
 
   # Validate assert name if present (must match ^[a-z0-9][a-z0-9_-]{0,62}$)
   if [ -n "$aname" ] && ! [[ $aname =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]]; then
     echo "ERROR: Invalid assert name '$aname' at index $i — must match ^[a-z0-9][a-z0-9_-]{0,62}$"
-    depth=$(lookup_depth "$atype")
+    registry_depth=$(lookup_depth "$atype")
+    depth="${registry_depth/dynamic/}" # never record "dynamic": no script ran, depth unknown
     emit_assert "$atype" FAIL "Invalid assert name '$aname' — must start with a-z0-9, then a-z0-9_- up to 63 chars total. No paths or special chars allowed." "$depth" "" ""
     overall=FAIL
     continue
@@ -1024,7 +1029,8 @@ for i in $(seq 0 $((acount - 1))); do
   echo "==> assert[$i] type=$atype${aname:+ name=$aname}"
 
   # ── Resolve depth_level from the registry before dispatch ─────────
-  depth=$(lookup_depth "$atype")
+  registry_depth=$(lookup_depth "$atype")
+  depth="${registry_depth/dynamic/}" # early FAIL emits: "dynamic" is never recorded
 
   # ── Consumer-first assert resolution (Area E, architecture §3.E.1) ─
   # Single source of truth: resolve_assert_script() in output-contract.sh.
@@ -1069,6 +1075,12 @@ for i in $(seq 0 $((acount - 1))); do
   # ── Capture notes (PASS → tail 20, FAIL/SKIP → tail 40) ───────────
   notes="$(tail -n 20 "$alog" | sed 's/[[:cntrl:]]//g')"
   [ "$_PARSED_RESULT" != "PASS" ] && notes="$(tail -n 40 "$alog" | sed 's/[[:cntrl:]]//g')"
+
+  # Registry depth is a ceiling; the assert may report less (ASSERTION_DEPTH).
+  depth=$(resolve_effective_depth "$registry_depth" "${_PARSED_DEPTH:-}" "$asrc")
+  if [ -n "$_PARSED_DEPTH" ] && [ "$depth" != "$_PARSED_DEPTH" ]; then
+    notes="assert claimed depth ${_PARSED_DEPTH} above registry ceiling ${registry_depth}; recorded ${depth}"$'\n'"$notes"
+  fi
 
   emit_assert "$atype" "$_PARSED_RESULT" "$notes" "$depth" "${_PARSED_DETAIL:-}" "$aname"
 

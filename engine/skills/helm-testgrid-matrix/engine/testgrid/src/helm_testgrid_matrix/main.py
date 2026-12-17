@@ -878,9 +878,10 @@ def test_cmd(
     cluster_name: str = typer.Option(
         "helm-testgrid-matrix-default",
         "--cluster-name",
+        envvar="CLUSTER_NAME",
         metavar="NAME",
         help="Cluster name (must match ^helm-testgrid-matrix-[a-z0-9-]+$). "
-        "Default: helm-testgrid-matrix-default.",
+        "Default: CLUSTER_NAME env, else helm-testgrid-matrix-default.",
     ),
     backend: str = typer.Option(
         "kind",
@@ -892,7 +893,15 @@ def test_cmd(
     keep_cluster: bool = typer.Option(
         False,
         "--keep-cluster",
-        help="Skip cluster teardown at the end (leave cluster for inspection).",
+        help="Skip cluster teardown at the end (leave cluster for inspection). "
+        "With --isolate only the cluster of the last scenario stays.",
+    ),
+    isolate: bool = typer.Option(
+        False,
+        "--isolate",
+        help="Run each scenario, and each fix re-run, on its own new cluster "
+        "(slower: one cluster creation per run). Default: all scenarios share one "
+        "cluster, so a result can depend on an earlier scenario.",
     ),
     project_dir: str | None = typer.Option(
         None,
@@ -925,6 +934,7 @@ def test_cmd(
         helm-testgrid-matrix test --suite curated-live --no-fix
         helm-testgrid-matrix test --max-fix-attempts 3 --rebuild-interval 3
         helm-testgrid-matrix test --cluster-name helm-testgrid-matrix-test1 --keep-cluster
+        helm-testgrid-matrix test --isolate
     """
     from helm_testgrid_matrix.commands.test_cmd import run_test_loop as _test_impl
 
@@ -937,6 +947,7 @@ def test_cmd(
         cluster_name=cluster_name,
         backend=backend,
         keep_cluster=keep_cluster,
+        isolate=isolate,
         project_dir=project_dir,
         reports_dir=reports_dir,
     )

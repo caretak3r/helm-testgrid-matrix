@@ -55,6 +55,11 @@ mechanisms:                                   # rollup labels for the dashboard
   - customer:A
 ```
 
+A value in `product.set` keeps its YAML type. The engine passes it to Helm
+with `--set-json`. Write `true`, not `"true"`, for a boolean, and `3`, not
+`"3"`, for a number. Quote a value only when the chart needs a string, for
+example an annotation, a label, or a version tag such as `"1.20"`.
+
 ## Path resolution
 
 Every path field — `cluster.config`, `cluster.preinstall[].values` (if a

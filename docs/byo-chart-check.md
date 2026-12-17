@@ -136,6 +136,9 @@ Test results are written to `<reports-dir>/byo-<release>-<timestamp>/`:
 - `scenario-byo-<release>-<timestamp>/result.yaml`: top-level `status:` and `asserts:` list
 - `scenario-byo-<release>-<timestamp>/artifacts/logs/assert-<i>-<name>.log`: one log file per test
 
+The `<timestamp>` in these names (`YYYYmmdd-HHMMSS`) is UTC. Directories that an
+older version wrote can have a local time in the name.
+
 The test script names or types become the `<name>` in the log filename.
 
 ## What v1 does not support

@@ -291,7 +291,9 @@ def classify_failure(scenario: Scenario) -> str:
        pod-start cause (pods created but never started)
     4. ``infrastructure`` — ``fail_msg`` (case-insensitive) contains an
        INFRASTRUCTURE_KEYWORDS substring
-    5. ``schema-missing`` — catch-all fallback
+    5. ``schema-missing`` — catch-all fallback. The key is historic: it means
+       "no rule matched", not "the schema lacks a key". Users see "No rule
+       matched this failure" in the title and the fix prompt.
 
     Parameters
     ----------
@@ -447,8 +449,8 @@ def _generate_title(scenario: Scenario, category: str, fail_type: str) -> str:
         return f"Infrastructure preinstall missing for scenario '{scenario.id}'"
     if category == "gap-probe":
         return f"Honest gap: chart does not natively support scenario '{scenario.id}'"
-    # schema-missing
-    return f"Schema or values configuration missing for scenario '{scenario.id}'"
+    # catch-all (key "schema-missing" is pinned by VAL-REC-005 and by recorded data)
+    return f"No rule matched this failure in scenario '{scenario.id}'. Read the assert log."
 
 
 def _generate_detail(scenario: Scenario) -> str:
@@ -577,9 +579,8 @@ def _generate_fix_prompt(
         )
     else:
         action = (
-            f"Review the scenario values and chart schema for `{scenario.id}`. "
-            f"Add missing values.yaml entries or chart template defaults in "
-            f"`{chart_path}/`."
+            f"No rule matched this failure in `{scenario.id}`. Read the assert log "
+            f"before you change any file in `{chart_path}/`."
         )
 
     return (

@@ -97,7 +97,7 @@ recorded_values() {
   awk 'prev == "-f" { print } { prev = $0 }' "$HELM_ARGV"
 }
 
-@test "list form: one -f per file in declared order, all before --set" {
+@test "list form: one -f per file in declared order, all before --set-json" {
   write_scenario values-list "[values/base.yaml, $WORK_DIR/elsewhere/ci.yaml]" "{foo: bar}"
   run_scenario
   [ -f "$HELM_ARGV" ]
@@ -108,7 +108,7 @@ recorded_values() {
   [ "${#lines[@]}" -eq 2 ]
 
   last_f=$(grep -n '^-f$' "$HELM_ARGV" | tail -1 | cut -d: -f1)
-  first_set=$(grep -n '^--set$' "$HELM_ARGV" | head -1 | cut -d: -f1)
+  first_set=$(grep -n '^--set-json$' "$HELM_ARGV" | head -1 | cut -d: -f1)
   [ -n "$first_set" ]
   [ "$last_f" -lt "$first_set" ]
 }
@@ -189,4 +189,37 @@ recorded_values() {
   write_scenario schema-empty "[]"
   run check "$PROJECT/scenario.yaml"
   [ "$status" -ne 0 ]
+}
+
+# Values that follow --set-json in the recorded argv, one per line, in order.
+recorded_set_json() {
+  awk 'prev == "--set-json" { print } { prev = $0 }' "$HELM_ARGV"
+}
+
+SET_FRAGMENT="{a: \"x\ty,z\", s: \"3\", n: 3, 'podAnnotations.example\\.com/x': v}"
+
+assert_set_json_args() {
+  run recorded_set_json
+  [ "${#lines[@]}" -eq 4 ]
+  # tab and comma stay inside one argument, JSON-escaped
+  [ "${lines[0]}" = 'a="x\ty,z"' ]
+  # YAML string "3" stays a JSON string; integer 3 stays a number
+  [ "${lines[1]}" = 's="3"' ]
+  [ "${lines[2]}" = 'n=3' ]
+  # escaped-dot key passes through unchanged
+  [ "${lines[3]}" = 'podAnnotations.example\.com/x="v"' ]
+}
+
+@test "set: run-scenario.sh passes tab/comma values, types and escaped-dot keys via --set-json" {
+  write_scenario set-json-run "values/base.yaml" "$SET_FRAGMENT"
+  run_scenario
+  [ -f "$HELM_ARGV" ]
+  assert_set_json_args
+}
+
+@test "set: apply-scenario.sh passes tab/comma values, types and escaped-dot keys via --set-json" {
+  write_scenario set-json-apply "values/base.yaml" "$SET_FRAGMENT"
+  run env PROJECT_DIR="$PROJECT" bash "$SCRIPTS_DIR/apply-scenario.sh" "$PROJECT/scenario.yaml"
+  [ "$status" -eq 0 ]
+  assert_set_json_args
 }

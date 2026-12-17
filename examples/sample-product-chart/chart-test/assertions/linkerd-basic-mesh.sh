@@ -15,7 +15,15 @@ echo "==> Annotating namespace ${NS} for linkerd injection"
 kctl annotate namespace "${NS}" linkerd.io/inject=enabled --overwrite
 
 echo "==> Restarting deployments to pick up proxy injection"
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+DEPLOYS=$(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}') || {
+  echo "FAIL: cannot list the Deployments in namespace ${NS}" >&2
+  exit 1
+}
+if [ -z "${DEPLOYS}" ]; then
+  echo "FAIL: no Deployments found in namespace ${NS}; no product pod can be checked" >&2
+  exit 1
+fi
+for DEPLOY in ${DEPLOYS}; do
   echo "  Restarting deployment/${DEPLOY}"
   kctl -n "${NS}" rollout restart "deployment/${DEPLOY}"
   echo "  Waiting for rollout of deployment/${DEPLOY} to complete (3m max)"
@@ -27,23 +35,30 @@ echo "==> Waiting 5s for old pods to terminate"
 sleep 5
 
 echo "==> Verifying linkerd-proxy sidecar injected into every product pod"
-for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name}'); do
+for DEPLOY in ${DEPLOYS}; do
   SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
     jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
+  # A pod of the old ReplicaSet can still be Running while it terminates; skip it.
   PODS=$(kctl -n "${NS}" get pods -l "${SELECTOR}" \
-    --field-selector=status.phase=Running \
-    -o jsonpath='{.items[*].metadata.name}')
+    --field-selector=status.phase=Running -o json | \
+    jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name')
   POD_COUNT=0
   for POD in $PODS; do
     POD_COUNT=$((POD_COUNT + 1))
-    CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.containers[*].name}')
-    CONTAINER_COUNT=$(echo "$CONTAINERS" | wc -w | tr -d ' ')
-    echo "  Pod $POD (deploy/${DEPLOY}) containers (${CONTAINER_COUNT}): ${CONTAINERS}"
-    if echo "$CONTAINERS" | grep -q "linkerd-proxy"; then
+    # linkerd-proxy is a regular container, or a native-sidecar init container.
+    REG_CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.containers[*].name}' 2>/dev/null || echo "")
+    INIT_CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null || echo "")
+    CONTAINER_COUNT=$(echo "$REG_CONTAINERS" | wc -w | tr -d ' ')
+    echo "  Pod $POD (deploy/${DEPLOY}) containers (${CONTAINER_COUNT}): ${REG_CONTAINERS} ${INIT_CONTAINERS}"
+    if echo "${REG_CONTAINERS} ${INIT_CONTAINERS}" | grep -q "linkerd-proxy"; then
       echo "    ✓ linkerd-proxy sidecar present"
     else
-      echo "FAIL: Pod ${POD} missing linkerd-proxy sidecar (containers: ${CONTAINERS})" >&2
+      echo "FAIL: Pod ${POD} missing linkerd-proxy sidecar (containers: ${REG_CONTAINERS} ${INIT_CONTAINERS})" >&2
       exit 1
+    fi
+    # A native sidecar is not in spec.containers; count it so the app + proxy rule holds.
+    if ! echo "$REG_CONTAINERS" | grep -q "linkerd-proxy"; then
+      CONTAINER_COUNT=$((CONTAINER_COUNT + 1))
     fi
     if [ "${CONTAINER_COUNT}" -ne 2 ]; then
       echo "FAIL: Pod ${POD} has ${CONTAINER_COUNT} containers (want 2: app + linkerd-proxy)" >&2
@@ -51,7 +66,7 @@ for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name
     fi
   done
   if [ "$POD_COUNT" -eq 0 ]; then
-    echo "FAIL: no Running pods found for deployment/${DEPLOY}" >&2
+    echo "FAIL: no Running pods found for deployment/${DEPLOY} (terminating pods are skipped); zero pods checked" >&2
     exit 1
   fi
 done

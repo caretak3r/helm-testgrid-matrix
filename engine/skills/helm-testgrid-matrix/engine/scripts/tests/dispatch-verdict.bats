@@ -319,6 +319,19 @@ _setup_prefixed_pair() {
   [ "$(find "$RUN_DIR" -name 'result.yaml.tmp.*' | wc -l | tr -d ' ')" -eq 0 ]
 }
 
+@test "AUTHORED scenario dir name carries the UTC time, whatever TZ is set" {
+  _setup_all 1
+  _write_fake_scenario "fake-0-gke" "fake-gke" gke
+  local before after stamp
+  before="$(date -u +%Y%m%d-%H)"
+  CTS_INCLUDE_CLOUD_NATIVE=1 TZ=Etc/GMT-14 _run_dispatch "run-verdict-utc"
+  after="$(date -u +%Y%m%d-%H)"
+  [ "$status" -eq 0 ]
+  stamp="$(basename "$(find "$RUN_DIR" -maxdepth 1 -type d -name 'scenario-fake-gke-*')")"
+  stamp="${stamp#scenario-fake-gke-}"
+  [[ "$stamp" == "$before"* || "$stamp" == "$after"* ]]
+}
+
 @test "cloud AUTHORED + kind PASS run aggregates green; AUTHORED is never counted as PASS" {
   _setup_all 1
   _write_fake_scenario "fake-0-gke" "fake-gke" gke

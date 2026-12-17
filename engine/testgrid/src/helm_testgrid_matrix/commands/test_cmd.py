@@ -7,17 +7,20 @@ and dashboard rebuild from ``engine/scripts/build-dashboard.sh``.
 
 Loop (observable behavior):
   1. Run verify.sh; if non-zero, abort with non-zero exit (no cluster-up).
-  2. Run cluster-up.sh with validated CLUSTER_NAME.
+  2. Default: run cluster-up.sh once with validated CLUSTER_NAME; all
+     scenarios share that cluster. With --isolate, steps 2 and 7 run around
+     each scenario run instead (and around each fix-loop re-run).
   3. Discover scenarios for --suite or all.
   4. Per scenario in catalog order:
-     a. Run via run-scenario.sh against the shared cluster.
+     a. Run via run-scenario.sh (on the shared cluster unless --isolate).
      b. PASS → record, continue.
      c. FAIL (unless --no-fix) → bounded fix sub-loop using recommendations
         + fix_cmd via CTS_LLM_CMD, up to --max-fix-attempts.
      d. A failing scenario NEVER aborts the matrix.
   5. Rebuild dashboard every --rebuild-interval scenarios + once at the end.
   6. Print summary.
-  7. Cluster-down.sh in a finally block unless --keep-cluster.
+  7. Cluster-down.sh in a finally block unless --keep-cluster. With
+     --isolate and --keep-cluster only the cluster of the last scenario stays.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn
@@ -118,7 +123,7 @@ def _run_dispatch_scenario(
     reports_dir: Path,
     parallelism: int = 1,
 ) -> int:
-    """Execute one scenario via run-scenario.sh on the shared cluster.
+    """Execute one scenario via run-scenario.sh on the cluster named *cluster_name*.
 
     Returns 0 for non-failing outcomes (PASS/SKIP) and non-zero for FAIL.
     The ``parallelism`` parameter is retained for signature stability.
@@ -157,6 +162,41 @@ def _run_dispatch_scenario(
         sys.stderr.flush()
 
     return result.returncode
+
+
+class _ScenarioClusters:
+    """Per-run cluster lifecycle for ``--isolate``: one cluster per scenario run."""
+
+    def __init__(self, env: dict[str, str]) -> None:
+        self._env = env
+        self._held = False  # the last run left its cluster up (--keep-cluster)
+
+    def down(self) -> None:
+        print("\n━━━ Tearing down cluster...")
+        try:
+            _run_script("cluster-down.sh", env=self._env, exit_on_fail=False)
+        except Exception as exc:
+            _debug(f"Cluster down failed (continuing): {exc}")
+
+    @contextmanager
+    def lease(self, *, keep: bool) -> Iterator[None]:
+        """Bring up a fresh cluster; tear it down on exit even when the run raises.
+
+        With *keep* the cluster stays up. A later lease removes it first,
+        so a re-run never starts on the state of an earlier run.
+        """
+        if self._held:
+            self._held = False
+            self.down()
+        print("\n━━━ Bringing up cluster...")
+        try:
+            _run_script("cluster-up.sh", env=self._env)
+            yield
+        finally:
+            if keep:
+                self._held = True
+            else:
+                self.down()
 
 
 def _rebuild_dashboard(reports_dir: Path, project_dir: Path) -> None:
@@ -217,6 +257,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     cluster_name: str = "helm-testgrid-matrix-default",
     backend: str = "kind",
     keep_cluster: bool = False,
+    isolate: bool = False,
     project_dir: str | None = None,
     reports_dir: str | None = None,
 ) -> None:
@@ -224,7 +265,8 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
     Orchestrates verify → cluster up → discover → per-scenario run
     (with bounded fix loop) → progressive dashboard rebuild → summary
-    → cluster teardown.
+    → cluster teardown. All scenarios share one cluster unless *isolate*
+    gives each scenario run (and each fix-loop re-run) its own cluster.
 
     Exit codes: 0 when every scenario ended PASS, SKIP or (cloud) AUTHORED;
     1 when any scenario ended FAIL, INTERRUPTED or without a result.yaml
@@ -305,19 +347,34 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     scenario_index = 0
 
     # ── 5. Cluster up ────────────────────────────────────────────────────
-    print("\n━━━ Bringing up cluster...")
-    _run_script(
-        "cluster-up.sh",
-        env={
-            "CLUSTER_NAME": cluster_name,
-            "PROVIDER": backend,
-            "PROJECT_DIR": str(resolved_project),
-            "REPORTS_DIR": str(resolved_reports),
-        },
-    )
+    cluster_env = {
+        "CLUSTER_NAME": cluster_name,
+        "PROVIDER": backend,
+        "PROJECT_DIR": str(resolved_project),
+        "REPORTS_DIR": str(resolved_reports),
+    }
+    clusters = _ScenarioClusters(cluster_env)
+
+    @contextmanager
+    def _cluster_for_run() -> Iterator[None]:
+        # --isolate: a new cluster per run; the last scenario's last run may stay (--keep-cluster)
+        if isolate:
+            with clusters.lease(keep=keep_cluster and scenario_index == total):
+                yield
+        else:
+            yield
+
+    if not isolate:
+        if total > 1:
+            print(
+                "NOTE: all scenarios share one cluster. "
+                "A result can depend on an earlier scenario.",
+                file=sys.stderr,
+            )
+        print("\n━━━ Bringing up cluster...")
+        _run_script("cluster-up.sh", env=cluster_env)
 
     # ── 6. Per-scenario loop (in try/finally for teardown) ───────────────
-    cluster_up = True  # cluster-up.sh succeeded
     try:
         for scenario in scenarios:
             scenario_index += 1
@@ -327,13 +384,14 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
             # Run the scenario (exit code no longer used for verdict)
             sid = scenario_id_of(scenario)
             prior_runs = set(result_dirs(run_dir, sid))
-            _run_dispatch_scenario(
-                scenario,
-                cluster_name=cluster_name,
-                project_dir=resolved_project,
-                reports_dir=run_dir,
-                parallelism=parallelism,
-            )
+            with _cluster_for_run():
+                _run_dispatch_scenario(
+                    scenario,
+                    cluster_name=cluster_name,
+                    project_dir=resolved_project,
+                    reports_dir=run_dir,
+                    parallelism=parallelism,
+                )
 
             # Classify from this run's result.yaml (never exit code, never a stale run)
             status = read_result_status(run_dir, sid, ignore=prior_runs)
@@ -407,13 +465,14 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                         # Re-run scenario (exit code no longer used for verdict)
                         print(f"    Re-running {scenario_name}...")
                         prior_runs = set(result_dirs(run_dir, sid))
-                        _run_dispatch_scenario(
-                            scenario,
-                            cluster_name=cluster_name,
-                            project_dir=resolved_project,
-                            reports_dir=run_dir,
-                            parallelism=parallelism,
-                        )
+                        with _cluster_for_run():
+                            _run_dispatch_scenario(
+                                scenario,
+                                cluster_name=cluster_name,
+                                project_dir=resolved_project,
+                                reports_dir=run_dir,
+                                parallelism=parallelism,
+                            )
 
                         # Classify re-run from its own result.yaml (never exit code)
                         rerun_status = read_result_status(run_dir, sid, ignore=prior_runs)
@@ -462,21 +521,8 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
     finally:
         # ── 7. Cluster teardown (finally unless --keep-cluster) ──────────
-        if cluster_up and not keep_cluster:
-            print("\n━━━ Tearing down cluster...")
-            try:
-                _run_script(
-                    "cluster-down.sh",
-                    env={
-                        "CLUSTER_NAME": cluster_name,
-                        "PROVIDER": backend,
-                        "PROJECT_DIR": str(resolved_project),
-                        "REPORTS_DIR": str(resolved_reports),
-                    },
-                    exit_on_fail=False,
-                )
-            except Exception as exc:
-                _debug(f"Cluster down failed (continuing): {exc}")
+        if not isolate and not keep_cluster:
+            clusters.down()
         elif keep_cluster:
             print(f"\n  (--keep-cluster: cluster {cluster_name} left running)")
 

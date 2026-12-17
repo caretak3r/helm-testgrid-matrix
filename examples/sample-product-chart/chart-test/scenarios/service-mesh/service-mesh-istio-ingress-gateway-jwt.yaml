@@ -4,7 +4,7 @@ name: "Istio Ingress Gateway — JWT Authentication"
 description: >-
   Installs istio/base + istio/istiod + istio/gateway, deploys the product chart, creates an Istio Gateway + VirtualService, applies a RequestAuthentication + AuthorizationPolicy
   requiring a valid JWT, and verifies: (a) requests without a Bearer token are rejected with 401/403, (b) requests with a valid JWT signed by the test issuer key from
-  fixtures/service-mesh/jwt/ return HTTP 200.
+  fixtures/service-mesh/jwt/ return HTTP 200. This scenario proves gateway behaviour only: the product pod has no sidecar and the scenario does not check for one.
 labels: {customer: any, profile: mesh}
 cluster:
   provider: kind

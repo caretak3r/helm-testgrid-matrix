@@ -3,8 +3,10 @@
 # Source this from run-scenario.sh and from bats tests — no side effects.
 #
 # Functions:
-#   lookup_depth <type>           → prints declared depth (L0-L3) or ""
-#   parse_assert_log <log> <ec>   → sets _PARSED_RESULT + _PARSED_DETAIL
+#   lookup_depth <type>           → prints declared depth (L0-L3, dynamic) or ""
+#   resolve_effective_depth <registry> <emitted> <source>
+#                                 → prints the depth_level to record or ""
+#   parse_assert_log <log> <ec>   → sets _PARSED_RESULT + _PARSED_DETAIL + _PARSED_DEPTH
 #   resolve_assert_script <type> [consumer_dir] [engine_dir]
 #                                 → prints RESOLVED:<path> or FAIL:<reason>
 #
@@ -47,6 +49,33 @@ lookup_depth() {
   fi
 }
 
+# ── Effective per-invocation depth ───────────────────────────────────
+# resolve_effective_depth <registry_depth> <emitted_depth> <source_mode>
+#   registry_depth — lookup_depth output: L0-L3, "dynamic", or ""
+#   emitted_depth  — _PARSED_DEPTH: L0-L3 or ""
+#   source_mode    — the assert's scenario `source` field ("" if absent)
+# Prints the depth_level to record (possibly ""):
+#   1. registry "dynamic": the emitted depth wins; none emitted → "" (unknown).
+#   2. emitted depth present: min(emitted, registry). The registry is a
+#      ceiling: an assert may claim less than declared, never more.
+#   3. none emitted: the registry value, but L1 becomes L0 when source_mode
+#      is "rendered" (a helm template read proves nothing live).
+resolve_effective_depth() {
+  local reg="$1" emitted="$2" src="$3"
+  if [ "$reg" = "dynamic" ]; then
+    echo "$emitted"
+  elif [ -n "$emitted" ]; then
+    case "$reg" in
+      L[0-3]) if [ "${emitted#L}" -gt "${reg#L}" ]; then echo "$reg"; else echo "$emitted"; fi ;;
+      *) echo "$emitted" ;;
+    esac
+  elif [ "$reg" = "L1" ] && [ "$src" = "rendered" ]; then
+    echo "L0"
+  else
+    echo "$reg"
+  fi
+}
+
 # ── Structured output parser ─────────────────────────────────────────
 # Scans an assert log for ASSERTION_RESULT / ASSERTION_DETAIL contract
 # lines (architecture §3.A.1).  The LAST matching line of each type
@@ -58,10 +87,13 @@ lookup_depth() {
 # CALLING CONVENTION (global side-effect variables):
 #   _PARSED_RESULT   — PASS | FAIL | SKIP  (derived)
 #   _PARSED_DETAIL   — raw JSON string or ""
+#   _PARSED_DEPTH    — L0 | L1 | L2 | L3 from the last anchored
+#                      ASSERTION_DEPTH: line, or "" (absent or malformed)
 parse_assert_log() {
   local logfile="$1" _exit_code="$2"
   _PARSED_RESULT=""
   _PARSED_DETAIL=""
+  _PARSED_DEPTH=""
 
   # ── Last ASSERTION_RESULT line (anchored line-prefix match) ──────
   local last_result_line
@@ -95,6 +127,14 @@ parse_assert_log() {
       _PARSED_RESULT="FAIL"
     fi
   fi
+
+  # ── Depth the assert claims it proved (malformed → ignored) ───────
+  local last_depth_line depth_value
+  last_depth_line=$(grep '^[[:space:]]*ASSERTION_DEPTH:' "$logfile" 2>/dev/null | tail -1 || echo "")
+  depth_value=$(echo "$last_depth_line" | sed 's/^[[:space:]]*ASSERTION_DEPTH:[[:space:]]*//' | sed 's/[[:space:]]*$//')
+  case "$depth_value" in
+    L0|L1|L2|L3) _PARSED_DEPTH="$depth_value" ;;
+  esac
 
   # ── Capture detail (opaque — stored as-is; no JSON validation) ────
   if [ -n "$last_detail_line" ]; then

@@ -5,7 +5,8 @@ description: >-
   Cross-feature compose: installs cert-manager + istio (base + istiod + gateway), creates a
   cert-manager self-signed ClusterIssuer and Certificate that issues a TLS Secret, then creates an
   Istio Gateway with a TLS listener referencing that Secret via credentialName. Verifies: istioctl
-  analyze clean, HTTPS through gateway returns 200 with the cert-manager-issued certificate.
+  analyze clean, every product pod has istio-proxy, HTTPS through gateway returns 200 with the
+  cert-manager-issued certificate.
 labels: {customer: any, profile: mesh-tls}
 cluster:
   provider: kind
@@ -81,7 +82,7 @@ product:
   release: sample
   namespace: sample
   set:
-    mesh.inject: "true"
+    mesh.inject: true
 asserts:
   - type: helm-status-deployed
     release: cert-manager

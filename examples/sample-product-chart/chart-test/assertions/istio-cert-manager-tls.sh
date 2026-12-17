@@ -41,6 +41,38 @@ kctl -n "${NS}" rollout status "deploy/${RELEASE}" --timeout=5m || true
 sleep 5
 echo "PASS: product deployment restarted"
 
+echo "==> Verifying istio-proxy sidecar in every product pod"
+# Istio 1.25+ on K8s 1.28+ injects istio-proxy as a native sidecar (initContainer).
+PRODUCT_PODS=$(kctl -n "${NS}" get pods -l "app.kubernetes.io/instance=${RELEASE}" \
+  --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}')
+if [ -z "${PRODUCT_PODS}" ]; then
+  echo "FAIL: no Running pods found for release ${RELEASE}" >&2
+  exit 1
+fi
+CHECKED=0
+for POD in ${PRODUCT_PODS}; do
+  # The pod replaced by the restart can stay Running while it terminates, without a sidecar.
+  if [ -n "$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null)" ]; then
+    echo "  Pod ${POD} is terminating; skipped"
+    continue
+  fi
+  CHECKED=$((CHECKED + 1))
+  REG_CONTAINERS=$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.containers[*].name}' 2>/dev/null || echo "")
+  INIT_CONTAINERS=$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null || echo "")
+  echo "  Pod ${POD} containers: ${REG_CONTAINERS} ${INIT_CONTAINERS}"
+  if echo "${REG_CONTAINERS} ${INIT_CONTAINERS}" | grep -qw "istio-proxy"; then
+    echo "    ✓ istio-proxy sidecar present"
+  else
+    echo "FAIL: Pod ${POD} missing istio-proxy sidecar" >&2
+    exit 1
+  fi
+done
+if [ "${CHECKED}" -eq 0 ]; then
+  echo "FAIL: no live (non-terminating) pods found for release ${RELEASE}" >&2
+  exit 1
+fi
+echo "PASS: every Running product pod has istio-proxy"
+
 echo "==> Creating cert-manager Certificate in ${ISTIO_NS} (gateway pod namespace)"
 kctl -n "${ISTIO_NS}" apply -f - <<EOF
 apiVersion: cert-manager.io/v1

@@ -23,6 +23,40 @@ for DEPLOY in $(kctl -n "${NS}" get deploy -o jsonpath='{.items[*].metadata.name
 done
 echo "PASS: all deployments rolled out with sidecars"
 
+echo "==> Verifying istio-proxy sidecar in every product pod"
+# Istio 1.25+ on K8s 1.28+ injects istio-proxy as a native sidecar (initContainer).
+PRODUCT_PODS=$(kctl -n "${NS}" get pods -l "app.kubernetes.io/instance=${RELEASE}" \
+  --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}')
+if [ -z "${PRODUCT_PODS}" ]; then
+  echo "FAIL: no Running pods found for release ${RELEASE}" >&2
+  exit 1
+fi
+CHECKED=0
+PROXY_POD=""
+for POD in ${PRODUCT_PODS}; do
+  # The pod replaced by the restart can stay Running while it terminates, without a sidecar.
+  if [ -n "$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null)" ]; then
+    echo "  Pod ${POD} is terminating; skipped"
+    continue
+  fi
+  CHECKED=$((CHECKED + 1))
+  PROXY_POD="${PROXY_POD:-${POD}}"
+  REG_CONTAINERS=$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.containers[*].name}' 2>/dev/null || echo "")
+  INIT_CONTAINERS=$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null || echo "")
+  echo "  Pod ${POD} containers: ${REG_CONTAINERS} ${INIT_CONTAINERS}"
+  if echo "${REG_CONTAINERS} ${INIT_CONTAINERS}" | grep -qw "istio-proxy"; then
+    echo "    ✓ istio-proxy sidecar present"
+  else
+    echo "FAIL: Pod ${POD} missing istio-proxy sidecar" >&2
+    exit 1
+  fi
+done
+if [ "${CHECKED}" -eq 0 ]; then
+  echo "FAIL: no live (non-terminating) pods found for release ${RELEASE}" >&2
+  exit 1
+fi
+echo "PASS: every Running product pod has istio-proxy"
+
 echo "==> Applying Telemetry resource in namespace ${NS}"
 kctl -n "${NS}" apply -f - <<EOF
 apiVersion: telemetry.istio.io/v1
@@ -69,13 +103,7 @@ else
 fi
 
 echo "==> Querying istio-proxy stats endpoint for metrics"
-# Find a product pod with istio-proxy sidecar
-PROXY_POD=$(kctl -n "${NS}" get pods -l "app=${RELEASE}" -o jsonpath='{.items[0].metadata.name}')
-if [ -z "${PROXY_POD}" ]; then
-  echo "FAIL: no product pod found" >&2
-  exit 1
-fi
-
+# PROXY_POD is the first live product pod verified above to carry istio-proxy
 echo "  Probing proxy stats on pod ${PROXY_POD} sidecar istio-proxy"
 
 # Query proxy stats for connection metrics
@@ -89,17 +117,38 @@ else
   echo "NOTE: istio-proxy stats returned but no upstream_cx_active metrics found (may be initial)"
 fi
 
-# Verify key istio metrics are present
-if echo "${RAW_STATS}" | grep -q "istio_requests_total"; then
-  echo "PASS: istio_requests_total metric present"
+# istio_requests_total is exported on the sidecar Prometheus endpoint once the sidecar has
+# served a request. Send traffic from an in-mesh pod and poll; FAIL if the metric never appears.
+PRODUCT_SVC="${RELEASE}.${NS}.svc.cluster.local"
+echo "==> Generating in-mesh traffic to ${PRODUCT_SVC}"
+TRAFFIC_POD="ct-telemetry-probe"
+SVC_PORT="${SERVICE_PORT:-80}"
+kctl -n "${NS}" delete pod "${TRAFFIC_POD}" --ignore-not-found --grace-period=0 --force 2>/dev/null || true
+kctl -n "${NS}" run "${TRAFFIC_POD}" --restart=Never --image=quay.io/curl/curl:8.20.0 \
+  --overrides='{"metadata":{"annotations":{"sidecar.istio.io/inject":"true"}}}' -- sleep 300
+kctl -n "${NS}" wait pod "${TRAFFIC_POD}" --for=condition=Ready --timeout=2m
+
+REQUESTS_METRIC=""
+for _try in $(seq 1 10); do
+  kctl -n "${NS}" exec "${TRAFFIC_POD}" -c "${TRAFFIC_POD}" -- \
+    curl -s -o /dev/null --max-time 10 "http://${PRODUCT_SVC}:${SVC_PORT}/" || true
+  REQUESTS_METRIC=$(kctl -n "${NS}" exec "${PROXY_POD}" -c istio-proxy -- \
+    curl -s --max-time 10 http://localhost:15020/stats/prometheus 2>/dev/null \
+    | grep '^istio_requests_total' | head -1 || true)
+  [ -n "${REQUESTS_METRIC}" ] && break
+  echo "  istio_requests_total not present yet (attempt ${_try}/10); retrying in 6s"
+  sleep 6
+done
+kctl -n "${NS}" delete pod "${TRAFFIC_POD}" --ignore-not-found --grace-period=0 --force 2>/dev/null || true
+if [ -n "${REQUESTS_METRIC}" ]; then
+  echo "PASS: istio_requests_total metric present: ${REQUESTS_METRIC}"
 else
-  echo "NOTE: istio_requests_total not yet present (no traffic generated)"
+  echo "FAIL: istio_requests_total absent from istio-proxy on ${PROXY_POD} after 10 attempts" >&2
+  exit 1
 fi
 
 echo "==> Verifying istio-proxy can generate access logs"
 # Trigger a request to generate access log entries
-PRODUCT_SVC="${RELEASE}.${NS}.svc.cluster.local"
-SVC_PORT="${SERVICE_PORT:-80}"
 
 # Run a quick probe from within the pod to generate access log
 RAW_LOG_TEST=$(kctl -n "${NS}" exec "${PROXY_POD}" -c app -- \

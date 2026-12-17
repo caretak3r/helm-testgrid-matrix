@@ -22,9 +22,9 @@ product:
   release: sample
   namespace: sample
   set:
-    tls.enabled: "true"
+    tls.enabled: true
     tls.secretName: "unused-for-pvc"
-    tls.servicePort: "443"
+    tls.servicePort: 443
     tls.volumeType: "persistentVolumeClaim"
     tls.pvcClaimName: "mounted-tls-pvc"
 asserts:

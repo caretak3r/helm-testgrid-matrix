@@ -4,7 +4,8 @@ name: "Istio Service Mesh — Telemetry v2"
 description: >-
   Installs istio/base + istio/istiod, deploys the product chart with mesh.inject=true, applies a
   Telemetry resource in the product namespace to configure Envoy access logging and metrics, and
-  verifies proxy stats are accessible and telemetry configuration is active.
+  verifies every product pod has istio-proxy, telemetry configuration is active, and
+  istio_requests_total appears on the sidecar after in-mesh traffic.
 labels: {customer: any, profile: mesh}
 cluster:
   provider: kind
@@ -43,7 +44,7 @@ product:
   release: sample
   namespace: sample
   set:
-    mesh.inject: "true"
+    mesh.inject: true
 asserts:
   - type: helm-status-deployed
     release: istio-base

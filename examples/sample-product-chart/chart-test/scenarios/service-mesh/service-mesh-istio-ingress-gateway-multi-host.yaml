@@ -3,7 +3,8 @@ id: service-mesh-istio-ingress-gateway-multi-host
 name: "Istio Ingress Gateway — Multi-Host"
 description: >-
   Installs istio/base + istio/istiod + istio/gateway, deploys the product chart, creates an Istio Gateway with two server blocks for different hosts, and a
-  VirtualService that routes both hosts to the same product Service. Verifies both hosts return HTTP 200 through the ingressgateway. This scenario proves gateway
+  VirtualService that routes each host by its own rule: one host to the skywatcher Service and the other to the scope Service. The assert writes a different marker page
+  into each backend and verifies that each host returns HTTP 200 with the marker of its own backend through the ingressgateway. This scenario proves gateway
   behaviour only: the product pod has no sidecar and the scenario does not check for one.
 labels: {customer: any, profile: mesh}
 cluster:
@@ -60,6 +61,8 @@ product:
   namespace: sample
   set:
     ingress.enabled: false
+    scope.enabled: true
+    scope.service.port: 80
 asserts:
   - type: helm-status-deployed
     release: istio-base

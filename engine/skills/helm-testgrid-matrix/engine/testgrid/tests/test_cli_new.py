@@ -1183,6 +1183,25 @@ class TestScaffoldNeutral:
         fixture = project / "chart-test/fixtures/certificates/cert-manager-values.yaml"
         assert "chartTestSwarm" not in (yaml.safe_load(fixture.read_text()) or {})
 
+    def test_integration_scaffold_prints_the_next_command(self, tmp_path: Path) -> None:
+        project = _init_project(tmp_path)
+        result = runner.invoke(
+            app, ["new", "certificates/cert-manager", "--project-dir", str(project)]
+        )
+        assert result.exit_code == 0, result.output
+        lines = result.output.splitlines()
+        edit_at = lines.index("Edit before you run:")
+        assert (
+            f"Next: helm-testgrid-matrix test --suite pr-subset --no-fix --project-dir {project}"
+            in lines[edit_at:]
+        )
+        scenario = yaml.safe_load(
+            (
+                project / "chart-test/scenarios/certificates/certificates-cert-manager.yaml"
+            ).read_text()
+        )
+        assert "pr-subset" in scenario["tags"]
+
     def test_capability_scaffold_is_neutral_too(self, tmp_path: Path) -> None:
         project = _init_project(tmp_path)
         result = runner.invoke(app, ["new", "capability/my-check", "--project-dir", str(project)])

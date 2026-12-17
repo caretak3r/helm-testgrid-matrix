@@ -118,7 +118,11 @@ if [ "${PROBE_KIND}" = "linkerd" ]; then
   elif [[ "${args}" == *"get deploy sample"* ]]; then
     printf '%s\n' '{"app":"sample"}'
   elif [[ "${args}" == *"get pods"* && "${args}" == *"field-selector=status.phase=Running"* ]]; then
-    printf '%s\n' sample-pod
+    if [[ "${args}" == *"-o jsonpath"* ]]; then
+      printf '%s\n' sample-pod
+    else
+      printf '%s\n' '{"items":[{"metadata":{"name":"sample-pod"}}]}'
+    fi
   elif [[ "${args}" == *"get pod sample-pod"* ]]; then
     printf '%s\n' 'app linkerd-proxy'
   fi

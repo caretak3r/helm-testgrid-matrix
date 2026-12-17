@@ -17,7 +17,8 @@ Prerequisites:
 - kind, helm, kubectl, jq, and uv
 - mikefarah yq 4.45.3 or later
 
-In the examples, `htm` means
+The CLI prints its full name `helm-testgrid-matrix`. With the function below,
+you type `htm`. In the examples, `htm` means
 `uv run --project <engine-clone>/engine/testgrid helm-testgrid-matrix`.
 To define `htm` in your shell, replace `<engine-clone>` with the path of your
 clone. Then run this line:
@@ -61,6 +62,8 @@ htm test --suite pr-subset --no-fix
 
 `init` finds `Chart.yaml` at the project root or in `chart/`. It never
 overwrites a file. It creates one `minimal` scenario tagged `pr-subset`.
+When the chart is at the project root, `init` also adds `chart-test/` and
+`helm-testgrid-matrix.yaml` to the chart `.helmignore`.
 `test` finds the project from the current directory. If that directory has no
 `helm-testgrid-matrix.yaml`, `test` checks each parent directory. To override
 this search, pass `--project-dir` or set `PROJECT_DIR`.
@@ -204,6 +207,8 @@ which maps each assert `type` to a level:
 A `smoke-script` assert has no fixed depth in the registry. Its depth is the one
 the probe reports with a line `ASSERTION_DEPTH: L0|L1|L2|L3` in its output. A
 probe that prints no such line records no depth.
+A failed check keeps its depth level: the depth is the level of the check that
+ran, and the status tells if it passed.
 
 Each assert script carries a `# DEPTH: Lx` header that **must** match its
 registry entry. `engine/scripts/sweep-scenarios.sh` enforces this
@@ -343,12 +348,14 @@ as a single command, reusing the engine scripts, recommendations
 engine, fix workflow, and dashboard builder:
 
 1. `verify` preflight — aborts (non-zero, no cluster) if it fails
-2. `cluster-up` once with a validated `helm-testgrid-matrix-*` cluster name
-   (`CLUSTER_NAME` in the environment is the default name). All scenarios
-   share this one cluster, so a result can depend on an earlier scenario.
-   With `--isolate`, each scenario run and each fix re-run gets its own new
-   cluster instead: `cluster-up` before the run, `cluster-down` after it,
-   also when the run fails. This is slower by one cluster creation per run.
+2. `cluster-up` with a validated `helm-testgrid-matrix-*` cluster name
+   (`CLUSTER_NAME` in the environment is the default name). By default
+   (`--isolate`), each scenario run and each fix re-run gets its own new
+   cluster: `cluster-up` before the run, `cluster-down` after it, also
+   when the run fails. A result cannot depend on an earlier scenario. This
+   is slower by one cluster creation per run. With `--shared-cluster`, all
+   scenarios share one cluster. This is faster, but a result can depend on
+   an earlier scenario.
 3. Discover scenarios (filtered by `--suite`, or all)
 4. Run each scenario in catalog order; a FAIL never aborts the matrix
 5. For each FAIL (unless `--no-fix`): a bounded fix sub-loop
@@ -358,8 +365,9 @@ engine, fix workflow, and dashboard builder:
    plus a final rebuild
 7. Prints a summary (total / pass / fail / fixed / open / dashboard path)
 8. Tears the cluster down in a `finally` block (unless `--keep-cluster`),
-   so it cleans up on success, error, or interruption. With `--isolate`
-   and `--keep-cluster`, only the cluster of the last scenario stays.
+   so it cleans up on success, error, or interruption. With `--keep-cluster`,
+   only the cluster of the last scenario stays. With `--shared-cluster` and
+   `--keep-cluster`, the shared cluster stays.
 
 `--no-fix` guarantees zero `CTS_LLM_CMD` invocations (report-only).
 
@@ -416,7 +424,7 @@ truth for which scenarios exist and which integrations they exercise.
 | `check` | Run a chart with your values and test scripts, then report pass or fail. Needs `--success FILE`. Flags: `-f/--values`, `--release`, `--namespace`, `--k8s-version`, `--keep-cluster`, `--reports-dir`. See [`docs/byo-chart-check.md`](docs/byo-chart-check.md) |
 | `init` | Create `helm-testgrid-matrix.yaml` and a `chart-test/` skeleton in a chart project. Flags: `--project-dir`, `--chart`. Never overwrites files |
 | `run` | Dispatch scenarios with `--scenario`, `--integration`, `--backend`, `--parallelism`, `--cluster-name`, `--reports-dir`, `--include-cloud-native` |
-| `test` | Agentic full-matrix loop: verify → cluster-up → discover → run every scenario → auto-fix FAILs in-flight (bounded) → progressive dashboard rebuilds → summary → teardown. Flags: `--suite`, `--max-fix-attempts` (default 2), `--no-fix`, `--rebuild-interval` (default 5), `--parallelism` (default 1), `--cluster-name` (default `CLUSTER_NAME` env, else `helm-testgrid-matrix-default`), `--backend` (default `kind`), `--keep-cluster`, `--isolate` (one new cluster per scenario run), `--project-dir`, `--reports-dir` |
+| `test` | Agentic full-matrix loop: verify → cluster-up → discover → run every scenario → auto-fix FAILs in-flight (bounded) → progressive dashboard rebuilds → summary → teardown. Flags: `--suite`, `--max-fix-attempts` (default 2), `--no-fix`, `--rebuild-interval` (default 5), `--parallelism` (default 1), `--cluster-name` (default `CLUSTER_NAME` env, else `helm-testgrid-matrix-default`), `--backend` (default `kind`), `--keep-cluster`, `--isolate/--shared-cluster` (default `--isolate`: one new cluster per scenario run), `--project-dir`, `--reports-dir` |
 | `dashboard` | Build and serve dashboard with `--reports-dir`, `--project-dir`, `--watch`, `--interval`, `--serve`, `--port`; pages: Home, Getting Started, Support Matrix, Run History, Run Detail, Recommendations, Versions |
 | `new <category>/<integration>` | Scaffold fixture + scenario + smoke script from templates |
 | `list integrations` | Discover available integration primers |

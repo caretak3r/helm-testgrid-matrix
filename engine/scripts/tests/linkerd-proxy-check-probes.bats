@@ -21,6 +21,10 @@ case "$args" in
     [ -z "${STUB_DEPLOY_LIST_FAILS:-}" ] || { echo "stub: list failed" >&2; exit 1; }
     printf '%s' "${STUB_DEPLOYS-sample}" ;;
   *" get pods -l app=sample "*)
+    [ -z "${STUB_PODS_LIST_FAILS:-}" ] || {
+      printf 'stub: forbidden to list pods\nsecond line\n' >&2
+      exit 1
+    }
     # -o json lists the pods as JSON; a jsonpath call lists the names only (old probe form).
     case "$args" in
       *" -o json "*) printf '%s' "$PODS_JSON" ;;
@@ -88,5 +92,14 @@ probe_run() {
       STUB_INIT_CONTAINERS=linkerd-proxy
     [[ "${output}" == *"✓ Pod sample-pod: linkerd-proxy sidecar present"* ]]
     [[ "${output}" != *"Pod old-pod"* ]]
+  done
+}
+
+@test "mtls-rotation and service-profile probes name the cause when the pod list call fails" {
+  for probe in linkerd-mtls-rotation.sh linkerd-service-profile.sh; do
+    probe_run "${probe}" STUB_PODS_LIST_FAILS=1
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"FAIL: could not list the pods of release sample in ns/sample: stub: forbidden to list pods"* ]]
+    [[ "${output}" != *"second line"* ]]
   done
 }

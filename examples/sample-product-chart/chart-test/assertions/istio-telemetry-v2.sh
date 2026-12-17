@@ -11,6 +11,22 @@ RELEASE="${RELEASE:-sample}"
 
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 
+# kread <what> <kubectl args>: a kubectl read whose failure names its cause. Call it as
+# VAR=$(kread ...) so that set -e ends the probe; the FAIL line goes to stderr.
+kread() {
+  local what="$1" out err
+  shift
+  err=$(mktemp)
+  if out=$(kctl "$@" 2>"${err}"); then
+    rm -f "${err}"
+    printf '%s' "${out}"
+    return 0
+  fi
+  echo "FAIL: could not ${what}: $(head -n 1 "${err}")" >&2
+  rm -f "${err}"
+  exit 1
+}
+
 echo "==> Labeling namespace ${NS} for istio injection"
 kctl label namespace "${NS}" istio-injection=enabled --overwrite || true
 
@@ -25,7 +41,8 @@ echo "PASS: all deployments rolled out with sidecars"
 
 echo "==> Verifying istio-proxy sidecar in every product pod"
 # Istio 1.25+ on K8s 1.28+ injects istio-proxy as a native sidecar (initContainer).
-PRODUCT_PODS=$(kctl -n "${NS}" get pods -l "app.kubernetes.io/instance=${RELEASE}" \
+PRODUCT_PODS=$(kread "list the pods of release ${RELEASE} in ns/${NS}" \
+  -n "${NS}" get pods -l "app.kubernetes.io/instance=${RELEASE}" \
   --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}')
 if [ -z "${PRODUCT_PODS}" ]; then
   echo "FAIL: no Running pods found for release ${RELEASE}" >&2
@@ -35,14 +52,18 @@ CHECKED=0
 PROXY_POD=""
 for POD in ${PRODUCT_PODS}; do
   # The pod replaced by the restart can stay Running while it terminates, without a sidecar.
-  if [ -n "$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null)" ]; then
+  DELETING=$(kread "read pod ${POD} in ns/${NS}" \
+    -n "${NS}" get pod "${POD}" -o jsonpath='{.metadata.deletionTimestamp}')
+  if [ -n "${DELETING}" ]; then
     echo "  Pod ${POD} is terminating; skipped"
     continue
   fi
   CHECKED=$((CHECKED + 1))
   PROXY_POD="${PROXY_POD:-${POD}}"
-  REG_CONTAINERS=$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.containers[*].name}' 2>/dev/null || echo "")
-  INIT_CONTAINERS=$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null || echo "")
+  REG_CONTAINERS=$(kread "read pod ${POD} in ns/${NS}" \
+    -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.containers[*].name}')
+  INIT_CONTAINERS=$(kread "read pod ${POD} in ns/${NS}" \
+    -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.initContainers[*].name}')
   echo "  Pod ${POD} containers: ${REG_CONTAINERS} ${INIT_CONTAINERS}"
   if echo "${REG_CONTAINERS} ${INIT_CONTAINERS}" | grep -qw "istio-proxy"; then
     echo "    ✓ istio-proxy sidecar present"
@@ -136,6 +157,7 @@ for _try in $(seq 1 10); do
     curl -s --max-time 10 http://localhost:15020/stats/prometheus 2>/dev/null \
     | grep '^istio_requests_total' | head -1 || true)
   [ -n "${REQUESTS_METRIC}" ] && break
+  [ "${_try}" -lt 10 ] || break
   echo "  istio_requests_total not present yet (attempt ${_try}/10); retrying in 6s"
   sleep 6
 done

@@ -79,7 +79,7 @@ scenario:
 	bash $(SCRIPTS)/run-scenario.sh $(SCENARIO)
 
 swarm:
-	@RUN_ID="run-$$(date +%Y%m%d-%H%M%S)"; \
+	@RUN_ID="run-$$(date -u +%Y%m%d-%H%M%S)"; \
 	bash $(SCRIPTS)/dispatch-swarm.sh "$(PROJECT)" "$(SUITE)" "$(NUM_AGENTS)" "$$RUN_ID"; \
 	echo ""; \
 	echo "==> NEXT: spawn $(NUM_AGENTS) helm-engineer agent(s)."; \

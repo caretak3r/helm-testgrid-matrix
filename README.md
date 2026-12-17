@@ -78,6 +78,10 @@ run-20261216-101500-test/
 
 Only the `result.yaml` file decides PASS.
 
+The time in each run directory name and each scenario directory name is UTC.
+The name has no zone mark. Directories that an older version wrote can have a
+local time in the name.
+
 **Exit codes of `test`.**
 
 - `0`: every scenario is clean (PASS, SKIP, or cloud AUTHORED).

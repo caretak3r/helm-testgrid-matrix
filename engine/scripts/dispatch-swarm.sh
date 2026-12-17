@@ -87,7 +87,7 @@ PROJECT_DIR="${PROJECT_DIR:-${1:?usage: dispatch-swarm.sh <project-dir> [suite] 
 SUITE="${SUITE:-${2:-pr-subset}}"
 NUM_AGENTS="${NUM_AGENTS:-${3:-2}}"
 # Default RUN_ID includes PID ($$) for uniqueness across concurrent dispatches (VAL-CROSS-028)
-RUN_ID="${RUN_ID:-${4:-run-$(date +%Y%m%d-%H%M%S)-$$}}"
+RUN_ID="${RUN_ID:-${4:-run-$(date -u +%Y%m%d-%H%M%S)-$$}}"
 case "$RUN_ID" in -*) echo "ERROR: RUN_ID must not start with '-': $RUN_ID" >&2; exit 2 ;; esac
 
 # Default cluster name satisfies ^helm-testgrid-matrix-[a-z0-9-]+$
@@ -579,7 +579,7 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
         # Per-scenario evidence where aggregate.sh scans, so it sees AUTHORED
         # rather than UNTESTED. fail_msg is the free-text field aggregate and
         # collect.py read as the row's note.
-        _auth_dir="$RUN_DIR/scenario-${_sid}-$(date +%Y%m%d-%H%M%S)"
+        _auth_dir="$RUN_DIR/scenario-${_sid}-$(date -u +%Y%m%d-%H%M%S)"
         mkdir -p "$_auth_dir"
         {
           echo "scenario_id: $_sid"

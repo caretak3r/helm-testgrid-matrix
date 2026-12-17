@@ -233,7 +233,7 @@ helm_ctx() {
   helm --kube-context "$KUBE_CONTEXT" "$@"
 }
 
-TS="$(date +%Y%m%d-%H%M%S)"
+TS="$(date -u +%Y%m%d-%H%M%S)"
 # Reports root: explicit env > project's chart-test/reports > engine root reports
 if [ -n "${REPORTS_DIR:-}" ]; then
   _REPORTS_ROOT="$REPORTS_DIR"

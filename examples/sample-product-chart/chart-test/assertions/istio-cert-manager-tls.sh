@@ -18,6 +18,22 @@ ISTIO_VERSION="1.27.9"
 
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 
+# kread <what> <kubectl args>: a kubectl read whose failure names its cause. Call it as
+# VAR=$(kread ...) so that set -e ends the probe; the FAIL line goes to stderr.
+kread() {
+  local what="$1" out err
+  shift
+  err=$(mktemp)
+  if out=$(kctl "$@" 2>"${err}"); then
+    rm -f "${err}"
+    printf '%s' "${out}"
+    return 0
+  fi
+  echo "FAIL: could not ${what}: $(head -n 1 "${err}")" >&2
+  rm -f "${err}"
+  exit 1
+}
+
 echo "==> Waiting for cert-manager pods Ready (3m max)"
 kctl -n cert-manager wait pod -l app.kubernetes.io/name=cert-manager --for=condition=Ready --timeout=3m
 echo "PASS: cert-manager pods Ready"
@@ -43,7 +59,8 @@ echo "PASS: product deployment restarted"
 
 echo "==> Verifying istio-proxy sidecar in every product pod"
 # Istio 1.25+ on K8s 1.28+ injects istio-proxy as a native sidecar (initContainer).
-PRODUCT_PODS=$(kctl -n "${NS}" get pods -l "app.kubernetes.io/instance=${RELEASE}" \
+PRODUCT_PODS=$(kread "list the pods of release ${RELEASE} in ns/${NS}" \
+  -n "${NS}" get pods -l "app.kubernetes.io/instance=${RELEASE}" \
   --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}')
 if [ -z "${PRODUCT_PODS}" ]; then
   echo "FAIL: no Running pods found for release ${RELEASE}" >&2
@@ -52,13 +69,17 @@ fi
 CHECKED=0
 for POD in ${PRODUCT_PODS}; do
   # The pod replaced by the restart can stay Running while it terminates, without a sidecar.
-  if [ -n "$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null)" ]; then
+  DELETING=$(kread "read pod ${POD} in ns/${NS}" \
+    -n "${NS}" get pod "${POD}" -o jsonpath='{.metadata.deletionTimestamp}')
+  if [ -n "${DELETING}" ]; then
     echo "  Pod ${POD} is terminating; skipped"
     continue
   fi
   CHECKED=$((CHECKED + 1))
-  REG_CONTAINERS=$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.containers[*].name}' 2>/dev/null || echo "")
-  INIT_CONTAINERS=$(kctl -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null || echo "")
+  REG_CONTAINERS=$(kread "read pod ${POD} in ns/${NS}" \
+    -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.containers[*].name}')
+  INIT_CONTAINERS=$(kread "read pod ${POD} in ns/${NS}" \
+    -n "${NS}" get pod "${POD}" -o jsonpath='{.spec.initContainers[*].name}')
   echo "  Pod ${POD} containers: ${REG_CONTAINERS} ${INIT_CONTAINERS}"
   if echo "${REG_CONTAINERS} ${INIT_CONTAINERS}" | grep -qw "istio-proxy"; then
     echo "    ✓ istio-proxy sidecar present"

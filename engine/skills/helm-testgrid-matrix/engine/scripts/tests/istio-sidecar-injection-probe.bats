@@ -18,9 +18,21 @@ PODS_JSON='{"items":[{"metadata":{"name":"sample-pod"}}]}'
 case "$args" in
   *" get deploy sample "*) printf '{"app":"sample"}' ;;
   *" get deploy "*) [ -z "${STUB_DEPLOY_LIST_FAILS:-}" ] || exit 1; printf '%s' "${STUB_DEPLOYS-sample}" ;;
-  *" get pods -l app=sample "*) printf '%s' "$PODS_JSON" ;;
-  *" get pod sample-pod "*"initContainers"*) printf '%s' "${STUB_INIT_CONTAINERS-}" ;;
-  *" get pod sample-pod "*) printf '%s' "${STUB_CONTAINERS-app}" ;;
+  *" get pods -l app=sample "*)
+    if [ -n "${STUB_PODS_LIST_FAILS:-}" ]; then
+      printf 'Error from server (Forbidden): cannot list pods\nsecond line\n' >&2
+      exit 1
+    fi
+    printf '%s' "$PODS_JSON" ;;
+  *" get pod sample-pod "*)
+    if [ -n "${STUB_POD_READ_FAILS:-}" ]; then
+      printf 'Error from server (NotFound): pod gone\n' >&2
+      exit 1
+    fi
+    case "$args" in
+      *initContainers*) printf '%s' "${STUB_INIT_CONTAINERS-}" ;;
+      *) printf '%s' "${STUB_CONTAINERS-app}" ;;
+    esac ;;
   *" get pod ct-mesh-probe "*) printf 'curl' ;;
   *" exec ct-mesh-probe "*) printf '200' ;;
 esac
@@ -78,4 +90,18 @@ teardown() {
     NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"old-pod"* ]]
+}
+
+@test "sidecar-injection probe names the cause when the pod list call fails" {
+  run env STUB_PODS_LIST_FAILS=1 RELEASE=sample NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL: could not list the pods of release sample in ns/sample: Error from server (Forbidden): cannot list pods"* ]]
+  [[ "${output}" != *"second line"* ]]
+  [[ "${output}" != *"PASS: every Running product pod"* ]]
+}
+
+@test "sidecar-injection probe names the cause when a pod read fails" {
+  run env STUB_POD_READ_FAILS=1 RELEASE=sample NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL: could not read pod sample-pod in ns/sample: Error from server (NotFound): pod gone"* ]]
 }

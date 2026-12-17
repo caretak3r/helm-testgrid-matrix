@@ -12,6 +12,22 @@ CTRL_NS="${NS}-plain"
 
 kctl() { kubectl ${KUBE_CONTEXT:+--context "$KUBE_CONTEXT"} "$@"; }
 
+# kread <what> <kubectl args>: a kubectl read whose failure names its cause. Call it as
+# VAR=$(kread ...) so that set -e ends the probe; the FAIL line goes to stderr.
+kread() {
+  local what="$1" out err
+  shift
+  err=$(mktemp)
+  if out=$(kctl "$@" 2>"${err}"); then
+    rm -f "${err}"
+    printf '%s' "${out}"
+    return 0
+  fi
+  echo "FAIL: could not ${what}: $(head -n 1 "${err}")" >&2
+  rm -f "${err}"
+  exit 1
+}
+
 echo "==> Labeling namespace ${NS} for istio injection"
 kctl label namespace "${NS}" istio-injection=enabled --overwrite || true
 
@@ -34,18 +50,22 @@ for DEPLOY in ${DEPLOYS}; do
 done
 echo "==> Verifying istio-proxy sidecar injected into every product pod"
 for DEPLOY in ${DEPLOYS}; do
-  SELECTOR=$(kctl -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
+  SELECTOR=$(kread "read deployment ${DEPLOY} in ns/${NS}" \
+    -n "${NS}" get deploy "${DEPLOY}" -o jsonpath='{.spec.selector.matchLabels}' | \
     jq -r 'to_entries | map("\(.key)=\(.value)") | join(",")')
   # A pod of the old ReplicaSet can still be Running while it terminates; skip it.
-  PODS=$(kctl -n "${NS}" get pods -l "${SELECTOR}" \
+  PODS=$(kread "list the pods of release ${RELEASE} in ns/${NS}" \
+    -n "${NS}" get pods -l "${SELECTOR}" \
     --field-selector=status.phase=Running -o json | \
     jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name')
   POD_COUNT=0
   for POD in $PODS; do
     POD_COUNT=$((POD_COUNT + 1))
     # istio-proxy is a regular container, or a native-sidecar init container on Istio 1.25+.
-    REG_CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.containers[*].name}' 2>/dev/null || echo "")
-    INIT_CONTAINERS=$(kctl -n "${NS}" get pod "$POD" -o jsonpath='{.spec.initContainers[*].name}' 2>/dev/null || echo "")
+    REG_CONTAINERS=$(kread "read pod ${POD} in ns/${NS}" \
+      -n "${NS}" get pod "$POD" -o jsonpath='{.spec.containers[*].name}')
+    INIT_CONTAINERS=$(kread "read pod ${POD} in ns/${NS}" \
+      -n "${NS}" get pod "$POD" -o jsonpath='{.spec.initContainers[*].name}')
     ALL_CONTAINERS="${REG_CONTAINERS} ${INIT_CONTAINERS}"
     echo "  Pod $POD (deploy/${DEPLOY}) containers: ${ALL_CONTAINERS}"
     if echo "$ALL_CONTAINERS" | grep -q "istio-proxy"; then

@@ -880,6 +880,66 @@ EOF
 }
 
 # ═══════════════════════════════════════════════════════════════════════
+# LIVE SOURCE: workloads of the release that have no app.kubernetes.io/instance
+# label are found from the release manifest (release_objects, fy2.26).
+# ═══════════════════════════════════════════════════════════════════════
+
+# live_only_workload <pod-spec-json> — kubectl and helm stubs for one release:
+# the selector query finds nothing; the release manifest names Deployment
+# "web" (no instance label) and it is live. HELM_FAIL=1 makes helm fail.
+live_only_workload() {
+  local bin="$TEST_TMPDIR/bin"
+  export TEST_TMPDIR
+  mkdir -p "$bin"
+  jq -nc --argjson spec "$1" \
+    '{apiVersion: "apps/v1", kind: "Deployment", metadata: {name: "web", namespace: "sample"},
+      spec: {template: {spec: $spec}}}' > "$TEST_TMPDIR/live-web.json"
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n' > "$TEST_TMPDIR/manifest.yaml"
+  cat > "$bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" -f "*) cat > /dev/null; cat "$TEST_TMPDIR/live-web.json" ;;
+  *) echo '{"apiVersion":"v1","kind":"List","items":[]}' ;;
+esac
+STUB
+  cat > "$bin/helm" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${HELM_FAIL:-}" ] || { echo "Error: release: not found" >&2; exit 1; }
+cat "$TEST_TMPDIR/manifest.yaml"
+STUB
+  chmod +x "$bin/kubectl" "$bin/helm"
+  export PATH="$bin:$PATH"
+}
+
+# run_live_assert <type> <extra assert yaml lines...> — scenario with source: live.
+run_live_assert() {
+  local type="$1"; shift
+  local s="$TEST_TMPDIR/live-$type.yaml"
+  {
+    printf 'id: live-%s\nname: live %s\ncluster:\n  provider: kind\n' "$type" "$type"
+    printf 'product:\n  chart: %s\n  release: test-release\n  namespace: sample\n' "$TEST_TMPDIR"
+    printf 'asserts:\n  - type: %s\n    namespace: sample\n    source: live\n    expect_present: true\n' "$type"
+    printf '%s\n' "$@"
+  } > "$s"
+  run_assert "$type.sh" "$s"
+}
+
+@test "init-containers: live source finds a release workload that has no instance label" {
+  live_only_workload '{"initContainers":[{"name":"init","image":"busybox"}],"containers":[{"name":"app","image":"nginx"}]}'
+  run_live_assert init-containers
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: initContainers present on 1 live workload(s)"* ]]
+}
+
+@test "init-containers: live source FAILs with the cause when helm get manifest fails" {
+  live_only_workload '{"containers":[{"name":"app","image":"nginx"}]}'
+  HELM_FAIL=1 run_live_assert init-containers
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment,statefulset,daemonset,job,replicaset -n sample"* ]]
+}
+
+# ═══════════════════════════════════════════════════════════════════════
 # POSITIVE: host-network PASS cases (VAL-CONFIG-040, 041)
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -1071,6 +1131,21 @@ EOF
   run_assert "host-network.sh" "$s"
   [ $status -ne 0 ]
   [[ "$output" == *"unexpected"* ]]
+}
+
+@test "host-network: live source finds a release workload that has no instance label" {
+  live_only_workload '{"hostNetwork":true,"containers":[{"name":"app","image":"nginx"}]}'
+  run_live_assert host-network
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: hostNetwork present on 1 live workload(s)"* ]]
+}
+
+@test "host-network: live source FAILs with the cause when helm get manifest fails" {
+  live_only_workload '{"hostNetwork":true,"containers":[{"name":"app","image":"nginx"}]}'
+  HELM_FAIL=1 run_live_assert host-network
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment,statefulset,daemonset,job,replicaset -n sample"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -1277,6 +1352,21 @@ EOF
   [[ "$output" == *"unexpected"* ]]
 }
 
+@test "lifecycle-hooks: live source finds a release workload that has no instance label" {
+  live_only_workload '{"containers":[{"name":"app","image":"nginx","lifecycle":{"preStop":{"exec":{"command":["sleep","1"]}}}}]}'
+  run_live_assert lifecycle-hooks "    check_postStart: false" "    check_preStop: true"
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS"*"live workload(s)"* ]]
+}
+
+@test "lifecycle-hooks: live source FAILs with the cause when helm get manifest fails" {
+  live_only_workload '{"containers":[{"name":"app","image":"nginx"}]}'
+  HELM_FAIL=1 run_live_assert lifecycle-hooks "    check_postStart: false" "    check_preStop: true"
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment,statefulset,daemonset,job,replicaset -n sample"* ]]
+}
+
 # ═══════════════════════════════════════════════════════════════════════
 # POSITIVE: dns-config PASS cases (VAL-CONFIG-054, 055)
 # ═══════════════════════════════════════════════════════════════════════
@@ -1475,6 +1565,21 @@ EOF
   run_assert "dns-config.sh" "$s"
   [ $status -ne 0 ]
   [[ "$output" == *"unexpected"* ]]
+}
+
+@test "dns-config: live source finds a release workload that has no instance label" {
+  live_only_workload '{"dnsPolicy":"None","containers":[{"name":"app","image":"nginx"}]}'
+  run_live_assert dns-config '    dns_policy: "None"'
+  [ $status -eq 0 ]
+  [[ "$output" == *"PASS: DNS config present on 1 live workload(s)"* ]]
+}
+
+@test "dns-config: live source FAILs with the cause when helm get manifest fails" {
+  live_only_workload '{"dnsPolicy":"None","containers":[{"name":"app","image":"nginx"}]}'
+  HELM_FAIL=1 run_live_assert dns-config '    dns_policy: "None"'
+  [ $status -ne 0 ]
+  [[ "$output" == *"helm get manifest"* ]]
+  [[ "$output" == *"FAIL: live query failed: release_objects deployment,statefulset,daemonset,job,replicaset -n sample"* ]]
 }
 
 # ═══════════════════════════════════════════════════════════════════════

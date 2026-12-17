@@ -72,6 +72,8 @@ echo "Target: nodes with label ${TARGET_KEY}${TARGET_VALUE:+=$TARGET_VALUE}"
 echo "Release: ${RELEASE}, Namespace: ${NS}"
 
 # ── Get all release pods ──────────────────────────────────────────────────
+# Default selector first; when it finds nothing, release_pod_selectors tries
+# the workload selectors of the release (its stderr names every selector).
 RELEASE_SEL="app.kubernetes.io/instance=${RELEASE}"
 if ! POD_INFO=$(kctl -n "${NS}" get pods -l "${RELEASE_SEL}" -o json); then
   echo "FAIL: live query failed: kubectl get pods -n ${NS} -l ${RELEASE_SEL}" >&2
@@ -81,10 +83,24 @@ fi
 
 pod_count=$(echo "${POD_INFO}" | jq '.items | length' 2>/dev/null || echo "0")
 
+if [ "${pod_count}" -eq 0 ] && SELS=$(release_pod_selectors "${NS}"); then
+  ALL_ITEMS="[]"
+  while IFS= read -r sel; do
+    if ! one=$(kctl -n "${NS}" get pods -l "${sel}" -o json); then
+      echo "FAIL: live query failed: kubectl get pods -n ${NS} -l ${sel}" >&2
+      echo "ASSERTION_RESULT: FAIL"
+      exit 1
+    fi
+    ALL_ITEMS=$(jq -c --argjson more "${one}" '. + $more.items' <<< "${ALL_ITEMS}")
+  done <<< "${SELS}"
+  POD_INFO=$(jq -cn --argjson i "${ALL_ITEMS}" '{items: $i}')
+  pod_count=$(echo "${POD_INFO}" | jq '.items | length')
+fi
+
 if [ -z "${POD_INFO}" ] || [ "${POD_INFO}" = "{}" ] || [ "${POD_INFO}" = "null" ] || [ "${pod_count}" -eq 0 ]; then
   echo "SKIP: no release-scoped pods found in namespace ${NS} — scheduling enforcement cannot be verified"
   echo "ASSERTION_RESULT: SKIP"
-  echo "{\"reason\":\"object_absent\",\"detail\":\"No pods with label ${RELEASE_SEL} found in namespace ${NS}\"}" | sed 's/^/ASSERTION_DETAIL: /'
+  echo "{\"reason\":\"object_absent\",\"detail\":\"No pods with label ${RELEASE_SEL} or the release workload selectors found in namespace ${NS}\"}" | sed 's/^/ASSERTION_DETAIL: /'
   exit 0
 fi
 

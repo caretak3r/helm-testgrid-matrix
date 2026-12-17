@@ -207,6 +207,8 @@ which maps each assert `type` to a level:
 A `smoke-script` assert has no fixed depth in the registry. Its depth is the one
 the probe reports with a line `ASSERTION_DEPTH: L0|L1|L2|L3` in its output. A
 probe that prints no such line records no depth.
+A failed check keeps its depth level: the depth is the level of the check that
+ran, and the status tells if it passed.
 
 Each assert script carries a `# DEPTH: Lx` header that **must** match its
 registry entry. `engine/scripts/sweep-scenarios.sh` enforces this

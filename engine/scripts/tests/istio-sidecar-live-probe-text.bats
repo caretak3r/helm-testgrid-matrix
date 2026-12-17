@@ -1,23 +1,31 @@
 #!/usr/bin/env bats
 
-# istio-sidecar-live.sh must not claim "mTLS confirmed" nor print ASSERTION_DEPTH on its
-# conditional PASS path. The final summary block is the only code that prints those lines.
+# istio-sidecar-live.sh must not claim "mTLS confirmed" nor print ASSERTION_DEPTH when the
+# proxy stats did not confirm mTLS. The summary block at the end of the probe is run alone.
 
 setup() {
   ROOT_DIR="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
   PROBE="${ROOT_DIR}/examples/sample-product-chart/chart-test/assertions/istio-sidecar-live.sh"
+  SUMMARY="$(mktemp "${BATS_TMPDIR:-/tmp}/istio-live-summary-XXXXXX")"
+  { echo 'kctl() { :; }'; sed -n '/^MTLS_NOTE=/,$p' "${PROBE}"; } > "${SUMMARY}"
 }
 
-@test "sidecar-live prints the mTLS-confirmed summary and the depth line only when confirmed" {
-  local tail_block
-  tail_block="$(sed -n '/^echo "PASS: Istio sidecar mesh LIVE/,$p' "${PROBE}")"
-  # The confirmed line and the depth line sit inside the MTLS_CONFIRMED=true branch.
-  run awk '/^if \[ "\$\{MTLS_CONFIRMED:-false\}" = "true" \]; then$/ {in_if=1}
-           /^else$/ {in_if=0; in_else=1}
-           /^fi$/ {in_if=0; in_else=0}
-           /mTLS confirmed via istio-proxy stats/ && !in_if {bad=1}
-           /ASSERTION_DEPTH/ && !in_if {bad=1}
-           END {exit bad}' <<<"${tail_block}"
+teardown() {
+  rm -f "${SUMMARY}"
+}
+
+@test "sidecar-live says mTLS was not confirmed and prints no depth line on the WARN path" {
+  run env MTLS_CONFIRMED=false NS=sample bash "${SUMMARY}"
   [ "${status}" -eq 0 ]
-  [[ "${tail_block}" == *"mTLS not confirmed from the istio-proxy stats; the request passed"* ]]
+  [[ "${output}" == *"PASS: Istio sidecar mesh LIVE integration verified"* ]]
+  [[ "${output}" == *"mTLS not confirmed from the istio-proxy stats; the request passed"* ]]
+  [[ "${output}" != *"mTLS confirmed via"* ]]
+  [[ "${output}" != *"ASSERTION_DEPTH"* ]]
+}
+
+@test "sidecar-live prints mTLS confirmed and ASSERTION_DEPTH: L3 on the confirmed path" {
+  run env MTLS_CONFIRMED=true NS=sample bash "${SUMMARY}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"mTLS confirmed via istio-proxy stats"* ]]
+  [[ "${output}" == *"ASSERTION_DEPTH: L3"* ]]
 }

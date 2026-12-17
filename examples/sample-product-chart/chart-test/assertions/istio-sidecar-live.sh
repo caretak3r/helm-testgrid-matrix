@@ -202,7 +202,9 @@ if [ -n "$PRODUCT_POD" ]; then
   fi
 fi
 
+MTLS_NOTE="mTLS confirmed via istio-proxy stats"
 if [ "${MTLS_CONFIRMED:-false}" = "false" ]; then
+  MTLS_NOTE="mTLS not confirmed from the istio-proxy stats; the request passed"
   echo "  WARN: Could not directly confirm mTLS via stats/proxy-config."
   echo "  The in-mesh HTTP 200 response confirms sidecar-to-sidecar communication."
   echo "  Under Istio's default PERMISSIVE mode, in-mesh traffic is auto-upgraded to mTLS."
@@ -217,10 +219,8 @@ echo "PASS: Istio sidecar mesh LIVE integration verified"
 echo "  - istiod Ready, injector webhook present, namespace labeled"
 echo "  - Product pods have 2 containers (app + istio-proxy)"
 echo "  - In-mesh traffic returns HTTP 200"
+echo "  - ${MTLS_NOTE}"
 # The mTLS-unconfirmed (conditional PASS) path proved less than L3: no depth line.
 if [ "${MTLS_CONFIRMED:-false}" = "true" ]; then
-  echo "  - mTLS confirmed via istio-proxy stats"
   echo "ASSERTION_DEPTH: L3"
-else
-  echo "  - mTLS not confirmed from the istio-proxy stats; the request passed"
 fi

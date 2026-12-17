@@ -17,7 +17,7 @@ PODS_JSON='{"items":[{"metadata":{"name":"sample-pod"}}]}'
 [ -z "${STUB_PODS_JSON:-}" ] || PODS_JSON="$STUB_PODS_JSON"
 case "$args" in
   *" get deploy sample "*) printf '{"app":"sample"}' ;;
-  *" get deploy "*) printf 'sample' ;;
+  *" get deploy "*) [ -z "${STUB_DEPLOY_LIST_FAILS:-}" ] || exit 1; printf '%s' "${STUB_DEPLOYS-sample}" ;;
   *" get pods -l app=sample "*) printf '%s' "$PODS_JSON" ;;
   *" get pod old-pod "*) printf 'app' ;;
   *" get pod sample-pod "*"initContainers"*) printf '%s' "${STUB_INIT_CONTAINERS-}" ;;
@@ -66,4 +66,26 @@ teardown() {
     NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
   [[ "${output}" == *"PASS: all deployments rolled out with istio-proxy sidecars"* ]]
   [[ "${output}" != *"old-pod"* ]]
+}
+
+@test "peer-authentication probe fails when the Deployment list call fails" {
+  run env STUB_DEPLOY_LIST_FAILS=1 RELEASE=sample NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL: cannot list the Deployments in namespace sample"* ]]
+  [[ "${output}" != *"PASS: all deployments rolled out"* ]]
+}
+
+@test "peer-authentication probe fails when the namespace has no Deployment" {
+  run env STUB_DEPLOYS= RELEASE=sample NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL: no Deployments found in namespace sample"* ]]
+  [[ "${output}" != *"PASS: all deployments rolled out"* ]]
+}
+
+@test "peer-authentication probe fails when every product pod is terminating" {
+  local pods='{"items":[{"metadata":{"name":"old-pod","deletionTimestamp":"2026-01-01T00:00:00Z"}}]}'
+  run env STUB_PODS_JSON="${pods}" RELEASE=sample NAMESPACE=sample KUBE_CONTEXT= bash "${PROBE}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL: no Running pods found for deployment/sample"* ]]
+  [[ "${output}" != *"PASS: all deployments rolled out"* ]]
 }

@@ -229,7 +229,8 @@ fi
 #!/usr/bin/env bash
 echo "run-scenario.sh $1" \\
   "KEEP_CLUSTER=${{KEEP_CLUSTER:-unset}}" \\
-  "KEEP_ON_FAILURE=${{KEEP_ON_FAILURE:-unset}}" >> {log_file}
+  "KEEP_ON_FAILURE=${{KEEP_ON_FAILURE:-unset}}" \\
+  "CLUSTER_NAME=${{CLUSTER_NAME:-unset}}" >> {log_file}
 export CTS_SCENARIOS="${{1:-}}"
 bash "{scripts_dir / "dispatch-swarm.sh"}"
 DISPATCH_EXIT=$?
@@ -421,7 +422,7 @@ class TestVerifyGate:
         )
         assert result.exit_code == 0
         log = _read_invocation_log(tmp_path)
-        assert any("cluster-up.sh" in line for line in log)
+        assert any("run-scenario.sh" in line for line in log)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -445,9 +446,9 @@ class TestClusterLifecycle:
         )
         log = _read_invocation_log(tmp_path)
         # Find indices
-        up_idx = next(i for i, line in enumerate(log) if "cluster-up.sh" in line)
+        up_idx = next(i for i, line in enumerate(log) if "run-scenario.sh" in line)
         down_idx = next(i for i, line in enumerate(log) if "cluster-down.sh" in line)
-        assert up_idx < down_idx, "cluster-up must come before cluster-down"
+        assert up_idx < down_idx, "run-scenario.sh must come before cluster-down.sh"
 
     def test_down_after_all_dispatches(self, tmp_path: Path) -> None:
         scripts = _setup_engine_stubs(tmp_path, verify_exit=0)
@@ -1865,8 +1866,8 @@ def _run_test(tmp_path: Path, scripts: Path, scenarios: list[str], *args: str, *
 class TestClusterPerScenario:
     """Default: one cluster per run. --shared-cluster: one cluster, NOTE on stderr."""
 
-    SHARED = ["cluster-up.sh", "run-scenario.sh", "run-scenario.sh", "cluster-down.sh"]
-    ISOLATED = ["cluster-up.sh", "run-scenario.sh", "cluster-down.sh"] * 2
+    SHARED = ["run-scenario.sh", "run-scenario.sh", "cluster-down.sh"]
+    ISOLATED = ["run-scenario.sh", "cluster-down.sh"] * 2
 
     def test_default_gives_each_scenario_its_own_cluster(self, tmp_path: Path) -> None:
         scripts = _setup_engine_stubs(tmp_path)
@@ -1891,7 +1892,7 @@ class TestClusterPerScenario:
     def test_one_scenario_has_nothing_to_share(self, tmp_path: Path) -> None:
         scripts = _setup_engine_stubs(tmp_path)
         result = _run_test(tmp_path, scripts, ["a.yaml"], "--shared-cluster")
-        assert _lifecycle(tmp_path) == ["cluster-up.sh", "run-scenario.sh", "cluster-down.sh"]
+        assert _lifecycle(tmp_path) == ["run-scenario.sh", "cluster-down.sh"]
         assert _SHARE_NOTE not in result.stderr
 
     def test_failing_scenario_is_torn_down_and_next_still_runs(self, tmp_path: Path) -> None:
@@ -1905,16 +1906,53 @@ class TestClusterPerScenario:
         assert result.exit_code == 1
         assert _lifecycle(tmp_path) == self.ISOLATED
 
-    def test_cluster_up_failure_still_runs_cluster_down(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("flags", [[], ["--shared-cluster"]])
+    def test_never_runs_cluster_up(self, tmp_path: Path, flags: list[str]) -> None:
+        scripts = _setup_engine_stubs(tmp_path)
+        result = _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"], *flags)
+        assert result.exit_code == 0, result.stderr
+        assert "cluster-up.sh" not in _lifecycle(tmp_path)
+
+    @staticmethod
+    def _stub_failing_run(tmp_path: Path, scripts: Path, stage: str) -> None:
+        """run-scenario.sh stub: write a FAIL result.yaml with *stage*, exit 1."""
+        _write_stub(
+            scripts,
+            "run-scenario.sh",
+            dedent(f"""\
+                #!/usr/bin/env bash
+                echo "run-scenario.sh $1" >> {tmp_path}/invocation.log
+                ID=$(grep '^id:' "$1" | head -1 | sed 's/^id: *//')
+                D="$REPORTS_DIR/scenario-$ID-$(date +%Y%m%d-%H%M%S)-$$"
+                mkdir -p "$D"
+                printf 'status: FAIL\\nfail_stage: {stage}\\n' > "$D/result.yaml"
+                exit 1
+            """),
+        )
+
+    def test_cluster_up_failure_in_run_scenario_fails_without_fix(self, tmp_path: Path) -> None:
         scripts = _setup_engine_stubs(tmp_path)
         _write_stub(
             scripts,
             "cluster-up.sh",
             f"#!/usr/bin/env bash\necho cluster-up.sh >> {tmp_path}/invocation.log\nexit 1\n",
         )
+        self._stub_failing_run(tmp_path, scripts, "cluster-up")
         result = _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"])
-        assert result.exit_code != 0
-        assert _lifecycle(tmp_path) == ["cluster-up.sh", "cluster-down.sh"]
+        assert result.exit_code == 1
+        assert _lifecycle(tmp_path) == self.ISOLATED
+        assert "FAIL:               2" in result.stdout
+        assert "cluster-up failed: skipping fix attempts" in result.stdout
+        assert "entering fix sub-loop" not in result.stdout
+        assert _get_llm_call_count(tmp_path) == 0
+
+    def test_other_fail_stage_still_enters_fix_loop(self, tmp_path: Path) -> None:
+        scripts = _setup_engine_stubs(tmp_path)
+        self._stub_failing_run(tmp_path, scripts, "product-install")
+        result = _run_test(tmp_path, scripts, ["a.yaml"], "--max-fix-attempts", "1")
+        assert result.exit_code == 1
+        assert "entering fix sub-loop" in result.stdout
+        assert _get_llm_call_count(tmp_path) == 1
 
     @pytest.mark.parametrize("flags", [[], ["--shared-cluster"]])
     def test_cluster_name_from_env_reaches_every_call(
@@ -1960,12 +1998,9 @@ class TestClusterPerScenario:
     def test_keep_cluster_keeps_only_the_last_scenario(self, tmp_path: Path) -> None:
         scripts = _setup_engine_stubs(tmp_path)
         _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"], "--keep-cluster")
-        assert _lifecycle(tmp_path) == [
-            "cluster-up.sh", "run-scenario.sh", "cluster-down.sh",
-            "cluster-up.sh", "run-scenario.sh",
-        ]  # fmt: skip
+        assert _lifecycle(tmp_path) == ["run-scenario.sh", "cluster-down.sh", "run-scenario.sh"]
 
     def test_shared_cluster_keep_cluster_keeps_the_shared_cluster(self, tmp_path: Path) -> None:
         scripts = _setup_engine_stubs(tmp_path)
         _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"], "--shared-cluster", "--keep-cluster")
-        assert _lifecycle(tmp_path) == ["cluster-up.sh", "run-scenario.sh", "run-scenario.sh"]
+        assert _lifecycle(tmp_path) == ["run-scenario.sh", "run-scenario.sh"]

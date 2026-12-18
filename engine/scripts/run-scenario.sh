@@ -255,7 +255,10 @@ _collision_base="$_REPORTS_ROOT"
 if [ -n "${RUN_ID:-}" ] && [ -d "$_REPORTS_ROOT/$RUN_ID" ]; then
   _collision_base="$_REPORTS_ROOT/$RUN_ID"
 fi
-_existing=$(find "$_collision_base" -maxdepth 1 -type d -name "scenario-${SCEN_ID}-*" 2>/dev/null || true)
+# Exact shape scenario-<id>-<date>-<time>[-<n>]: a bare prefix glob also matches
+# sibling ids such as <id>-k3d.
+_existing=$(find "$_collision_base" -maxdepth 1 -type d -name "scenario-${SCEN_ID}-*" 2>/dev/null \
+  | grep -E "/scenario-${SCEN_ID}-[0-9]{8}-[0-9]{6}(-[0-9]+)?\$" || true)
 if [ -n "$_existing" ]; then
   # Count existing directories with this scenario ID
   _count=$(printf '%s\n' "$_existing" | grep -c . || echo 0)

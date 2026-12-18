@@ -191,6 +191,13 @@ def load_run_meta(run_dir: Path) -> dict[str, Any]:
         return {}
 
 
+def _meta_text(value: object) -> str:
+    """A run-meta value that is a scalar or a list (mixed providers or versions) as text."""
+    if isinstance(value, list):
+        return ", ".join(str(x) for x in value)
+    return str(value or "")
+
+
 def _normalize_status(raw: object, context: str) -> str:
     """Strip *raw* and return it if known, else warn and return ``UNKNOWN``."""
     status = str(raw).strip()
@@ -541,8 +548,8 @@ def collect_run(reports_dir: Path, run_id: str) -> Run:
         chart_name=str(chart.get("name", "") or ""),
         chart_version=str(chart.get("version", "") or ""),
         suite=str(meta.get("suite", "") or ""),
-        cluster_provider=str(meta.get("cluster_provider", "") or ""),
-        k8s_version=str(meta.get("k8s_version", "") or ""),
+        cluster_provider=_meta_text(meta.get("cluster_provider")),
+        k8s_version=_meta_text(meta.get("k8s_version")),
         scenarios=scenarios,
     )
 

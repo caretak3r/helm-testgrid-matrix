@@ -25,9 +25,11 @@ Loop (observable behavior):
      d. A failing scenario NEVER aborts the matrix.
   5. Rebuild dashboard every --rebuild-interval scenarios + once at the end.
   6. Print summary.
-  7. Cluster-down.sh in a finally block unless --keep-cluster. With
-     --keep-cluster only the cluster of the last scenario stays; with
-     --shared-cluster and --keep-cluster the shared cluster stays.
+  7. Cluster-down.sh in a finally block unless --keep-cluster. Each
+     cluster-down.sh call uses the provider of the scenario that made the
+     cluster (``cluster.provider``). With --keep-cluster only the cluster of
+     the last scenario stays; with --shared-cluster and --keep-cluster the
+     shared cluster stays.
 """
 
 from __future__ import annotations
@@ -142,7 +144,6 @@ def _run_dispatch_scenario(
     env["CLUSTER_NAME"] = cluster_name
     env["PROJECT_DIR"] = str(project_dir)
     env["REPORTS_DIR"] = str(reports_dir)
-    env["PROVIDER"] = "kind"
     env["KEEP_CLUSTER"] = "1"
     env["KEEP_ON_FAILURE"] = "1"
 
@@ -177,33 +178,50 @@ class _ScenarioClusters:
 
     def __init__(self, env: dict[str, str]) -> None:
         self._env = env
-        self._held = False  # the last run left its cluster up (--keep-cluster)
+        # provider of the cluster that the last run left up (--keep-cluster)
+        self._held: str | None = None
+        # providers of the shared-cluster runs, first-seen order
+        self._shared: dict[str, None] = {}
 
-    def down(self) -> None:
+    def down(self, provider: str) -> None:
         print("\n━━━ Tearing down cluster...")
         try:
-            _run_script("cluster-down.sh", env=self._env, exit_on_fail=False)
+            _run_script(
+                "cluster-down.sh", env={**self._env, "PROVIDER": provider}, exit_on_fail=False
+            )
         except Exception as exc:
             _debug(f"Cluster down failed (continuing): {exc}")
 
     @contextmanager
-    def lease(self, *, keep: bool) -> Iterator[None]:
+    def lease(self, provider: str | None, *, keep: bool) -> Iterator[None]:
         """Give the run a fresh cluster; tear it down on exit even when the run raises.
 
-        run-scenario.sh makes the cluster. With *keep* it stays up. A later
-        lease removes it first, so a re-run never starts on the state of an
-        earlier run.
+        run-scenario.sh makes the cluster with the scenario *provider*. With
+        *keep* it stays up. A later lease removes it first, so a re-run never
+        starts on the state of an earlier run. Without a provider no cluster
+        exists, so nothing is removed or held.
         """
-        if self._held:
-            self._held = False
-            self.down()
+        if self._held is not None:
+            held, self._held = self._held, None
+            self.down(held)
         try:
             yield
         finally:
-            if keep:
-                self._held = True
+            if provider is None:
+                pass
+            elif keep:
+                self._held = provider
             else:
-                self.down()
+                self.down(provider)
+
+    def share(self, provider: str | None) -> None:
+        """Remember the provider of a shared-cluster run, for the final teardown."""
+        if provider is not None:
+            self._shared[provider] = None
+
+    def down_shared(self) -> None:
+        for provider in self._shared:
+            self.down(provider)
 
 
 def _rebuild_dashboard(reports_dir: Path, project_dir: Path) -> None:
@@ -262,7 +280,6 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     rebuild_interval: int = 5,
     parallelism: int = 1,
     cluster_name: str = "helm-testgrid-matrix-default",
-    backend: str = "kind",
     keep_cluster: bool = False,
     isolate: bool = True,
     project_dir: str | None = None,
@@ -307,7 +324,6 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     _debug(f"Project dir: {resolved_project}")
     _debug(f"Reports dir: {resolved_reports}")
     _debug(f"Cluster name: {cluster_name}")
-    _debug(f"Backend: {backend}")
     _debug(f"Max fix attempts: {max_fix_attempts}")
     _debug(f"No-fix mode: {no_fix}")
     _debug(f"Rebuild interval: {rebuild_interval}")
@@ -357,19 +373,21 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     # ── 5. Cluster lifecycle (run-scenario.sh makes it; this command removes it) ──
     cluster_env = {
         "CLUSTER_NAME": cluster_name,
-        "PROVIDER": backend,
         "PROJECT_DIR": str(resolved_project),
         "REPORTS_DIR": str(resolved_reports),
     }
     clusters = _ScenarioClusters(cluster_env)
 
     @contextmanager
-    def _cluster_for_run() -> Iterator[None]:
+    def _cluster_for_run(scenario: Path) -> Iterator[None]:
+        # read the provider for each run: a fix can edit the scenario
+        provider = _scenario_provider(scenario)
         # default: a new cluster per run; the last scenario's last run may stay (--keep-cluster)
         if isolate:
-            with clusters.lease(keep=keep_cluster and scenario_index == total):
+            with clusters.lease(provider, keep=keep_cluster and scenario_index == total):
                 yield
         else:
+            clusters.share(provider)
             yield
 
     if not isolate and total > 1:
@@ -388,7 +406,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
             # Run the scenario (exit code no longer used for verdict)
             sid = scenario_id_of(scenario)
             prior_runs = set(result_dirs(run_dir, sid))
-            with _cluster_for_run():
+            with _cluster_for_run(scenario):
                 _run_dispatch_scenario(
                     scenario,
                     cluster_name=cluster_name,
@@ -473,7 +491,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                         # Re-run scenario (exit code no longer used for verdict)
                         print(f"    Re-running {scenario_name}...")
                         prior_runs = set(result_dirs(run_dir, sid))
-                        with _cluster_for_run():
+                        with _cluster_for_run(scenario):
                             _run_dispatch_scenario(
                                 scenario,
                                 cluster_name=cluster_name,
@@ -530,7 +548,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     finally:
         # ── 7. Cluster teardown (finally unless --keep-cluster) ──────────
         if not isolate and not keep_cluster:
-            clusters.down()
+            clusters.down_shared()
         elif keep_cluster:
             print(f"\n  (--keep-cluster: cluster {cluster_name} left running)")
 
@@ -572,6 +590,17 @@ def _is_expected_fail(scenario: Path) -> bool:
         return False
     tags = doc.get("tags") or []
     return doc.get("expected") == "fail" or (isinstance(tags, list) and "expected-fail" in tags)
+
+
+def _scenario_provider(scenario: Path) -> str | None:
+    """The ``cluster.provider`` of the scenario, or None when it has none."""
+    try:
+        doc = yaml.safe_load(scenario.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    cluster = doc.get("cluster") if isinstance(doc, dict) else None
+    provider = cluster.get("provider") if isinstance(cluster, dict) else None
+    return provider if isinstance(provider, str) and provider else None
 
 
 def _filter_by_suite_tag(

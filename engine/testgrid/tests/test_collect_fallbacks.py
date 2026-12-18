@@ -9,6 +9,7 @@ import yaml
 
 from testgrid.collect import (
     _extract_scenario_id_from_dir,
+    collect_run,
     load_scenario_results,
 )
 
@@ -78,3 +79,19 @@ def test_top_level_fill_status_is_normalized(
     got = {s.id: s.status for s, _ in load_scenario_results(run_dir)}
     assert got == {"only-aggregate": "UNKNOWN"}
     assert "unknown status 'BOGUS'" in capsys.readouterr().err
+
+
+def test_run_meta_list_values_join_in_the_run_header(tmp_path: Path) -> None:
+    """Old code str()'d a list: the header showed `['k3d', 'kind']`."""
+    reports = tmp_path / "reports"
+    metas = {
+        "run-mixed": {"cluster_provider": ["k3d", "kind"], "k8s_version": ["v1.29.0", "v1.30.0"]},
+        "run-one": {"cluster_provider": "k3d", "k8s_version": "v1.29.0"},
+    }
+    for name, meta in metas.items():
+        _write_yaml(reports / name / "run-meta.yaml", meta)
+        _write_yaml(reports / name / "result.yaml", {"scenarios": [{"id": "a", "status": "PASS"}]})
+    mixed = collect_run(reports, "run-mixed")
+    assert (mixed.cluster_provider, mixed.k8s_version) == ("k3d, kind", "v1.29.0, v1.30.0")
+    one = collect_run(reports, "run-one")
+    assert (one.cluster_provider, one.k8s_version) == ("k3d", "v1.29.0")

@@ -38,10 +38,11 @@ updated after each item. An empty plan means zero tested, not PASS.
 
 Write `$batch_dir/run-meta.yaml` using the engine's normal run shape:
 `run_id`, `timestamp_utc` (UTC ISO timestamp), `num_agents: 1`,
-`suite: batch`, `cluster_provider: kind`, `k8s_version`, `project: {name,
-dir}`, and `chart: {name, version}`. Use actual chart/project metadata and
-the selected Kubernetes version; preserve mixed versions as a list if
-generated scenarios differ. This makes live results discoverable by testgrid.
+`suite: batch`, `cluster_provider` (the `cluster.provider` of the scenarios),
+`k8s_version`, `project: {name, dir}`, and `chart: {name, version}`. Use
+actual chart/project metadata and the selected Kubernetes version; preserve
+mixed versions (and mixed providers) as a list if generated scenarios differ.
+This makes live results discoverable by testgrid.
 
 ## 2. Process every plan entry in order
 

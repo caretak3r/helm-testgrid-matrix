@@ -303,20 +303,6 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     now = datetime.now(UTC)
     # Scenario results live in a run dir so the dashboard's run listing sees them.
     run_dir = resolved_reports / f"run-{now:%Y%m%d-%H%M%S}-test"
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "run-meta.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "run_id": run_dir.name,
-                "timestamp_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "num_agents": 1,
-                "suite": suite or "all",
-                "cluster_provider": "kind",
-                "project": {"name": resolved_project.name, "dir": str(resolved_project)},
-            },
-            sort_keys=False,
-        )
-    )
 
     # ── 2. Validate cluster name (before any subprocess) ─────────────────
     _validate_cluster_name(cluster_name)
@@ -359,6 +345,23 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     print(f"Discovered {len(scenarios)} scenario(s):")
     for s in scenarios:
         print(f"  • {s.relative_to(resolved_project)}")
+
+    # The run dir exists only once there is something to run, so an aborted start leaves none.
+    run_dir.mkdir(parents=True, exist_ok=True)
+    providers = sorted({p for p in map(_scenario_provider, scenarios) if p})
+    (run_dir / "run-meta.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "run_id": run_dir.name,
+                "timestamp_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "num_agents": 1,
+                "suite": suite or "all",
+                "cluster_provider": providers[0] if len(providers) == 1 else providers,
+                "project": {"name": resolved_project.name, "dir": str(resolved_project)},
+            },
+            sort_keys=False,
+        )
+    )
 
     # ── Stats tracking ───────────────────────────────────────────────────
     total = len(scenarios)

@@ -15,6 +15,7 @@ from pathlib import Path
 from textwrap import dedent
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from helm_testgrid_matrix.commands import dashboard_cmd, fix_cmd, test_cmd
@@ -2062,3 +2063,45 @@ class TestTeardownProvider:
         result = runner.invoke(app, ["test", "--backend", "kind", "--project-dir", str(tmp_path)])
         assert result.exit_code == 2
         assert "No such option" in result.output
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# xig: run-meta.yaml carries the providers of the scenarios, made only once they are found
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+class TestRunMetaProvider:
+    """``cluster_provider`` in run-meta.yaml is the scenarios' ``cluster.provider``."""
+
+    @staticmethod
+    def _run(tmp_path: Path, providers: list[str], *, verify_exit: int = 0) -> Path:
+        scripts = _setup_engine_stubs(tmp_path, verify_exit=verify_exit)
+        proj = _setup_stub_project(tmp_path, [])
+        for i, provider in enumerate(providers):
+            f = _scenario_yaml(proj / "chart-test" / "scenarios", f"{chr(97 + i)}.yaml")
+            f.write_text(f.read_text().replace("provider: kind", f"provider: {provider}"))
+        reports = tmp_path / "reports"
+        runner.invoke(
+            app,
+            ["test", "--project-dir", str(proj), "--reports-dir", str(reports)],
+            env=_build_env(scripts, _setup_llm_mock(tmp_path)),
+        )
+        return reports
+
+    @staticmethod
+    def _meta(reports: Path) -> dict:
+        (run_id,) = list_runs(reports)
+        return yaml.safe_load((reports / run_id / "run-meta.yaml").read_text())
+
+    def test_mixed_providers_are_a_sorted_list_and_join_in_the_header(self, tmp_path: Path) -> None:
+        reports = self._run(tmp_path, ["k3d", "kind"])
+        assert self._meta(reports)["cluster_provider"] == ["k3d", "kind"]
+        (run_id,) = list_runs(reports)
+        assert collect_run(reports, run_id).cluster_provider == "k3d, kind"
+
+    def test_one_provider_is_a_scalar(self, tmp_path: Path) -> None:
+        assert self._meta(self._run(tmp_path, ["k3d"]))["cluster_provider"] == "k3d"
+
+    def test_failed_verify_leaves_no_run_dir(self, tmp_path: Path) -> None:
+        reports = self._run(tmp_path, ["kind"], verify_exit=1)
+        assert not list(reports.glob("run-*"))

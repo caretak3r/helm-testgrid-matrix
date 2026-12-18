@@ -641,6 +641,7 @@ def _scaffold_integration(
     dry_run: bool = False,
     force: bool = False,
     project_dir: str | None = None,
+    typed_project_dir: str | None = None,
     tier_override: str | None = None,
 ) -> None:
     """Scaffold integration test files (fixture + scenario + smoke script)."""
@@ -776,8 +777,9 @@ def _scaffold_integration(
     print(f"  smoke:    {smoke_path}")
     _report_placeholders([scenario_path, fixture_path, smoke_path], project_root)
     # `test` cannot select one scenario; the new scenario carries the pr-subset tag.
-    flag = f" --project-dir {shlex.quote(project_dir)}" if project_dir else ""
-    print(f"\nNext: helm-testgrid-matrix test --suite pr-subset --no-fix{flag}")
+    # The hint repeats --project-dir only when the user typed it, as the user typed it.
+    flag = f" --project-dir {shlex.quote(typed_project_dir)}" if typed_project_dir else ""
+    print(f"\nNext: htm test --suite pr-subset --no-fix{flag}")
 
 
 def _scaffold_capability(
@@ -924,6 +926,7 @@ def new_cmd(
         )
 
     # Resolve directories
+    typed_project_dir = project_dir
     project_dir = str(resolve_project_dir(project_dir))
     # integrations_root: always the real repo's primer tree (independent of --project-dir)
     integrations_root = _resolve_integrations_root()
@@ -951,5 +954,6 @@ def new_cmd(
             dry_run=dry_run,
             force=force,
             project_dir=project_dir,
+            typed_project_dir=typed_project_dir,
             tier_override=tier,
         )

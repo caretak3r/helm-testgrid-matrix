@@ -17,15 +17,20 @@ Prerequisites:
 - kind, helm, kubectl, jq, and uv
 - mikefarah yq 4.45.3 or later
 
-The CLI prints its full name `helm-testgrid-matrix`. With the function below,
-you type `htm`. In the examples, `htm` means
+The CLI prints its full name `helm-testgrid-matrix` in `--help` and in most
+messages. The `Next:` lines use `htm`, so you can paste them. With the function
+below, you type `htm`. In the examples, `htm` means
 `uv run --project <engine-clone>/engine/testgrid helm-testgrid-matrix`.
-To define `htm` in your shell, replace `<engine-clone>` with the path of your
-clone. Then run this line:
+To define `htm` in your shell, replace `<engine-clone>` with the absolute path
+of your clone (a relative path stops working after you use `cd`). Then run this
+line:
 
 ```bash
 htm() { uv run --project <engine-clone>/engine/testgrid helm-testgrid-matrix "$@"; }
 ```
+
+The first `htm` call creates a uv virtual environment. This can take some
+seconds.
 
 To check the prerequisites, run this command:
 

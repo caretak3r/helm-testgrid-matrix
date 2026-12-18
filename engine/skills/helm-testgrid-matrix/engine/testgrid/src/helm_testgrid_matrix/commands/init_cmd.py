@@ -135,4 +135,4 @@ def init_cmd(project_dir: str | None, chart: str | None) -> None:
         print(helmignore)
     flag = f" --project-dir {shlex.quote(project_dir)}" if project_dir else ""
     # `run` only writes agent briefs; `test` is the command that executes scenarios.
-    print(f"\nNext: helm-testgrid-matrix test --suite pr-subset --no-fix{flag}")
+    print(f"\nNext: htm test --suite pr-subset --no-fix{flag}")

@@ -140,10 +140,7 @@ def test_next_step_names_test_command_with_project_dir(tmp_path: Path) -> None:
     result = _init(tmp_path)
 
     assert result.exit_code == 0, result.output
-    assert (
-        f"Next: helm-testgrid-matrix test --suite pr-subset --no-fix --project-dir {tmp_path}"
-        in result.output
-    )
+    assert f"Next: htm test --suite pr-subset --no-fix --project-dir {tmp_path}" in result.output
 
 
 def test_root_layout_creates_helmignore(tmp_path: Path) -> None:

@@ -37,7 +37,7 @@
     <dt>Project</dt><dd>{{ run.project_name or '—' }}</dd>
     <dt>Chart</dt><dd><code>{{ run.chart_name or '—' }}{% if run.chart_version %}:{{ run.chart_version }}{% endif %}</code></dd>
     <dt>Suite</dt><dd>{{ run.suite or '—' }}</dd>
-    <dt>Cluster</dt><dd>{{ run.cluster_provider or '—' }}{% if run.k8s_version %} · k8s <code>{{ run.k8s_version }}</code>{% endif %}</dd>
+    <dt>Cluster</dt><dd>{{ run.cluster_provider or '—' }}{% if run.k8s_version %} · k8s requested <code>{{ run.k8s_version }}</code>{% endif %}</dd>
     {% if run_versions %}
     <dt>K8s Server</dt><dd><code>{{ run_versions.k8s_server or '—' }}</code></dd>
     {% if run_versions.preinstalls %}

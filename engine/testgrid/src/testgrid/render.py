@@ -593,10 +593,13 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
 
 
 def _load_run_versions(run: Run) -> dict[str, Any] | None:
-    """Load versions.json from the first scenario artifact directory that has one.
+    """Load the version snapshot of a run from its scenario ``versions.json`` artifacts.
 
-    Scans scenarios in sorted order (same order as render_run) and returns
-    the parsed contents of the first ``artifacts/versions.json`` found.
+    Scans scenarios in sorted order (same order as render_run). The result is
+    the parsed contents of the first ``artifacts/versions.json`` found, so the
+    preinstalls come from that file. Its ``k8s_server`` is replaced by every
+    distinct ``k8s_server`` of the run's scenarios (sorted, comma-separated),
+    because scenarios can run on clusters of different versions.
     Returns ``None`` when no scenario has a versions.json artifact — this
     is the normal case for legacy runs or agent-dispatched runs where the
     artifact bundle structure differs.
@@ -609,9 +612,11 @@ def _load_run_versions(run: Run) -> dict[str, Any] | None:
     Returns
     -------
     dict or None
-        Parsed JSON dict from the artifact, or ``None`` if unavailable or
-        malformed.
+        Parsed JSON dict from the first artifact, or ``None`` if unavailable
+        or malformed.
     """
+    first: dict[str, Any] | None = None
+    servers: set[str] = set()
     for s in sorted(run.scenarios, key=lambda s: s.id):
         if s.artifact_dir is None:
             continue
@@ -620,10 +625,18 @@ def _load_run_versions(run: Run) -> dict[str, Any] | None:
             continue
         try:
             data: dict[str, Any] = json.loads(versions_path.read_text(encoding="utf-8"))
-            return data
         except (json.JSONDecodeError, OSError):
-            pass
-    return None
+            continue
+        if first is None:
+            first = data
+        server = data.get("k8s_server")
+        if isinstance(server, str) and server:
+            servers.add(server)
+    if first is None:
+        return None
+    if servers:
+        first = {**first, "k8s_server": ", ".join(sorted(servers))}
+    return first
 
 
 def render_run(run: Run, out_dir: Path) -> Path:

@@ -137,14 +137,6 @@ asserts:
 EOF
 }
 
-_run_scenario() {
-  run env PATH="$FAKE_BIN:$PATH" \
-      PROJECT_DIR="$FAKE_PROJECT" REPORTS_DIR="$WORK_DIR/reports" \
-      CLUSTER_NAME=helm-testgrid-matrix-bats-char \
-      KEEP_CLUSTER=0 KEEP_ON_FAILURE=0 \
-      "$BASH_CMD" "$WORK_DIR/engine/scripts/run-scenario.sh" "$WORK_DIR/scenario.yaml"
-}
-
 # Run id dir that holds the earlier results of the same run.
 RUN="run-20261218-192004"
 

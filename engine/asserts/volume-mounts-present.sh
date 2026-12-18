@@ -192,6 +192,78 @@ check_rendered_volume_mounts() {
   return 0
 }
 
+# running_pod_of_workload <kind> <name> <selector>
+# Print the first Running pod of $NS that matches <selector> and whose controller
+# owner is the workload: a StatefulSet or DaemonSet by name, a Deployment through
+# the ReplicaSet that it controls. Print nothing when no pod qualifies.
+# Returns 1 when kubectl cannot list the pods (or the ReplicaSets).
+running_pod_of_workload() {
+  local wkind="$1" wname="$2" sel="$3" pods rs_names="[]"
+  pods=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$sel" -o json) || return 1
+  if [ "$wkind" = "Deployment" ]; then
+    rs_names=$(kubectl "${kubectl_args[@]}" get rs -n "$NS" -o json \
+      | jq -c --arg n "$wname" '[.items[]
+          | select([.metadata.ownerReferences[]? | select(.controller == true)][0]
+                   | . != null and .kind == "Deployment" and .name == $n)
+          | .metadata.name]') || return 1
+  fi
+  jq -r --arg k "$wkind" --arg n "$wname" --argjson rs "$rs_names" '.items[]
+      | select(.status.phase == "Running")
+      | select([.metadata.ownerReferences[]? | select(.controller == true)][0] as $o
+               | $o != null and (if $k == "Deployment"
+                   then $o.kind == "ReplicaSet" and (($rs | index($o.name)) != null)
+                   else $o.kind == $k and $o.name == $n end))
+      | .metadata.name' <<< "$pods" | sed -n 1p
+}
+
+# stat_workload_mounts <workloads yaml>
+# L2 for every workload that mounts volumes: pick one Running pod that the workload
+# owns and stat each mountPath of each container in it, with that container's -c.
+stat_workload_mounts() {
+  local yaml="$1" n i stat_fails=0 other_fails=0 checked=0
+  n=$(printf '%s' "$yaml" | yq '.items | length')
+  for ((i = 0; i < n; i++)); do
+    local wkind wname sel mounts pod ctr path
+    wkind=$(printf '%s' "$yaml" | yq ".items[$i].kind // \"Deployment\"")
+    wname=$(printf '%s' "$yaml" | yq ".items[$i].metadata.name")
+    mounts=$(printf '%s' "$yaml" | yq ".items[$i].spec.template.spec.containers[]
+        | .name as \$c | (.volumeMounts // [])[] | select(.mountPath) | \$c + \"\\t\" + .mountPath")
+    [ -n "$mounts" ] || continue
+    sel=$(printf '%s' "$yaml" | yq ".items[$i].spec.selector.matchLabels // {}
+        | to_entries | map(.key + \"=\" + (.value | tostring)) | join(\",\")")
+    if [ -z "$sel" ]; then
+      echo "FAIL: $wkind/$wname has no spec.selector.matchLabels; cannot pick its pod" >&2
+      other_fails=$((other_fails + 1))
+      continue
+    fi
+    if ! pod=$(running_pod_of_workload "$wkind" "$wname" "$sel"); then
+      echo "FAIL: cannot list the pods of $wkind/$wname in ns/$NS (cause above)" >&2
+      other_fails=$((other_fails + 1))
+      continue
+    fi
+    if [ -z "$pod" ]; then
+      echo "FAIL: no Running pod found for $wkind/$wname in ns/$NS" >&2
+      other_fails=$((other_fails + 1))
+      continue
+    fi
+    echo "  Selected pod for $wkind/$wname: $pod"
+    checked=$((checked + 1))
+    while IFS=$'\t' read -r ctr path; do
+      if ! kubectl "${kubectl_args[@]}" exec -n "$NS" "$pod" -c "$ctr" -- stat "$path" >/dev/null 2>&1; then
+        echo "  $wkind/$wname pod $pod container $ctr: mountPath $path not accessible" >&2
+        stat_fails=$((stat_fails + 1))
+      fi
+    done <<< "$mounts"
+  done
+  if [ "$stat_fails" -gt 0 ]; then
+    echo "FAIL: $stat_fails mountPath(s) not accessible in-container" >&2
+  fi
+  if [ "$stat_fails" -gt 0 ] || [ "$other_fails" -gt 0 ]; then
+    return 1
+  fi
+  echo "PASS: all volumeMount paths verified in-container on $checked workload pod(s)"
+}
+
 check_live_volume_mounts() {
   local fail_count=0 workload_count=0
 
@@ -202,7 +274,7 @@ check_live_volume_mounts() {
     echo "FAIL: live query failed: release_objects deployment,statefulset,daemonset -n $NS (cause above)" >&2
     return 1
   fi
-  # Step 2 stats the mounts of items[0] in a pod of $NS: keep only the workloads of $NS.
+  # Step 2 stats the mounts in a pod of $NS: keep only the workloads of $NS.
   if ! dep_yaml=$(printf '%s\n' "$dep_yaml" | NS="$NS" yq '.items |= map(select(.metadata.namespace == strenv(NS)))'); then
     echo "FAIL: cannot read the live workloads of release $RELEASE in ns/$NS" >&2
     return 1
@@ -276,33 +348,32 @@ check_live_volume_mounts() {
     return 1
   fi
 
-  # Step 2 (L2): Select a Ready release pod, run kubectl exec, and stat the
-  # configured mountPath to prove the volume is actually mounted in-container.
+  # Step 2 (L2): run kubectl exec and stat the mounts to prove the volumes are
+  # actually mounted in-container.
   if [ "$EXPECT_PRESENT" = "true" ]; then
-    echo "Selecting a Ready release pod to verify mount in-container..."
-    local pod_name pod_ns pod_line pod_sels rc=0
-    pod_sels=$(release_pod_selectors "$NS") || rc=$?
-    if [ "$rc" -eq 2 ]; then
-      echo "ASSERTION_RESULT: FAIL"
-      return 1
-    elif [ "$rc" -ne 0 ]; then
-      echo "FAIL: no Running pod found for release in ns/$NS" >&2
-      return 1
-    fi
-    pod_line=$(while IFS=$'\t' read -r pns s; do
-      kubectl "${kubectl_args[@]}" get pods -n "$pns" -l "$s" \
-        -o jsonpath='{.items[?(@.status.phase=="Running")].metadata.name}' 2>/dev/null \
-        | tr ' ' '\n' | awk -v n="$pns" 'NF { print n "\t" $0 }'
-    done <<< "$pod_sels" | head -n1 || true)
-    IFS=$'\t' read -r pod_ns pod_name <<< "$pod_line"
-    if [ -z "$pod_name" ]; then
-      echo "FAIL: no Running pod found for release in ns/$NS" >&2
-      return 1
-    fi
-    echo "  Selected pod: $pod_name"
-
-    # If mountPath knob is set, stat that specific path
     if [ -n "$MOUNT_PATH" ] && [ "$MOUNT_PATH" != "null" ]; then
+      # mountPath knob: stat that one path in a Ready release pod
+      echo "Selecting a Ready release pod to verify mount in-container..."
+      local pod_name pod_ns pod_line pod_sels rc=0
+      pod_sels=$(release_pod_selectors "$NS") || rc=$?
+      if [ "$rc" -eq 2 ]; then
+        echo "ASSERTION_RESULT: FAIL"
+        return 1
+      elif [ "$rc" -ne 0 ]; then
+        echo "FAIL: no Running pod found for release in ns/$NS" >&2
+        return 1
+      fi
+      pod_line=$(while IFS=$'\t' read -r pns s; do
+        kubectl "${kubectl_args[@]}" get pods -n "$pns" -l "$s" \
+          -o jsonpath='{.items[?(@.status.phase=="Running")].metadata.name}' 2>/dev/null \
+          | tr ' ' '\n' | awk -v n="$pns" 'NF { print n "\t" $0 }'
+      done <<< "$pod_sels" | head -n1 || true)
+      IFS=$'\t' read -r pod_ns pod_name <<< "$pod_line"
+      if [ -z "$pod_name" ]; then
+        echo "FAIL: no Running pod found for release in ns/$NS" >&2
+        return 1
+      fi
+      echo "  Selected pod: $pod_name"
       echo "  stat-ing mountPath $MOUNT_PATH in pod $pod_name..."
       if kubectl "${kubectl_args[@]}" exec -n "$pod_ns" "$pod_name" -- stat "$MOUNT_PATH" >/dev/null 2>&1; then
         echo "PASS: volumeMount at $MOUNT_PATH verified in-container on pod $pod_name"
@@ -311,28 +382,7 @@ check_live_volume_mounts() {
         return 1
       fi
     else
-      # Verify all volumeMounts by stat-ing each mountPath
-      local vm_count
-      vm_count=$(printf '%s' "$dep_yaml" | yq ".items[0].spec.template.spec.containers[0].volumeMounts | length" 2>/dev/null || echo "0")
-      if [ "$vm_count" -gt 0 ]; then
-        local vi=0 vm_stat_fails=0
-        while [ "$vi" -lt "$vm_count" ]; do
-          local vm_path
-          vm_path=$(printf '%s' "$dep_yaml" | yq ".items[0].spec.template.spec.containers[0].volumeMounts[$vi].mountPath // \"\"" 2>/dev/null || echo "")
-          if [ -n "$vm_path" ] && [ "$vm_path" != "null" ]; then
-            if ! kubectl "${kubectl_args[@]}" exec -n "$pod_ns" "$pod_name" -- stat "$vm_path" >/dev/null 2>&1; then
-              echo "  mountPath $vm_path: not accessible in pod $pod_name" >&2
-              vm_stat_fails=$((vm_stat_fails + 1))
-            fi
-          fi
-          vi=$((vi + 1))
-        done
-        if [ "$vm_stat_fails" -gt 0 ]; then
-          echo "FAIL: $vm_stat_fails mountPath(s) not accessible in-container" >&2
-          return 1
-        fi
-        echo "PASS: all volumeMount paths verified in-container on pod $pod_name"
-      fi
+      stat_workload_mounts "$dep_yaml" || return 1
     fi
   fi
 

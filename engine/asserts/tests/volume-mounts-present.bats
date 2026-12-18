@@ -14,7 +14,7 @@ setup() {
   export LIVE_YAML="$TEST_TMPDIR/live.yaml"
   export RENDERED_YAML="$TEST_TMPDIR/rendered.yaml"
   export PODS="$TEST_TMPDIR/pods.txt"
-  echo "x-0 app.kubernetes.io/instance=rel" > "$PODS"
+  echo "x-0 app.kubernetes.io/instance=rel,app=web" > "$PODS"
   : > "$RENDERED_YAML"
   cat > "$STUB_BIN/helm" <<'STUB'
 #!/usr/bin/env bash
@@ -44,7 +44,7 @@ if [ "$2" = "pods" ]; then
     [ "$ok" -eq 1 ] || continue
     case "$mode" in
       run) echo "$pod" ;;
-      json) echo "{\"items\":[{\"metadata\":{\"name\":\"$pod\",\"ownerReferences\":[{\"kind\":\"StatefulSet\",\"name\":\"w\",\"controller\":true}]}}]}" ;;
+      json) echo "{\"items\":[{\"metadata\":{\"name\":\"$pod\",\"ownerReferences\":[{\"kind\":\"StatefulSet\",\"name\":\"w\",\"controller\":true}]},\"status\":{\"phase\":\"Running\"}}]}" ;;
       *) echo "pod/$pod" ;;
     esac
   done < "$PODS"
@@ -85,7 +85,7 @@ teardown() {
 # without it, no volume of any kind is declared.
 doc() {
   local kind="$1" mount="$2" claim="${3:-}"
-  printf 'kind: %s\nmetadata:\n  name: w\n  namespace: ns\nspec:\n' "$kind"
+  printf 'kind: %s\nmetadata:\n  name: w\n  namespace: ns\nspec:\n  selector:\n    matchLabels:\n      app: web\n' "$kind"
   if [ -n "$claim" ]; then
     printf '  volumeClaimTemplates:\n    - metadata:\n        name: %s\n' "$claim"
   fi
@@ -111,6 +111,7 @@ asserts:
     source: $source
     expect_present: true
 EOF2
+  [ -z "${MOUNT_KNOB:-}" ] || echo "    mountPath: $MOUNT_KNOB" >> "$s"
   run "$ASSERTS_DIR/volume-mounts-present.sh" "$s" 0
 }
 
@@ -191,20 +192,19 @@ live_items() { { printf 'items:\n'; doc "$@" | sed 's/^/    /;1s/^    /  - /'; }
   [[ "$output" == *"no live workload objects found"* ]]
 }
 
-@test "volume-mounts-present live: pods without the instance label are found by workload matchLabels" {
+@test "volume-mounts-present live: a pod without the instance label is found by workload matchLabels" {
   live_items StatefulSet data data
   echo "w-abc app=web" > "$PODS"
-  printf 'kind: StatefulSet\nmetadata:\n  name: w\nspec:\n  selector:\n    matchLabels:\n      app: web\n' > "$RENDERED_YAML"
   run_assert live
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Selected pod: w-abc"* ]]
+  [[ "$output" == *"Selected pod for StatefulSet/w: w-abc"* ]]
 }
 
-@test "volume-mounts-present live: a fallback pod of another owner FAILs, not 'no Running pod'" {
+@test "volume-mounts-present live: mountPath knob: a fallback pod of another owner FAILs, not 'no Running pod'" {
   live_items StatefulSet data data
   echo "w-abc app=web" > "$PODS"
   printf 'kind: Deployment\nmetadata:\n  name: w\nspec:\n  selector:\n    matchLabels:\n      app: web\n' > "$RENDERED_YAML"
-  run_assert live
+  MOUNT_KNOB=/data run_assert live
   [ "$status" -eq 1 ]
   [[ "$output" == *"pods of another owner match selector 'app=web'"* ]]
   [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]

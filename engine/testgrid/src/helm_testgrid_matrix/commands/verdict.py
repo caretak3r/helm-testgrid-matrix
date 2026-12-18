@@ -47,14 +47,14 @@ def result_dirs(search_root: Path, scenario_id: str) -> list[Path]:
     return [p for _, _, p in sorted(found)]
 
 
-def read_result_status(
-    search_root: Path, scenario_id: str, *, ignore: Collection[Path] = ()
+def read_result_field(
+    search_root: Path, scenario_id: str, field: str, *, ignore: Collection[Path] = ()
 ) -> str | None:
-    """Status of the newest result_dirs() entry not in *ignore*.
+    """Top-level *field* of the result.yaml of the newest result_dirs() entry not in *ignore*.
 
     Pass the dirs that existed before a run as *ignore* so a stale result
     from an earlier run is never read as this run's verdict.
-    Returns the value of the FIRST line matching ^status: (textual scan,
+    Returns the value of the FIRST line matching ^<field>: (textual scan,
     NOT yaml.safe_load — mirrors dispatch's grep, VAL-ENGINE-034: pre-plan-005
     files with multiline notes may not parse as YAML). None when no file.
     Strip whitespace; empty value → None.
@@ -71,14 +71,20 @@ def read_result_status(
     try:
         with result_file.open("r", encoding="utf-8") as f:
             for line in f:
-                if line.startswith("status:"):
-                    # Extract the value after "status:"
-                    status_value = line[7:].strip()
-                    return status_value if status_value else None
+                if line.startswith(f"{field}:"):
+                    value = line[len(field) + 1 :].strip()
+                    return value if value else None
     except Exception:
         return None
 
     return None
+
+
+def read_result_status(
+    search_root: Path, scenario_id: str, *, ignore: Collection[Path] = ()
+) -> str | None:
+    """The ``status`` of read_result_field()."""
+    return read_result_field(search_root, scenario_id, "status", ignore=ignore)
 
 
 def classify(status: str | None, *, cloud_provider: bool) -> str:

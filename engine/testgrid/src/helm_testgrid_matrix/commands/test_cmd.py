@@ -7,18 +7,21 @@ and dashboard rebuild from ``engine/scripts/build-dashboard.sh``.
 
 Loop (observable behavior):
   1. Run verify.sh; if non-zero, abort with non-zero exit (no cluster-up).
-  2. Default (--isolate): steps 2 and 7 run around each scenario run (and
-     around each fix-loop re-run), so a result cannot depend on an earlier
-     scenario. This is slower: one cluster start for each run. With
-     --shared-cluster, run cluster-up.sh once with validated CLUSTER_NAME;
-     all scenarios share that cluster. This is faster, but a result can
-     depend on an earlier scenario.
+  2. This command never runs cluster-up.sh. Each run-scenario.sh run makes
+     its cluster with the scenario settings (k8s_version, config) and
+     keeps it. Default (--isolate): a cluster is made for each scenario
+     run (and each fix-loop re-run) and removed after it, so a result
+     cannot depend on an earlier scenario. This is slower: one cluster
+     start for each run. With --shared-cluster, the first scenario makes
+     the cluster (with its settings) and all scenarios share it. This is
+     faster, but a result can depend on an earlier scenario.
   3. Discover scenarios for --suite or all.
   4. Per scenario in catalog order:
      a. Run via run-scenario.sh (on the shared cluster with --shared-cluster).
      b. PASS → record, continue.
      c. FAIL (unless --no-fix) → bounded fix sub-loop using recommendations
-        + fix_cmd via CTS_LLM_CMD, up to --max-fix-attempts.
+        + fix_cmd via CTS_LLM_CMD, up to --max-fix-attempts. A FAIL at
+        stage cluster-up skips the fix sub-loop (the chart is not the cause).
      d. A failing scenario NEVER aborts the matrix.
   5. Rebuild dashboard every --rebuild-interval scenarios + once at the end.
   6. Print summary.
@@ -58,6 +61,7 @@ from helm_testgrid_matrix.commands.run_cmd import (
 from helm_testgrid_matrix.commands.verdict import (
     classify,
     is_cloud_scenario,
+    read_result_field,
     read_result_status,
     result_dirs,
     scenario_id_of,
@@ -184,17 +188,16 @@ class _ScenarioClusters:
 
     @contextmanager
     def lease(self, *, keep: bool) -> Iterator[None]:
-        """Bring up a fresh cluster; tear it down on exit even when the run raises.
+        """Give the run a fresh cluster; tear it down on exit even when the run raises.
 
-        With *keep* the cluster stays up. A later lease removes it first,
-        so a re-run never starts on the state of an earlier run.
+        run-scenario.sh makes the cluster. With *keep* it stays up. A later
+        lease removes it first, so a re-run never starts on the state of an
+        earlier run.
         """
         if self._held:
             self._held = False
             self.down()
-        print("\n━━━ Bringing up cluster...")
         try:
-            _run_script("cluster-up.sh", env=self._env)
             yield
         finally:
             if keep:
@@ -267,11 +270,11 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 ) -> None:
     """Run the full agentic test matrix loop.
 
-    Orchestrates verify → cluster up → discover → per-scenario run
-    (with bounded fix loop) → progressive dashboard rebuild → summary
-    → cluster teardown. By default (*isolate*) each scenario run (and each
-    fix-loop re-run) gets its own cluster; with ``isolate=False`` all
-    scenarios share one cluster.
+    Orchestrates verify → discover → per-scenario run (with bounded fix loop)
+    → progressive dashboard rebuild → summary → cluster teardown. Each
+    run-scenario.sh run brings up its own cluster with the scenario settings.
+    By default (*isolate*) each scenario run (and each fix-loop re-run) gets
+    its own cluster; with ``isolate=False`` all scenarios share one cluster.
 
     Exit codes: 0 when every scenario ended PASS, SKIP or (cloud) AUTHORED;
     1 when any scenario ended FAIL, INTERRUPTED or without a result.yaml
@@ -351,7 +354,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     authored = 0
     scenario_index = 0
 
-    # ── 5. Cluster up ────────────────────────────────────────────────────
+    # ── 5. Cluster lifecycle (run-scenario.sh makes it; this command removes it) ──
     cluster_env = {
         "CLUSTER_NAME": cluster_name,
         "PROVIDER": backend,
@@ -369,15 +372,11 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
         else:
             yield
 
-    if not isolate:
-        if total > 1:
-            print(
-                "NOTE: all scenarios share one cluster. "
-                "A result can depend on an earlier scenario.",
-                file=sys.stderr,
-            )
-        print("\n━━━ Bringing up cluster...")
-        _run_script("cluster-up.sh", env=cluster_env)
+    if not isolate and total > 1:
+        print(
+            "NOTE: all scenarios share one cluster. A result can depend on an earlier scenario.",
+            file=sys.stderr,
+        )
 
     # ── 6. Per-scenario loop (in try/finally for teardown) ───────────────
     try:
@@ -426,6 +425,10 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
 
                 if no_fix:
                     print(f"{fail_message} (--no-fix: skipping fix attempts)")
+                elif (
+                    read_result_field(run_dir, sid, "fail_stage", ignore=prior_runs) == "cluster-up"
+                ):
+                    print(f"{fail_message} (cluster-up failed: skipping fix attempts)")
                 else:
                     print(
                         f"{fail_message} — entering fix sub-loop (max {max_fix_attempts} attempts)"

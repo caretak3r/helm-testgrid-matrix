@@ -840,8 +840,8 @@ def doctor_cmd_wrapper() -> None:
 
 @app.command(
     name="test",
-    help="Run the full agentic test matrix loop: verify → cluster up → discover "
-    "→ run scenarios → auto-fix FAILs → progressive dashboard rebuild → "
+    help="Run the full agentic test matrix loop: verify → discover → run scenarios "
+    "(each run brings up its cluster) → auto-fix FAILs → progressive dashboard rebuild → "
     "summary → teardown.",
 )
 def test_cmd(

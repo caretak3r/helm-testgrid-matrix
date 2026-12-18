@@ -388,6 +388,13 @@ exit 0
 EOF
   chmod +x "$stub_bin/minikube"
 
+  # cluster-up.sh require_docker runs `docker info` when a docker CLI is on PATH.
+  cat > "$stub_bin/docker" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$stub_bin/docker"
+
   cat > "$project/chart/Chart.yaml" <<'EOF'
 apiVersion: v2
 name: runner-test

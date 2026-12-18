@@ -1204,8 +1204,7 @@ class TestScaffoldNeutral:
         lines = result.output.splitlines()
         edit_at = lines.index("Edit before you run:")
         assert (
-            f"Next: helm-testgrid-matrix test --suite pr-subset --no-fix --project-dir {project}"
-            in lines[edit_at:]
+            f"Next: htm test --suite pr-subset --no-fix --project-dir {project}" in lines[edit_at:]
         )
         scenario = yaml.safe_load(
             (
@@ -1213,6 +1212,33 @@ class TestScaffoldNeutral:
             ).read_text()
         )
         assert "pr-subset" in scenario["tags"]
+
+    def test_next_command_has_no_project_dir_when_the_user_gave_none(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        project = _init_project(tmp_path)
+        monkeypatch.delenv("PROJECT_DIR", raising=False)
+        monkeypatch.chdir(project)
+        result = runner.invoke(app, ["new", "certificates/cert-manager"])
+        assert result.exit_code == 0, result.output
+        next_lines = [x for x in result.output.splitlines() if x.startswith("Next: ")]
+        assert next_lines == ["Next: htm test --suite pr-subset --no-fix"]
+
+    def test_next_command_keeps_the_project_dir_as_typed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "my project").mkdir()
+        project = _init_project(tmp_path / "my project")
+        monkeypatch.chdir(tmp_path)
+        result = runner.invoke(
+            app, ["new", "certificates/cert-manager", "--project-dir", "./my project"]
+        )
+        assert result.exit_code == 0, result.output
+        next_lines = [x for x in result.output.splitlines() if x.startswith("Next: ")]
+        assert next_lines == [
+            "Next: htm test --suite pr-subset --no-fix --project-dir './my project'"
+        ]
+        assert (project / "chart-test/scenarios/certificates").is_dir()
 
     def test_capability_scaffold_is_neutral_too(self, tmp_path: Path) -> None:
         project = _init_project(tmp_path)

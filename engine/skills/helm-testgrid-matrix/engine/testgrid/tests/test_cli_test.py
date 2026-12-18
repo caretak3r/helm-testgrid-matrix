@@ -348,10 +348,6 @@ class TestHelp:
         result = runner.invoke(app, ["test", "--help"])
         assert "--cluster-name" in result.stdout
 
-    def test_help_lists_backend(self) -> None:
-        result = runner.invoke(app, ["test", "--help"])
-        assert "--backend" in result.stdout
-
     def test_help_lists_keep_cluster(self) -> None:
         result = runner.invoke(app, ["test", "--help"])
         assert "--keep-cluster" in result.stdout
@@ -369,7 +365,6 @@ class TestHelp:
         stdout = result.stdout
         # Check some documented defaults are in the output
         assert "helm-testgrid-matrix-default" in stdout  # default cluster-name
-        assert "kind" in stdout  # default backend
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2004,3 +1999,66 @@ class TestClusterPerScenario:
         scripts = _setup_engine_stubs(tmp_path)
         _run_test(tmp_path, scripts, ["a.yaml", "b.yaml"], "--shared-cluster", "--keep-cluster")
         assert _lifecycle(tmp_path) == ["run-scenario.sh", "run-scenario.sh"]
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 4du: tear down each cluster with the cluster.provider of the scenario that made it
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+class TestTeardownProvider:
+    """cluster-down.sh gets PROVIDER from the scenario, not from a ``test`` flag."""
+
+    @staticmethod
+    def _run(tmp_path: Path, providers: list[str | None], *args: str):
+        """Run ``test`` on scenarios a, b, ... with the given providers (None: no provider).
+
+        Returns the PROVIDER values of the cluster-down.sh calls, in call order.
+        """
+        scripts = _setup_engine_stubs(tmp_path)
+        down_log = tmp_path / "down-provider.log"
+        _write_stub(
+            scripts,
+            "cluster-down.sh",
+            f'#!/usr/bin/env bash\necho "$PROVIDER" >> {down_log}\nexit 0\n',
+        )
+        proj = _setup_stub_project(tmp_path, [])
+        for i, provider in enumerate(providers):
+            f = _scenario_yaml(proj / "chart-test" / "scenarios", f"{chr(97 + i)}.yaml")
+            old = "cluster:\n  provider: kind\n"
+            new = "cluster: {}\n" if provider is None else f"cluster:\n  provider: {provider}\n"
+            f.write_text(f.read_text().replace(old, new))
+        env = _build_env(scripts, _setup_llm_mock(tmp_path), PROVIDER="ambient-not-used")
+        result = runner.invoke(
+            app,
+            ["test", "--project-dir", str(proj), "--reports-dir", str(tmp_path / "reports"), *args],
+            env=env,
+        )
+        assert result.exit_code == 0, result.stderr
+        return down_log.read_text().split() if down_log.exists() else []
+
+    def test_isolate_tears_down_each_cluster_with_its_provider(self, tmp_path: Path) -> None:
+        assert self._run(tmp_path, ["kind", "k3d"]) == ["kind", "k3d"]
+
+    def test_shared_cluster_tears_down_once_per_provider_after_all_runs(
+        self, tmp_path: Path
+    ) -> None:
+        assert self._run(tmp_path, ["kind", "k3d", "kind"], "--shared-cluster") == ["kind", "k3d"]
+        runs = [ln for ln in _read_invocation_log(tmp_path) if ln.startswith("run-scenario.sh")]
+        assert len(runs) == 3
+
+    def test_scenario_without_provider_gets_no_teardown_and_matrix_continues(
+        self, tmp_path: Path
+    ) -> None:
+        assert self._run(tmp_path, [None, "kind"]) == ["kind"]
+        runs = [ln for ln in _read_invocation_log(tmp_path) if ln.startswith("run-scenario.sh")]
+        assert len(runs) == 2
+
+    def test_keep_cluster_leaves_the_last_cluster_up(self, tmp_path: Path) -> None:
+        # the last run stays up and no teardown follows it
+        assert self._run(tmp_path, ["kind", "k3d"], "--keep-cluster") == ["kind"]
+
+    def test_backend_flag_is_gone_from_test(self, tmp_path: Path) -> None:
+        result = runner.invoke(app, ["test", "--backend", "kind", "--project-dir", str(tmp_path)])
+        assert result.exit_code == 2
+        assert "No such option" in result.output

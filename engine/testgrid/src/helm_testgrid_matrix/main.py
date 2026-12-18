@@ -883,13 +883,6 @@ def test_cmd(
         help="Cluster name (must match ^helm-testgrid-matrix-[a-z0-9-]+$). "
         "Default: CLUSTER_NAME env, else helm-testgrid-matrix-default.",
     ),
-    backend: str = typer.Option(
-        "kind",
-        "--backend",
-        "-b",
-        metavar="PROVIDER",
-        help="Cluster provider: kind|minikube|k3d (default: kind).",
-    ),
     keep_cluster: bool = typer.Option(
         False,
         "--keep-cluster",
@@ -948,7 +941,6 @@ def test_cmd(
         rebuild_interval=rebuild_interval,
         parallelism=parallelism,
         cluster_name=cluster_name,
-        backend=backend,
         keep_cluster=keep_cluster,
         isolate=isolate,
         project_dir=project_dir,

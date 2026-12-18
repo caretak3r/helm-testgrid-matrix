@@ -13,7 +13,7 @@ This command is a **wrapper** (command → agent → skill). It invokes the
 
 ```
 /helm-swarm-test [--project-dir <dir>] [--suite <tag>] [--no-fix]
-                 [--max-fix-attempts <N>] [--backend <provider>]
+                 [--max-fix-attempts <N>]
                  [--keep-cluster] [--rebuild-interval <N>]
 ```
 
@@ -80,11 +80,12 @@ The CLI auto-fixes with no human intervention. All fixes are bounded by
 | `--rebuild-interval N` | 5 | Rebuild dashboard every N scenarios |
 | `--parallelism N` | 1 | Concurrent scenarios for plain runs |
 | `--cluster-name NAME` | `CLUSTER_NAME` env, else helm-testgrid-matrix-default | Cluster name |
-| `--backend PROVIDER` | kind | kind \| minikube \| k3d |
 | `--keep-cluster` | off | Skip teardown at the end (default: only the last scenario's cluster stays; with `--shared-cluster`: the shared cluster stays) |
 | `--isolate` / `--shared-cluster` | `--isolate` | `--isolate`: give each scenario run its own new cluster (slower, a result cannot depend on an earlier scenario). `--shared-cluster`: all scenarios share one cluster (faster, a result can depend on an earlier scenario) |
 | `--project-dir DIR` | cwd | Consumer chart project root |
 | `--reports-dir DIR` | auto | Reports root override |
+
+Each scenario run makes its cluster with the `cluster.provider` of the scenario, and teardown uses the same provider.
 
 ## Install
 

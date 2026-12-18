@@ -285,3 +285,36 @@ class TestRunDetailVersionInfo:
         render_run(run, out_dir)
         html = (out_dir / "run-test-bad-json" / "index.html").read_text(encoding="utf-8")
         assert "<html" in html
+
+
+class TestRunHeaderK8sVersions:
+    """The header labels the requested k8s version and lists every live server version."""
+
+    @staticmethod
+    def _render(tmp_path: Path, run_id: str, servers: list[str]) -> str:
+        scenarios = [
+            Scenario(
+                id=f"test-{i}",
+                status="PASS",
+                artifact_dir=_make_artifact_dir_with_versions(
+                    tmp_path / f"scenario-{i}", {**_minimal_versions_json(), "k8s_server": srv}
+                ),
+            )
+            for i, srv in enumerate(servers)
+        ]
+        run = Run(run_id=run_id, k8s_version="1.30", scenarios=scenarios)
+        render_run(run, tmp_path / "out")
+        return (tmp_path / "out" / run_id / "index.html").read_text(encoding="utf-8")
+
+    def test_header_labels_requested_and_lists_each_live_version(self, tmp_path: Path) -> None:
+        html = self._render(tmp_path, "run-k8s-two", ["v1.32.0", "v1.31.2"])
+        assert "k8s requested <code>1.30</code>" in html
+        assert "<dt>K8s Server</dt><dd><code>v1.31.2, v1.32.0</code></dd>" in html
+
+    def test_header_repeats_no_live_version(self, tmp_path: Path) -> None:
+        html = self._render(tmp_path, "run-k8s-same", ["v1.31.2", "v1.31.2"])
+        assert "<dt>K8s Server</dt><dd><code>v1.31.2</code></dd>" in html
+
+    def test_single_scenario_k8s_server_text_is_unchanged(self, tmp_path: Path) -> None:
+        html = self._render(tmp_path, "run-k8s-one", ["v1.31.2"])
+        assert "<dt>K8s Server</dt><dd><code>v1.31.2</code></dd>" in html

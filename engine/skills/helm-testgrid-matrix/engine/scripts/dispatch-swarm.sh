@@ -15,8 +15,7 @@ Usage: $(basename "$0") <project-dir> [suite] [num-agents] [run-id] [OPTIONS]
 
 Resolve a suite into a list of scenarios, round-robin them across N agents,
 write per-agent briefs + run-meta.yaml + scenarios-snapshot.yaml.
-When --run is specified, also execute each scenario sequentially on fresh
-kind clusters and write per-scenario result.yaml + artifacts/.
+With --run, execute each scenario sequentially and write result.yaml + artifacts/.
 
 Options:
   --help     Show this usage banner and exit
@@ -24,10 +23,14 @@ Options:
              without creating run directories or dispatching agents
   --porcelain  Requires --dry-run. Stable output for scripts: one
                id<TAB>absolute-path per resolved scenario, nothing else on stdout.
+  --profile NAME  Use one fresh kind cluster per run. Give each scenario
+             a separate product namespace and wait for its deletion.
+             Shared Helm addons must be present in the profile. Use the
+             default isolated mode for cluster-wide changes.
+  --addons CSV  Toggle addons in order, e.g. -ingress-nginx,+traefik.
+             Selects vanilla if --profile is absent.
   --run      Execute each matched scenario via run-scenario.sh after
-             creating the run directory structure. Scenarios are run
-             sequentially with KEEP_CLUSTER=0 / KEEP_ON_FAILURE=0 so
-             clusters are always torn down. Each scenario gets a fresh
+             creating the run directory structure. By default each gets a fresh
              kind cluster named helm-testgrid-matrix-<run-id-slug>-<index>;
              cleanup removes ONLY clusters created by this invocation.
              A run-level result.yaml summarizing all scenario outcomes
@@ -50,8 +53,8 @@ Environment:
   REPORTS_DIR   Override reports root directory
   CTS_INCLUDE_CLOUD_NATIVE  Set to 1 to include authored-only cloud-native
                             scenarios in dispatch (default: 0)
-  KEEP_CLUSTER     Default 1 (keep on success); forced to 0 when --run
-  KEEP_ON_FAILURE  Default 0 (tear down on failure); forced to 0 when --run
+  KEEP_CLUSTER     With --run, keep only a profile cluster between scenarios
+  KEEP_ON_FAILURE  With --run, tear down isolated clusters on failure
 EOF
   exit 0
 }
@@ -65,12 +68,26 @@ _DRY_RUN=0
 _PORCELAIN=0
 _EXECUTE_RUN=0
 _CLOUD_NATIVE_FLAG=0
+_profile=vanilla
+_addons=""
+_profile_plan=""
+_profile_args=()
 _args=()
-for _a in "$@"; do
+while (( $# )); do
+  _a=$1
+  shift
   case "$_a" in
     --dry-run) _DRY_RUN=1 ;;
     --porcelain) _PORCELAIN=1 ;;
     --run)     _EXECUTE_RUN=1 ;;
+    --profile|--addons)
+      if [[ -z ${1:-} || $1 == --* ]]; then
+        echo "ERROR: $_a requires a value" >&2
+        exit 2
+      fi
+      if [[ $_a == --profile ]]; then _profile=$1; else _addons=$1; fi
+      _profile_args+=("$_a" "$1")
+      shift ;;
     --include-cloud-native) _CLOUD_NATIVE_FLAG=1 ;;
     --*)       echo "ERROR: unknown option: $_a" >&2; exit 2 ;;
     *)         _args+=("$_a") ;;
@@ -113,6 +130,15 @@ TEMPLATE="$ENGINE_DIR/templates/agent-brief.md.tmpl"
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 . "$SCRIPT_DIR/lib/result-emit.sh"
 . "$SCRIPT_DIR/lib/project-config.sh"
+
+if (( ${#_profile_args[@]} )); then
+  . "$SCRIPT_DIR/lib/profile-validate.sh"
+  _profile_plan=$(cts_validate_profile "$_profile" "$_addons") || {
+    echo "INFRA_ERROR: invalid profile selection" >&2
+    exit 2
+  }
+  _profile_cni=$(jq -er '.cni' <<< "$_profile_plan")
+fi
 
 export CLUSTER_NAME
 
@@ -243,6 +269,17 @@ for f in "${MATCHED[@]}"; do
       _CLOUD_SKIPPED+=("$f")
     fi
   else
+    if [[ -n $_profile_plan ]]; then
+      if [[ $_prov != kind ]]; then
+        echo "ERROR: profiles require kind, found '$_prov' in $f" >&2
+        exit 2
+      fi
+      _cni=$(yq '.cluster.cni.provider // ""' "$f")
+      if [[ -n $_cni && $_cni != "$_profile_cni" ]]; then
+        echo "ERROR: profile CNI $_profile_cni cannot satisfy $_cni in $f" >&2
+        exit 2
+      fi
+    fi
     _LOCAL_ONLY+=("$f")
   fi
 done
@@ -354,7 +391,7 @@ PROVIDER_COUNT=$(printf '%s\n' "${UNIQUE_PROVIDERS[@]}" | wc -l | tr -d ' ')
 if [ "$PROVIDER_COUNT" -gt 1 ]; then
   # Record all providers as a YAML list
   PROVIDER_YAML=$(printf '%s\n' "${UNIQUE_PROVIDERS[@]}" | sed 's/^/  - /')
-  K8S_YAML=$(printf '%s\n' "${ALL_K8S_VERSIONS[@]}" | sort -u | grep -v '^$' | sed 's/^/  - /')
+  K8S_YAML=$(printf '%s\n' "${ALL_K8S_VERSIONS[@]}" | sort -u | sed '/^$/d; s/^/  - /')
   cat > "$RUN_DIR/run-meta.yaml" <<META
 run_id: $RUN_ID
 timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -389,6 +426,10 @@ chart:
   name: ${CHART_NAME:-unknown}
   version: ${CHART_VERSION:-unknown}
 META
+fi
+
+if [[ -n $_profile_plan ]]; then
+  yq -p=json -o=yaml 'pick(["cluster_profile", "enabled_addons"])' <<< "$_profile_plan" >> "$RUN_DIR/run-meta.yaml"
 fi
 
 # scenarios-snapshot.yaml — frozen copy of each scenario's metadata
@@ -492,8 +533,7 @@ echo "==> RUN_ID=$RUN_ID"
 
 # ---- Execution phase (--run) ──────────────────────────────────────────
 # When --run is specified, execute each matched scenario sequentially via
-# run-scenario.sh.  Each scenario gets its own fresh kind cluster which is
-# always torn down after the scenario completes (PASS or FAIL).
+# run-scenario.sh. Profiles share one fresh kind cluster until dispatch exits.
 #
 # VAL-E2E-002: each live/capability/gap-probe member produces a result.yaml
 # VAL-E2E-010: no orphan kind clusters created by this run after completion
@@ -531,6 +571,16 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
   _RUN_IDX=0
   _SCENARIO_RESULTS=()  # id=status pairs for run-level result.yaml
   _CREATED_CLUSTERS=()  # exact cluster names created by THIS invocation
+  _ready_plan=""
+
+  # profile-up owns failed starts (including name collisions). Only a successful
+  # readiness plan transfers ownership to this invocation, even on interruption.
+  _teardown_profile() {
+    if [[ -n $_ready_plan ]] && ! kind delete cluster --name "$_cluster_name"; then
+      echo "INFRA_ERROR: failed to remove profile cluster $_cluster_name" >&2
+      exit 2
+    fi
+  }
 
   # Delete ONLY the clusters this invocation created (recorded in
   # _CREATED_CLUSTERS as they are created). Never pattern-match: unrelated
@@ -596,14 +646,28 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
         continue
         ;;
     esac
-    # RUN_ID-slug-scoped cluster name: unique across concurrent dispatches and
-    # still well under the 64-char hostname limit (slug capped at 24 chars;
-    # kind appends -control-plane to the cluster name for the node hostname).
-    _cluster_name="helm-testgrid-matrix-${_RUN_SLUG}-${_RUN_IDX}"
-    # Belt-and-braces: the composed name must satisfy the shared prefix guard.
-    cts_check_cluster_name "$_cluster_name" || exit 1
-    # Record BEFORE creating so a signal arriving mid-create still cleans it up.
-    _CREATED_CLUSTERS+=("$_cluster_name")
+    if [[ -n $_profile_plan ]]; then
+      # Start lazily so an entirely authored suite never touches a cluster.
+      _cluster_name="helm-testgrid-matrix-${_RUN_SLUG}-p"
+      if [[ -z $_ready_plan ]]; then
+        cts_check_cluster_name "$_cluster_name" || exit 1
+        trap _teardown_profile EXIT
+        _ready_plan=$(CLUSTER_NAME="$_cluster_name" PROJECT_DIR="$PROJECT_DIR" \
+          bash "$SCRIPT_DIR/profile-up.sh" "${_profile_args[@]}") || exit 2
+        if [[ $_ready_plan != "$_profile_plan" ]]; then
+          echo "INFRA_ERROR: profile readiness plan does not match the selection" >&2
+          exit 2
+        fi
+      fi
+      _runner_env=(KEEP_CLUSTER=1 KEEP_ON_FAILURE=1 KUBE_CONTEXT="kind-$_cluster_name"
+                   CTS_PROFILE_NAMESPACE="htm-${_RUN_SLUG}-${_RUN_IDX}")
+    else
+      _cluster_name="helm-testgrid-matrix-${_RUN_SLUG}-${_RUN_IDX}"
+      cts_check_cluster_name "$_cluster_name" || exit 1
+      # Record BEFORE creating so a signal arriving mid-create still cleans it up.
+      _CREATED_CLUSTERS+=("$_cluster_name")
+      _runner_env=(KEEP_CLUSTER=0 KEEP_ON_FAILURE=0 CTS_PROFILE_NAMESPACE=)
+    fi
 
     echo ""
     echo "============================================================"
@@ -616,8 +680,7 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
     # REPORTS_DIR points at the run dir so scenario results land inside it
     _scen_exit=0
     env CLUSTER_NAME="$_cluster_name" \
-        KEEP_CLUSTER=0 \
-        KEEP_ON_FAILURE=0 \
+        "${_runner_env[@]}" \
         REPORTS_DIR="$RUN_DIR" \
         PROJECT_DIR="$PROJECT_DIR" \
         bash "$SCRIPT_DIR/run-scenario.sh" "$f" \
@@ -658,6 +721,13 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
     # Refresh result.yaml after every scenario so the dashboard reflects live
     # progress (--watch mode polls result.yaml; writing mid-loop gives live counts).
     _write_run_result_yaml
+
+    # Namespace creation or cleanup failures make further reuse unsafe.
+    if [[ -n $_profile_plan ]]; then
+      if (( _scen_exit == 2 )); then exit 2; fi
+      if [[ $_scen_status == INTERRUPTED ]]; then exit 1; fi
+      continue
+    fi
 
     # Ensure cluster is torn down regardless of result
     if kind get clusters 2>/dev/null | grep -qx "$_cluster_name"; then

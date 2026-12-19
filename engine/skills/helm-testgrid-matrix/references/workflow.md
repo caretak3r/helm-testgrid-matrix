@@ -234,8 +234,9 @@ and `--wait` → each `asserts[*]` via `engine/asserts/<type>.sh`.
 
 Results: `$project_dir/chart-test/reports/scenario-<id>-<ts>/result.yaml`
 plus `logs/`. By default, the runner removes the cluster on early failure or interruption. To retain it for diagnosis on FAIL, set `KEEP_ON_FAILURE=1` before the run and leave `KEEP_CLUSTER=1` (the default for success and failed assertions)
-— tell the user the `kubectl --context kind-helm-testgrid-matrix` context +
+— tell the user the `kubectl --context kind-<CLUSTER_NAME>` context (default `kind-helm-testgrid-matrix-default`) +
 namespace to triage.
+With `--profile`, the runner deletes the scenario namespace it created even on FAIL, while the dispatcher keeps the shared cluster between scenarios and deletes it on exit.
 
 ## Phase 12 — update testgrid + show dashboard
 

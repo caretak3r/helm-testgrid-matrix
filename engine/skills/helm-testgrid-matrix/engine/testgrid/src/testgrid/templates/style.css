@@ -57,6 +57,31 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
   overflow-x: auto;
 }
 
+/* The local layers cover the fixed edge shadows at the two ends of the content.
+   When the content fits, both covers stay in place, even on vertical scroll. */
+.table-scroll, .matrix, .integration-group.matrix-details, .run-filters,
+.top-nav, .code-block pre, .codeblock-pre, .rec-detail-text {
+  --scroll-bg: var(--surface);
+  --scroll-edge: rgb(18 79 186 / 15%);
+  isolation: isolate;
+  background-color: var(--scroll-bg);
+  background-image:
+    linear-gradient(var(--scroll-bg), var(--scroll-bg)),
+    linear-gradient(var(--scroll-bg), var(--scroll-bg)),
+    linear-gradient(to right, var(--scroll-edge) 2px, transparent),
+    linear-gradient(to left, var(--scroll-edge) 2px, transparent);
+  background-attachment: local, local, scroll, scroll;
+  background-position: left, right, left, right;
+  background-repeat: no-repeat;
+  background-size: 1.25rem 100%;
+}
+/* Blend each table as a unit so opaque cells and sticky headers show the
+   shadow, but never show other cells through them. Nested scrollers stay separate. */
+.table-scroll > table, .matrix > table, .matrix-details > :is(summary, table),
+.run-filters > button, .top-nav > a {
+  mix-blend-mode: multiply;
+}
+
 /* Run summary */
 .up { font-size: var(--font-size-sm); }
 .run-header, .mechanism-rollup, .cap-details > summary {
@@ -84,7 +109,7 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
   /* Leave room for the focus outline at either end of the scrollable row. */
   padding: 0.625rem 0.375rem;
   scroll-padding-inline: 0.375rem;
-  background: var(--bg);
+  --scroll-bg: var(--bg);
 }
 .run-filters button, .rec-tab, .rec-btn {
   flex: none;
@@ -186,7 +211,7 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
 .mech-caps a { font-size: var(--font-size-xs); margin-right: 0.4rem; }
 
 /* Run scenario tables */
-.matrix { padding-bottom: 1rem; }
+.matrix { padding-bottom: 1rem; --scroll-bg: var(--bg); }
 .matrix table { width: 100%; font-size: var(--font-size-sm); }
 .matrix table:not([hidden]), .matrix thead, .matrix tbody { display: block; }
 /* Keep the status and scenario together before any optional columns. */
@@ -305,7 +330,7 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
     gap: 0.25rem;
   }
   .history-controls button { align-self: end; }
-  .runs { border: 0; }
+  .runs { border: 0; --scroll-bg: var(--bg); }
   .runs table, .runs tbody { display: block; background: transparent; }
   .runs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .runs tbody tr:not([hidden]) {
@@ -326,7 +351,6 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
 /* ── Integration groups (F2.2 variant grouping) ── */
 
 .integration-group.matrix-details {
-  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
   margin-bottom: 0.8rem;
@@ -447,7 +471,6 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   scroll-padding-left: calc(clamp(12rem, 36vw, 38rem) + 1rem);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: var(--surface);
 }
 .sm-table {
   --group-height: 1.25rem;
@@ -658,7 +681,6 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
     max-width: 22rem;
     max-height: calc(100dvh - var(--header-height));
     flex-direction: column;
-    background: var(--surface);
     border: 1px solid var(--border);
     box-shadow: 0 8px 18px #16243a1a;
   }
@@ -777,6 +799,7 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
 .ver-edit-error:not([hidden]) { display: block; color: var(--fail); margin-top: 0.5rem; }
 
 .versions-section {
+  --scroll-bg: var(--bg);
   margin-bottom: 1.5rem;
 }
 
@@ -977,7 +1000,7 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   position: relative;
   margin: 0.75rem 0;
   padding: 0.75rem;
-  background: var(--bg);
+  --scroll-bg: var(--bg);
   border-radius: 4px;
   font-size: var(--font-size-sm);
   white-space: pre-wrap;
@@ -1148,6 +1171,7 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
 }
 
 .code-block pre {
+  --scroll-bg: #f5f5f5;
   position: relative;
   margin: 0;
   flex: 1;
@@ -1314,7 +1338,8 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   position: relative;
   margin: 0;
   padding: 0.7rem 0.8rem;
-  background: #1e1e2a;
+  --scroll-bg: #1e1e2a;
+  --scroll-edge: rgb(197 224 255 / 32%);
   color: #e6e6ed;
   overflow-x: auto;
   white-space: pre;

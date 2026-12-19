@@ -1,0 +1,35 @@
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8scontainerlimits
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sContainerLimits
+      validation:
+        openAPIV3Schema:
+          type: object
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8scontainerlimits
+
+        spec := input.review.object.spec
+        workload := object.get(spec, ["jobTemplate", "spec"], spec)
+        pod := object.get(workload, ["template", "spec"], workload)
+
+        has_limit(c, resource) {
+          value := c.resources.limits[resource]
+          value != null
+          value != ""
+        }
+
+        violation[{"msg": msg}] {
+          field := ["containers", "initContainers"][_]
+          c := pod[field][_]
+          resource := ["cpu", "memory"][_]
+          not has_limit(c, resource)
+          msg := sprintf("Container %v is missing a %v limit", [c.name, resource])
+        }

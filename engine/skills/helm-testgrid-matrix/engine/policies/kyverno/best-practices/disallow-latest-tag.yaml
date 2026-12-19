@@ -1,0 +1,25 @@
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-tag
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-implicit-or-explicit-latest
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: "Give each image a digest or an explicit tag other than latest."
+        foreach:
+          - list: request.object.spec.[containers, initContainers, ephemeralContainers][]
+            deny:
+              conditions:
+                any:
+                  # Match only the last path component. A registry port is not a tag.
+                  - key: "{{ regex_match('(^|/)[^/:@]+(:latest(@.*)?)?$', element.image) }}"
+                    operator: Equals
+                    value: true

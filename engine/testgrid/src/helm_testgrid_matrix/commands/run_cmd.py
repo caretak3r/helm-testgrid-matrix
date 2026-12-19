@@ -15,7 +15,11 @@ from pathlib import Path
 from typing import NoReturn
 
 from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
-from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
+from helm_testgrid_matrix.commands.project_resolve import (
+    resolve_project_dir,
+    scenario_dirs,
+    scenario_files,
+)
 from helm_testgrid_matrix.flags import (
     CLUSTER_NAME_PATTERN,
     FLAG_TO_ENV,  # noqa: F401 — documented mapping for VAL-CLI-022
@@ -149,37 +153,12 @@ def _find_scenarios_by_integration(project_dir: Path, integration: str) -> list[
 
     Raises SystemExit with a "no scenarios matched" message if zero files match.
     """
-    # Determine scenarios dir from helm-testgrid-matrix.yaml or default
-    config = project_dir / "helm-testgrid-matrix.yaml"
-    if config.exists():
-        import yaml as _yaml_lib
-
-        with open(config) as fh:
-            cfg = _yaml_lib.safe_load(fh) or {}
-        scenarios_rel = cfg.get("scenarios_dir", "chart-test/scenarios")
-    else:
-        scenarios_rel = "chart-test/scenarios"
-
-    scn_dir = (project_dir / scenarios_rel).resolve()
-    if not scn_dir.is_dir():
-        _die(
-            f"ERROR: scenarios directory not found: {scn_dir}",
-            code=1,
-        )
-
-    # Collect .yaml/.yml files whose stem contains the integration name
-    matched: list[Path] = []
-    integration_lower = integration.lower()
-    for f in sorted(scn_dir.rglob("*.yaml")):
-        if f.is_file() and integration_lower in f.stem.lower():
-            matched.append(f)
-    for f in sorted(scn_dir.rglob("*.yml")):
-        if f.is_file() and integration_lower in f.stem.lower():
-            matched.append(f)
+    roots = scenario_dirs(project_dir)
+    matched = [f for f in scenario_files(roots) if integration.lower() in f.stem.lower()]
 
     if not matched:
         _die(
-            f"ERROR: no scenarios matched integration '{integration}' in {scn_dir}",
+            f"ERROR: no scenarios matched integration '{integration}' in {roots[0]}",
             code=1,
         )
     return matched
@@ -196,34 +175,12 @@ def _find_all_scenarios(project_dir: Path) -> list[Path]:
 
     Raises SystemExit with a "no scenarios found" message if zero files match.
     """
-    config = project_dir / "helm-testgrid-matrix.yaml"
-    if config.exists():
-        import yaml as _yaml_lib
-
-        with open(config) as fh:
-            cfg = _yaml_lib.safe_load(fh) or {}
-        scenarios_rel = cfg.get("scenarios_dir", "chart-test/scenarios")
-    else:
-        scenarios_rel = "chart-test/scenarios"
-
-    scn_dir = (project_dir / scenarios_rel).resolve()
-    if not scn_dir.is_dir():
-        _die(
-            f"ERROR: scenarios directory not found: {scn_dir}",
-            code=1,
-        )
-
-    matched: list[Path] = []
-    for f in sorted(scn_dir.rglob("*.yaml")):
-        if f.is_file():
-            matched.append(f)
-    for f in sorted(scn_dir.rglob("*.yml")):
-        if f.is_file():
-            matched.append(f)
+    roots = scenario_dirs(project_dir)
+    matched = scenario_files(roots)
 
     if not matched:
         _die(
-            f"ERROR: no scenarios found in {scn_dir}",
+            f"ERROR: no scenarios found in {roots[0]}",
             code=1,
         )
     return matched

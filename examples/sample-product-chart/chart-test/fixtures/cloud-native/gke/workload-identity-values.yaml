@@ -1,0 +1,7 @@
+---
+# Helm owns this account. Do not also preinstall the standalone binding.
+serviceAccount:
+  create: true
+  name: helm-testgrid-matrix-gke-sa
+  annotations:
+    iam.gke.io/gcp-service-account: "<REPLACE_WITH_GCP_SA_EMAIL>"

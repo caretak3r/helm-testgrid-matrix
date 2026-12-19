@@ -1,0 +1,9 @@
+---
+# GKE Standard Cluster configuration excerpt for design review only.
+# Choose a control-plane range that does not overlap the VPC or peer networks.
+ipAllocationPolicy:
+  useIpAliases: true
+privateClusterConfig:
+  enablePrivateNodes: true
+  enablePrivateEndpoint: true
+  masterIpv4CidrBlock: "172.16.0.0/28"

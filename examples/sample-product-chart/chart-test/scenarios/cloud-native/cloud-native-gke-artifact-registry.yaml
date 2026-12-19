@@ -1,0 +1,37 @@
+# AUTHORED ONLY — not run from this repo.
+# Grant the node service account roles/artifactregistry.reader on the repository.
+---
+id: cloud-native-gke-artifact-registry
+name: "GKE Artifact Registry without image pull secrets"
+description: >-
+  Pull a private nginx image from Artifact Registry with the node identity.
+  Check both the Pod template and the chart ServiceAccount for unexpected imagePullSecrets.
+labels:
+  customer: any
+  profile: gke
+  helm-testgrid-matrix/target-k8s-version: gke-1.30
+cluster:
+  provider: gke
+  k8s_version: "1.30"
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/cloud-native/gke/artifact-registry-values.yaml
+asserts:
+  - type: imagepullsecrets-present
+    namespace: sample
+    source: rendered
+    expect_present: false
+    check_service_account: true
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    selector: app=sample
+tags: [cloud-native]
+mechanisms: ['cloud:gke', 'registry:artifact-registry']
+category: cloud-native
+tier: authored-only
+integration: gke-artifact-registry

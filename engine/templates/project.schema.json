@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://helm-testgrid-matrix.dev/schemas/project.schema.json",
+  "title": "helm-testgrid-matrix project configuration v2",
+  "type": "object",
+  "required": ["schema_version"],
+  "additionalProperties": false,
+  "definitions": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/|[a-zA-Z][a-zA-Z0-9+.-]*:)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\x00-\\x1f]+$"
+    },
+    "names": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" }
+    }
+  },
+  "properties": {
+    "schema_version": { "const": 2 },
+    "project": {
+      "type": "object",
+      "properties": { "name": { "type": "string", "minLength": 1 } }
+    },
+    "chart_dir": { "$ref": "#/definitions/path" },
+    "scenarios_dir": { "$ref": "#/definitions/path" },
+    "scenario_sources": {
+      "type": "array",
+      "description": "Additional local scenario directories, including checked-out repositories.",
+      "items": { "$ref": "#/definitions/path" }
+    },
+    "values_map": { "$ref": "#/definitions/path" },
+    "registries": {
+      "type": "array",
+      "description": "Registry hosts with optional ports. Do not put credentials here.",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$" }
+    },
+    "pull_secrets": { "$ref": "#/definitions/names" },
+    "dependencies": { "$ref": "#/definitions/names" },
+    "suites": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "tag_filter": { "type": "array", "items": { "type": "string" } },
+          "max_minutes": { "type": "integer" }
+        }
+      }
+    }
+  }
+}

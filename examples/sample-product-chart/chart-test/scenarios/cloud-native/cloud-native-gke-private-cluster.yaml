@@ -1,0 +1,42 @@
+# AUTHORED ONLY — not run from this repo.
+# VPC review: allow node TCP 443 to the private endpoint and Google services
+# via Private Google Access. Allow TCP 8132 to the control plane with Konnectivity.
+# For peered clusters, retain control-plane ingress to nodes on TCP 443 and 10250.
+---
+id: cloud-native-gke-private-cluster
+name: "Private GKE control plane and restricted egress"
+description: >-
+  Use private nodes and a private control-plane endpoint. Allow node egress to
+  the API server and Artifact Registry at the VPC firewall. Isolate application
+  egress separately with a Kubernetes NetworkPolicy.
+labels:
+  customer: any
+  profile: gke
+  helm-testgrid-matrix/target-k8s-version: gke-1.30
+cluster:
+  provider: gke
+  k8s_version: "1.30"
+  config: chart-test/fixtures/cloud-native/gke/private-cluster.yaml
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample
+  values:
+    - chart-test/fixtures/cloud-native/gke/artifact-registry-values.yaml
+    - chart-test/fixtures/cloud-native/gke/private-egress-values.yaml
+asserts:
+  - type: network-policy
+    namespace: sample
+    source: rendered
+    expect_present: true
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    selector: app=sample
+tags: [cloud-native]
+mechanisms: ['cloud:gke', 'network:private-cluster', 'network:egress']
+category: cloud-native
+tier: authored-only
+integration: gke-private-cluster

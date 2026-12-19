@@ -522,10 +522,13 @@ _resolve_versions || true
 # dots, and distinguish boolean true from the string "true" and false defaults.
 _INTENT_SET_ARGS=()
 _resolve_intents() {
-  local map_file="$PROJECT_DIR/chart-test/values-map.yaml"
+  local map_file cfg
   local requested resolved name reason pairs pair overrides
   requested=$(yq -o=json -I0 '.product.intents // {}' "$SCENARIO")
   [ "$requested" != '{}' ] || return 0
+  . "$SCRIPT_DIR/lib/project-config.sh"
+  cfg=$(project_config "$PROJECT_DIR")
+  map_file=$(project_values_map "$PROJECT_DIR" "$cfg")
   if [ ! -f "$map_file" ]; then
     echo "ERROR: scenario '$SCEN_ID' uses product.intents but $map_file does not exist" >&2
     echo "       No cluster will be created." >&2

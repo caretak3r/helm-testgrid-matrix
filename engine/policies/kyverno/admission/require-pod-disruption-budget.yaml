@@ -1,0 +1,30 @@
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-pod-disruption-budget
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-matching-budget
+      match:
+        any:
+          - resources:
+              kinds: [Deployment, StatefulSet]
+      context:
+        - name: matchingBudgets
+          apiCall:
+            urlPath: "/apis/policy/v1/namespaces/{{ request.namespace }}/poddisruptionbudgets"
+            # Only count selectors whose complete match can be verified by label_match.
+            jmesPath: >-
+              items[?spec.selector.matchLabels && !(spec.selector.matchExpressions) &&
+              label_match(spec.selector.matchLabels, `{{ request.object.spec.template.metadata.labels }}`)] | length(@)
+      validate:
+        message: "Create a PodDisruptionBudget with matching matchLabels before the workload."
+        deny:
+          conditions:
+            any:
+              - key: "{{ matchingBudgets }}"
+                operator: LessThan
+                value: 1

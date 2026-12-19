@@ -1,0 +1,40 @@
+---
+# Use the scenario namespace. Supply a matching DNS name and global certificate.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: sample-gateway
+spec:
+  gatewayClassName: gke-l7-global-external-managed
+  listeners:
+    - name: web
+      hostname: gateway.example.com
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        options:
+          networking.gke.io/pre-shared-certs: sample-gateway-cert
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: sample-backend
+spec:
+  default:
+    securityPolicy: sample-gateway-armor
+    iap:
+      enabled: true
+      clientID: "<REPLACE_WITH_OAUTH_CLIENT_ID>"
+      oauth2ClientSecret:
+        name: sample-gateway-iap
+    timeoutSec: 40
+    sessionAffinity:
+      type: CLIENT_IP
+  targetRef:
+    group: ""
+    kind: Service
+    name: sample

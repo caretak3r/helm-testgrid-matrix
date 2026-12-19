@@ -143,3 +143,19 @@ EOF
   [[ "$output" == *"values-map.yaml"* ]]
   [ ! -e "$CALLS" ]
 }
+
+@test "project v2 overrides the default values map before cluster access" {
+  echo 'schema_version: 2' > "$PROJECT_DIR/helm-testgrid-matrix.yaml"
+  echo 'values_map: custom map.yaml' >> "$PROJECT_DIR/helm-testgrid-matrix.yaml"
+  cp -f "$SAMPLE/values-map.yaml" "$MAP"
+  yq -i '.product.intents = {"pdb.enable": true}' "$SCENARIO"
+  run bash "$RUNNER" "$SCENARIO"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"custom map.yaml does not exist"* ]]
+  [ ! -e "$CALLS" ]
+  cp -f "$MAP" "$PROJECT_DIR/custom map.yaml"
+  run bash "$RUNNER" "$SCENARIO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"SKIP: intent 'pdb.enable' declared unsupported"* ]]
+  [ ! -e "$CALLS" ]
+}

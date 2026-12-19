@@ -40,20 +40,21 @@
   </div>
   <details class="sm-guide" open>
     <summary>Legend and grid notes</summary>
-    <div class="sm-legend" role="group" aria-label="Status legend and latest counts">
-      <strong>Legend</strong>
-      {{ count_badges(matrix.statuses, legend_statuses) }}
-    </div>
-    {% if history %}
-    <div class="hint sm-notes">
-      <p>Latest and the legend counts use each scenario’s most recent report.</p>
-      {% if run_count > history|length %}
-      <p>The grid shows the newest {{ history|length }} of {{ run_count }} runs.</p>
+    <div class="sm-guide-body">
+      <div class="sm-legend" role="group" aria-label="Status legend and latest counts">
+        <strong>Legend</strong>
+        {{ count_badges(matrix.statuses, legend_statuses) }}
+      </div>
+      {% if history %}
+      <p class="hint sm-notes">
+        Latest and the legend counts use each scenario’s most recent report.
+        {% if run_count > history|length %}
+        The grid shows the newest {{ history|length }} of {{ run_count }} runs.
+        {% endif %}
+        A dash means no report for that scenario. Select a linked FAIL to see why it failed.
+      </p>
       {% endif %}
-      <p>A dash means no report for that scenario.</p>
-      <p>Select a linked FAIL to see why it failed.</p>
     </div>
-    {% endif %}
   </details>
   {% if not history %}
   <p class="hint">No runs yet. <a href="getting-started.html">Run your first test</a> to see results here.</p>

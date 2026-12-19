@@ -1,9 +1,9 @@
 {% extends "_page.html.j2" %}
-{% from "_status.html.j2" import badge, glyph, catalog_summary %}
+{% from "_status.html.j2" import badge, glyph, catalog_summary, empty_catalog %}
 {% set page_title = "Support Matrix" %}
 
 {% block content %}
-{% if rows %}
+{% if matrix and matrix.rows %}
 <section class="support-matrix" aria-label="Scenario coverage">
   <div class="sm-toolbar">
     {{ catalog_summary(matrix) }}
@@ -11,7 +11,7 @@
       <input id="sm-search" type="search" aria-label="Search scenarios" placeholder="Search scenarios">
       <select id="sm-status" aria-label="Latest status">
         <option value="">All statuses</option>
-        {% for status, count in statuses.items() %}
+        {% for status, count in matrix.statuses.items() %}
         <option value="{{ status }}">{{ status }} ({{ count }})</option>
         {% endfor %}
       </select>
@@ -49,7 +49,7 @@
         </tr>
       </thead>
       <tbody>
-        {% for entry, status in rows %}
+        {% for entry, status in matrix.rows %}
         <tr class="sm-row{% if entry.is_authored_only %} authored-row{% endif %}"
             data-scenario-id="{{ entry.scenario_id }}" data-status="{{ status }}" data-tier="{{ entry.tier or '' }}">
           <th scope="row" class="row-head">
@@ -124,6 +124,11 @@
 })();
 </script>
 {% else %}
-<p class="empty-state">0 scenarios in the catalog. Add a scenario and rebuild the dashboard.</p>
+{{ empty_catalog(matrix) }}
+{% if run_count %}
+<p><a href="runs.html">View run results</a> without the catalog.</p>
+{% else %}
+<p>No runs yet. <a href="getting-started.html">Run your first test</a>.</p>
+{% endif %}
 {% endif %}
 {% endblock %}

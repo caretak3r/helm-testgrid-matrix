@@ -36,6 +36,18 @@
   {% endfor %}
 {% endmacro %}
 
+{% macro empty_catalog(matrix) %}
+  <p class="empty-state">
+    {% if matrix is none %}
+    The build could not find the scenario directory. Add scenarios or use
+    <code>--scenarios</code> to select an existing directory when you rebuild.
+    {% else %}
+    0 scenarios in the catalog. Add scenarios to the directory specified by
+    <code>--scenarios</code> and rebuild the dashboard.
+    {% endif %}
+  </p>
+{% endmacro %}
+
 {% macro catalog_summary(matrix) %}
   <div class="support-matrix-summary">
     <strong>{{ "%.1f"|format(matrix.pass_rate_pct) }}% passing ({{ matrix.statuses.PASS }} of {{ matrix.rows|length }})</strong>

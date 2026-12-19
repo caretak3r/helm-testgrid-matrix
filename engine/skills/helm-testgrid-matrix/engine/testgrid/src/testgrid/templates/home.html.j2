@@ -1,5 +1,5 @@
 {% extends "_page.html.j2" %}
-{% from "_status.html.j2" import badge, glyph, result_bar, count_badges, catalog_summary %}
+{% from "_status.html.j2" import badge, glyph, result_bar, count_badges, catalog_summary, empty_catalog %}
 {% set page_title = "Dashboard" %}
 
 {% macro run_link(item) %}
@@ -30,7 +30,13 @@
   <section class="home-card home-recs">
     <h2><a href="recommendations.html">Recommendations</a></h2>
     <strong>{{ glyph("open" if open_rec_count else "fixed") }} {{ open_rec_count }} Open{% if fixed_rec_count > 0 %}, {{ fixed_rec_count }} Fixed{% endif %}</strong>
-    <p class="hint">{% if open_rec_count %}Review suggested fixes from all runs.{% else %}No open recommendations. Check the Support Matrix for gaps.{% endif %}</p>
+    <p class="hint">
+      {% if open_rec_count %}Review suggested fixes from all runs.
+      {% elif matrix and matrix.rows %}No open recommendations. Check the Support Matrix for gaps.
+      {% elif run_count %}No open recommendations. <a href="runs.html">Review run results</a>.
+      {% else %}No open recommendations. <a href="getting-started.html">Run a test</a> to check for failures.
+      {% endif %}
+    </p>
   </section>
 
   <section class="home-card home-coverage">
@@ -55,7 +61,7 @@
     {% elif pass_rate_pct %}
     {{ "%.1f"|format(pass_rate_pct) }}% passing · Catalog counts unavailable
     {% else %}
-    No catalog scenarios. Add scenarios and rebuild the dashboard.
+    {{ empty_catalog(matrix) }}
     {% endif %}
   </section>
 

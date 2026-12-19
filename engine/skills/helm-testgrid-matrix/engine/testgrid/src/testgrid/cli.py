@@ -73,17 +73,16 @@ def cmd_build(args: argparse.Namespace) -> int:
     runs_path = render_runs(all_runs, out)
     print(f"  {'runs':30s}  ({len(all_runs)} run(s))             →  {runs_path}")
 
-    # f12-5: render support matrix if scenarios_dir is provided.
-    # This is rendered even when there are no runs — the matrix shows
-    # all catalog scenarios with UNTESTED/AUTHORED status.
+    # Every page links to the matrix. Replace stale coverage even if the
+    # scenario directory disappeared between builds.
     matrix = None
     if scenarios_dir and scenarios_dir.is_dir():
         catalog = build_support_matrix(
             scenarios_dir, reports if reports.is_dir() else None, all_runs, out / "catalog"
         )
         matrix = matrix_view(catalog, all_runs)
-        sm_path = render_matrix_page(matrix, all_runs, out)
-        print(f"  {'support-matrix':30s}  →  {sm_path}")
+    sm_path = render_matrix_page(matrix, all_runs, out)
+    print(f"  {'support-matrix':30s}  →  {sm_path}")
 
     # f3-1: Generate recommendations from FAIL scenario results across all runs.
     existing_recs = load_recommendations(reports)

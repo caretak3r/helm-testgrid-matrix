@@ -1370,8 +1370,8 @@ def render_support_matrix(
     return render_matrix_page(matrix_view(matrix, runs), runs, out_dir)
 
 
-def render_matrix_page(matrix: MatrixView, runs: list[Run], out_dir: Path) -> Path:
-    """Render a prepared matrix so the build can reuse it on Home."""
+def render_matrix_page(matrix: MatrixView | None, runs: list[Run], out_dir: Path) -> Path:
+    """Render the shared catalog view. None means the directory was unavailable."""
     # Bound the width of the comparison, never the search for the latest result.
     history = []
     for run in sorted(runs, key=run_order, reverse=True)[:5]:
@@ -1390,11 +1390,9 @@ def render_matrix_page(matrix: MatrixView, runs: list[Run], out_dir: Path) -> Pa
     tpl = env.get_template("support_matrix.html.j2")
     html = tpl.render(
         matrix=matrix,
-        rows=matrix.rows,
         history=history,
         run_count=len(runs),
-        tiers=sorted({entry.tier for entry, _ in matrix.rows if entry.tier}),
-        statuses=matrix.statuses,
+        tiers=sorted({entry.tier for entry, _ in matrix.rows if entry.tier}) if matrix else [],
         active_page="matrix",
         base_path="",
     )

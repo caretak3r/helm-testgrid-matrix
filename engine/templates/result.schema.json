@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helm-testgrid-matrix.dev/schemas/result.schema.json",
+  "title": "helm-testgrid-matrix completed scenario result",
+  "type": "object",
+  "required": ["scenario_id", "status", "started_at"],
+  "properties": {
+    "scenario_id": { "type": "string" },
+    "scenario_path": { "type": "string" },
+    "project_dir": { "type": "string" },
+    "provider": { "type": "string" },
+    "status": { "$ref": "#/$defs/status" },
+    "started_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": "string", "format": "date-time" },
+    "log_dir": { "type": "string" },
+    "fail_stage": { "type": "string" },
+    "fail_msg": { "type": "string" },
+    "asserts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "status", "notes"],
+        "properties": {
+          "type": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
+          "name": { "type": "string" },
+          "status": { "$ref": "#/$defs/status" },
+          "notes": { "type": "string" },
+          "depth_level": { "type": "string" },
+          "detail": {}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "status": {
+      "enum": ["PASS", "FAIL", "SKIP", "INTERRUPTED", "PARTIAL", "UNTESTED", "INCONCLUSIVE", "AUTHORED"]
+    }
+  }
+}

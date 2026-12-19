@@ -2,7 +2,9 @@
 
 from pathlib import Path
 
-from helm_testgrid_matrix.commands.verdict import read_result_status, result_dirs
+import pytest
+
+from helm_testgrid_matrix.commands.verdict import read_result_field, read_result_status, result_dirs
 
 
 def _run(root: Path, name: str, status: str) -> Path:
@@ -28,3 +30,28 @@ def test_collision_suffix_orders_numerically(tmp_path: Path) -> None:
     _run(tmp_path, "scenario-a-20260101-000000-9", "FAIL")
     assert [p.name for p in result_dirs(tmp_path, "a")][-1].endswith("-10")
     assert read_result_status(tmp_path, "a") == "PASS"
+
+
+def test_read_result_uses_top_level_yaml_strings(tmp_path: Path) -> None:
+    _run(tmp_path, "scenario-a-20260101-000000", '" FAIL " # verdict\nfail_stage: "cluster-up"')
+    assert read_result_status(tmp_path, "a") == "FAIL"
+    assert read_result_field(tmp_path, "a", "fail_stage") == "cluster-up"
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "status: PASS\nasserts: [broken",
+        "status: PASS\n---\nstatus: FAIL",
+        'status: "  "',
+        "status: [PASS]",
+        "status: null",
+        "asserts:\n  - status: PASS",
+        "- status: PASS",
+    ],
+)
+def test_unusable_result_never_returns_pass(tmp_path: Path, contents: str) -> None:
+    _run(tmp_path, "scenario-a-20260101-000000", "PASS")
+    newest = _run(tmp_path, "scenario-a-20260101-000001", "PASS")
+    (newest / "result.yaml").write_text(contents, encoding="utf-8")
+    assert read_result_status(tmp_path, "a") is None

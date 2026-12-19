@@ -87,7 +87,7 @@ From the repository root, run the scenario schema sweep and the GKE tests.
 
 ```bash
 bash engine/scripts/sweep-scenarios.sh
-bats engine/scripts/tests/gke-authored.bats
+bats engine/scripts/tests/gke-authored.bats engine/scripts/tests/gke-autopilot.bats
 ```
 
 The tests render the sample chart with each variant's `product.values`.
@@ -313,6 +313,7 @@ Each file has `cluster.provider: gke` and `tier: authored-only`.
 
 | Variant | File | GCP feature | What it exercises |
 |---|---|---|---|
+| autopilot | `cloud-native-gke-autopilot.yaml` | General-purpose Autopilot | Resource ratios, ephemeral storage and Restricted Pod Security |
 | workload-identity | `cloud-native-gke-workload-identity.yaml` | Workload Identity Federation | Annotated KSA and projected token mount |
 | artifact-registry | `cloud-native-gke-artifact-registry.yaml` | Artifact Registry | Private image with no pull secrets |
 | private-cluster | `cloud-native-gke-private-cluster.yaml` | Private networking | Private nodes, private endpoint and Pod egress isolation |
@@ -320,6 +321,15 @@ Each file has `cluster.provider: gke` and `tier: authored-only`.
 | gateway-controller | `cloud-native-gke-gateway-controller.yaml` | Global external HTTPS | Cloud Armor, IAP, client IP affinity, backend timeout and NEG readiness |
 | gateway-internal | `cloud-native-gke-gateway-internal.yaml` | Regional internal HTTP | Private listener, backend timeout and NEG readiness |
 | regional-networking | `cloud-native-gke-regional-networking.yaml` | Regional cluster networking | Operator check for Pod placement in at least two zones and inter-zone Service reachability |
+
+### autopilot
+
+Use `autopilot-values.yaml` for the non-root sample in `sample-autopilot`.
+The [local Kyverno simulator](../../../engine/policies/kyverno/gke-autopilot/README.md)
+checks a strict profile on kind. On GKE Autopilot, compare the admitted
+Pod's requests, limits and security contexts with the rendered Deployment.
+Record any adjustments and verify that the Pods become ready. The cloud
+scenario stays authored-only.
 
 ### workload-identity
 

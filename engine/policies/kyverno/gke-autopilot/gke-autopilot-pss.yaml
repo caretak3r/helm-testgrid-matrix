@@ -1,0 +1,23 @@
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: gke-autopilot-pss
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-restricted
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [sample-autopilot]
+      validate:
+        message: >-
+          Use Restricted Pod Security. Run as non-root with seccomp, drop ALL
+          capabilities and disable privilege escalation. Do not use hostPath,
+          hostNetwork, privileged containers or SYS_ADMIN.
+        podSecurity:
+          level: restricted
+          version: v1.30

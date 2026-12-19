@@ -186,28 +186,38 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 
 /* Run scenario tables */
 .matrix { padding-bottom: 1rem; }
-.matrix table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--font-size-sm); }
+.matrix table { width: 100%; font-size: var(--font-size-sm); }
+.matrix table:not([hidden]), .matrix thead, .matrix tbody { display: block; }
+/* Keep the status and scenario together before any optional columns. */
+.matrix tr:not([hidden]) {
+  --status-width: 9rem;
+  display: grid;
+  grid-template-columns: var(--status-width) minmax(min(17rem, 100% - var(--status-width)), 2fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(8rem, 1fr);
+}
 .matrix th, .matrix td {
+  align-content: center;
+  overflow-wrap: anywhere;
   border: 1px solid var(--border);
   padding: 0.35rem 0.7rem;
   text-align: center;
   background: var(--surface);
 }
+.matrix .scenario-status { order: -1; padding-inline: 0.25rem; }
 .matrix thead th { white-space: nowrap; color: var(--text-muted); }
 .matrix th.row-head {
   text-align: left;
   position: sticky;
   left: 0;
   z-index: 2;
-  min-width: min(17rem, 50vw);
-  overflow-wrap: anywhere;
 }
 .matrix tbody th.row-head { font-weight: 500; }
 .matrix th.col-head { height: 9.5rem; vertical-align: bottom; padding: 0.4rem 0.2rem; position: sticky; top: 0; z-index: 1; }
 .matrix th.col-head span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-weight: 500; font-size: var(--font-size-xs); }
 .matrix td.cell {
   white-space: nowrap;
-  height: 2rem;
+  min-height: 2rem;
   text-align: center;
   font-size: var(--font-size-xs);
   font-weight: 700;

@@ -114,7 +114,7 @@
       <tr>
         <th class="row-head" scope="col">Scenario</th>
         {% for label in ["Cluster shape", "Tags", "Asserts", "Status", "Agent"] if label not in hidden_columns %}
-        <th scope="col">{{ label }}</th>
+        <th scope="col"{% if label == "Status" %} class="scenario-status"{% endif %}>{{ label }}</th>
         {% endfor %}
       </tr>
     </thead>
@@ -137,7 +137,7 @@
         {% if "Asserts" not in hidden_columns %}
         <td class="cell {{ status_class(s.status) }}">{{ s.asserts_passed }}/{{ s.asserts_total }}</td>
         {% endif %}
-        <td>{{ badge(s.status) }}</td>
+        <td class="scenario-status">{{ badge(s.status) }}</td>
         {% if "Agent" not in hidden_columns %}
         <td>{{ s.agent if s.agent is not none else '—' }}</td>
         {% endif %}

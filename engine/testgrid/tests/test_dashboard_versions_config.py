@@ -1,5 +1,6 @@
 """The Pages project pins Cilium separately from its Kubernetes version."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,18 @@ def test_build_keeps_project_and_engine_versions_with_cilium(tmp_path: Path) -> 
     assert "engine-default" in html.split('data-key="helm"', 1)[1].split("</tr>", 1)[0]
     assert "fetch('/api/version-edit'" in html
     assert "Update not saved" in html
+
+
+def test_static_version_edits_are_disabled_with_an_explanation(tmp_path: Path) -> None:
+    config = {"kubernetes": {"kind": "1.31"}, "cli_tools": {"helm": "3.17"}}
+    html = render_versions(tmp_path, merged_config=config).read_text()
+    edits = re.findall(r'<button\b[^>]*class="btn-edit-ver"[^>]*>Edit</button>', html)
+    assert len(edits) == 2
+    for button in edits:
+        assert re.search(r"\sdisabled(?:\s|=|>)", button)
+        assert 'aria-describedby="version-edit-hint"' in button
+    hint = html.split('id="version-edit-hint"', 1)[1].split("</p>", 1)[0]
+    assert "cannot save edits" in hint and "chart-test/versions.yaml" in hint and "rebuild" in hint
 
 
 def test_versions_distinguishes_empty_sections_from_errors(tmp_path: Path) -> None:

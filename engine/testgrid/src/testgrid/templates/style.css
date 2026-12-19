@@ -709,7 +709,6 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   border-collapse: collapse;
   font-size: 0.875rem;
   width: 100%;
-  max-width: 80rem;
   overflow-wrap: normal;
 }
 
@@ -785,7 +784,13 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   color: var(--text);
   margin-left: 0.3rem;
 }
-.btn-edit-ver:hover { background: #e3f2fd; border-color: var(--accent); color: var(--accent); }
+.btn-edit-ver:disabled {
+  cursor: not-allowed;
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+.btn-edit-ver:enabled:hover { background: #e3f2fd; border-color: var(--accent); color: var(--accent); }
 .btn-save-ver { background: var(--accent); color: white; border-color: var(--accent); }
 .btn-save-ver:hover { opacity: 0.85; }
 .btn-cancel-ver:hover { background: #fafafa; }

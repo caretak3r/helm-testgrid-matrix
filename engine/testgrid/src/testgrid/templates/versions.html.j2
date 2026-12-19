@@ -34,7 +34,8 @@
     </p>
   {% endif %}
 
-  <p class="hint">Static dashboards cannot save edits. Change the project file and rebuild to publish new values.</p>
+  <p class="hint" id="version-edit-hint">Static dashboards cannot save edits.
+    Update <code>chart-test/versions.yaml</code> and rebuild the dashboard.</p>
 
   <div id="edit-result-panel" class="edit-result-panel" style="display:none"
        role="region" aria-label="Version update saved" tabindex="-1">
@@ -111,7 +112,8 @@
             </td>
             {% if editable %}
             <td class="ver-actions">
-              <button class="btn-edit-ver" aria-label="Edit version for {{ component }}"
+              <button class="btn-edit-ver" disabled aria-describedby="version-edit-hint"
+                      aria-label="Edit version for {{ component }}"
                       onclick="editVersionRow(this)">Edit</button>
             </td>
             {% endif %}

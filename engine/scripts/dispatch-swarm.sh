@@ -112,6 +112,7 @@ TEMPLATE="$ENGINE_DIR/templates/agent-brief.md.tmpl"
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 . "$SCRIPT_DIR/lib/result-emit.sh"
+. "$SCRIPT_DIR/lib/project-config.sh"
 
 export CLUSTER_NAME
 
@@ -128,9 +129,9 @@ CONFIG="$PROJECT_DIR/helm-testgrid-matrix.yaml"
 [ -f "$TEMPLATE" ] || { echo "ERROR: missing brief template at $TEMPLATE" >&2; exit 1; }
 
 PROJECT_NAME=$(yq '.project.name // "unknown"' "$CONFIG")
-SCEN_REL=$(yq    '.scenarios_dir // "chart-test/scenarios"' "$CONFIG")
-SCEN_DIR="$PROJECT_DIR/$SCEN_REL"
-[ -d "$SCEN_DIR" ] || { echo "ERROR: scenarios dir missing: $SCEN_DIR" >&2; exit 1; }
+PROJECT_CONFIG=$(project_config "$PROJECT_DIR")
+roots=$(project_scenario_dirs "$PROJECT_DIR" "$PROJECT_CONFIG")
+mapfile -t SCEN_DIRS <<< "$roots"
 
 # ---- Suite resolution ─────────────────────────────────────────────────────
 # Special suite name "all": enumerate every YAML file under the scenarios dir
@@ -166,7 +167,7 @@ elif [ "$SUITE" = "all" ]; then
   ALL_FILES=()
   while IFS= read -r f; do
     ALL_FILES+=("$f")
-  done < <(find "$SCEN_DIR" -type f \( -name "*.yaml" -o -name "*.yml" \) | sort)
+  done < <(find "${SCEN_DIRS[@]}" -type f \( -name "*.yaml" -o -name "*.yml" \) | sort -u)
 
   # Filter by tier: skip authored-only cloud-native scenarios unless opted in.
   # Local-backend scenarios of any tier (live, capability) are included.
@@ -189,7 +190,7 @@ elif [ "$SUITE" = "all" ]; then
 
   COUNT=${#MATCHED[@]}
   if [ "$COUNT" -eq 0 ]; then
-    echo "ERROR: no runnable scenarios found under $SCEN_DIR (after filtering authored-only)" >&2
+    echo "ERROR: no runnable scenarios found under ${SCEN_DIRS[*]} (after filtering authored-only)" >&2
     exit 1
   fi
   _dispatch_progress "==> Suite 'all' matched $COUNT scenario(s) (recursive walk); dispatching to $NUM_AGENTS agent(s)"
@@ -205,7 +206,7 @@ else
   ALL_FILES=()
   while IFS= read -r f; do
     ALL_FILES+=("$f")
-  done < <(find "$SCEN_DIR" -type f \( -name "*.yaml" -o -name "*.yml" \) | sort)
+  done < <(find "${SCEN_DIRS[@]}" -type f \( -name "*.yaml" -o -name "*.yml" \) | sort -u)
 
   MATCHED=()
   for f in "${ALL_FILES[@]}"; do

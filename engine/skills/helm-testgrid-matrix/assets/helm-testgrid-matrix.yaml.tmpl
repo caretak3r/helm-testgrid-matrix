@@ -1,5 +1,11 @@
-schema_version: 1
-project: { name: ${PROJECT_NAME} }
+schema_version: 2
+project: { name: "${PROJECT_NAME}" }
+chart_dir: "${CHART_DIR}"
+registries: []
+pull_secrets: []
+dependencies: []
+scenario_sources: []
+values_map: chart-test/values-map.yaml
 scenarios_dir: chart-test/scenarios
 suites:
   pr-subset:        { tag_filter: [pr-subset],        max_minutes: 15 }

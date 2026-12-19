@@ -17,8 +17,9 @@ my-chart-repo/
 ```
 
 Run `helm-testgrid-matrix init` in the project directory. The command creates
-the config, a `minimal` scenario, and the `chart-test/` directories. It never
-overwrites an existing file.
+a version 2 config, a `minimal` scenario, and the `chart-test/` directories.
+It keeps existing config files. For a chart in a different directory, run
+`helm-testgrid-matrix init --chart deploy/helm`.
 
 ## Project discovery
 
@@ -32,8 +33,9 @@ The commands find the project directory in different ways.
 - `dashboard` uses the same search order. If it finds no project, it does not
   stop. It builds the dashboard from the reports directory of the engine
   checkout (see Reports directory).
-- `init` uses `--project-dir`, or else the current directory. It looks for
-  `Chart.yaml` at `.` and `chart/`, or at the `--chart` path. If it finds none,
+- `init` uses `--project-dir`, or else the current directory. It uses
+  `--chart` first, then `chart_dir`. If neither is set, it looks for
+  `Chart.yaml` at `.` and `chart/`. If it finds none,
   it exits with 2 and prints `no Chart.yaml found at <path>. Pass --chart PATH.`
 - Scenario scripts walk up from the scenario file. They stop at the first
   directory that holds `helm-testgrid-matrix.yaml`. `test` sets `PROJECT_DIR`
@@ -43,16 +45,39 @@ The commands find the project directory in different ways.
 
 | Key | Type | Default | Missing key |
 |-----|------|---------|-------------|
-| `schema_version` | integer | none | Not read by the engine. Set it to `1`. |
+| `schema_version` | integer | `1` | Use `2` to enable the new fields. |
 | `project.name` | string | `unknown` | The brief uses `unknown` as the project name. |
+| `chart_dir` | directory | auto | Infer the chart location when creating scenarios. |
 | `scenarios_dir` | string, project-relative | `chart-test/scenarios` | The default directory is used. |
+| `scenario_sources` | list of directories | `[]` | Search only the primary directory. |
+| `values_map` | file | `chart-test/values-map.yaml` | Use the default file for `product.intents`. |
+| `registries` | list of hosts with optional ports | `[]` | No registries declared. |
+| `pull_secrets` | list of existing Secret names | `[]` | No pull secrets declared. |
+| `dependencies` | list of chart names | `[]` | No dependencies declared. |
 | `suites.<name>.tag_filter` | list of strings | none | The suite does not exist. See below. |
 | `suites.<name>.max_minutes` | integer | none | Not read by the engine. It is a note for humans. |
 
-### `scenarios_dir`
+### Version 2 paths and declarations
 
-The engine searches this directory recursively for `*.yaml` and `*.yml` files.
-If the directory does not exist, `dispatch-swarm.sh` stops with an error.
+Use paths relative to the project root. Keep all paths inside the project.
+To upgrade a version 1 or unversioned config, set `schema_version: 2`.
+The [project schema](../engine/templates/project.schema.json) lists the
+accepted fields. The scenario and values map formats keep their own versions.
+
+- `init` and `new` write scenarios to `scenarios_dir`. They use `chart_dir`
+  for `product.chart`. An existing scenario keeps its explicit chart.
+- `run`, `test`, `list variants` and `generate pick` search the primary
+  directory and each extra source recursively for `*.yaml` and `*.yml`.
+  Each directory must exist. Overlapping directories include each file once.
+  For another repository, check it out under the project and list its
+  scenario directory. The engine does not fetch repositories.
+- `fix` searches these directories for a scenario ID. An explicit chart
+  path in a fix prompt takes precedence over `chart_dir`.
+- The runner requires the configured map only for scenarios with intents.
+  The sweep validates the project, the map if present, and the scenario files.
+- Registry, pull secret and dependency lists describe prerequisites. They do
+  not cause logins, create Secrets or download charts. Supply names only.
+  Keep credentials out of the config.
 
 ### `suites.<name>.tag_filter`
 
@@ -76,9 +101,15 @@ the suite error above. If the project has the old name
 ## Example
 
 ```yaml
-schema_version: 1
+schema_version: 2
 project: { name: my-product }
+chart_dir: deploy/helm
 scenarios_dir: chart-test/scenarios
+scenario_sources: [vendor/partner/chart-test/scenarios]
+values_map: chart-test/my-values-map.yaml
+registries: [registry.example.com:5000]
+pull_secrets: [private-images]
+dependencies: [redis]
 suites:
   pr-subset:        { tag_filter: [pr-subset],        max_minutes: 15 }
   nightly-full:     { tag_filter: [nightly] }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -10,11 +11,19 @@ from pathlib import Path
 
 import yaml
 
+from helm_testgrid_matrix.commands.project_resolve import project_config, scenario_output_dir
+
 CONFIG_TMPL = """\
 # Project config for helm-testgrid-matrix. It tells the engine where the scenarios are.
 # Keys are in docs/project-config.md in the engine repository.
-schema_version: 1
+schema_version: 2
 project: {{ name: {name} }}
+chart_dir: {chart}
+registries: []
+pull_secrets: []
+dependencies: []
+scenario_sources: []
+values_map: chart-test/values-map.yaml
 scenarios_dir: chart-test/scenarios
 # A suite runs the scenarios whose tags include one of its tag_filter tags.
 # Run one with: helm-testgrid-matrix test --suite <name>
@@ -98,17 +107,23 @@ def _ensure_helmignore(project: Path) -> str | None:
 
 def init_cmd(project_dir: str | None, chart: str | None) -> None:
     project = Path(project_dir or ".").resolve()
-    chart_rel = _find_chart(project, chart)
-    name = chart_dns_name(project / chart_rel)
+    config = project_config(project)
+    chart_rel = _find_chart(project, chart or config.get("chart_dir"))
+    if not (project / chart_rel).resolve().is_relative_to(project):
+        _fail("chart_dir must be inside the project")
+    name = json.dumps(chart_dns_name(project / chart_rel))
+    chart_yaml = json.dumps(chart_rel)
 
-    scenarios = project / "chart-test" / "scenarios"
+    scenarios = scenario_output_dir(project, config)
     has_scenario = scenarios.is_dir() and any(scenarios.glob("*.y*ml"))
     files: list[tuple[Path, str]] = [
-        (project / "helm-testgrid-matrix.yaml", CONFIG_TMPL.format(name=name)),
+        (project / "helm-testgrid-matrix.yaml", CONFIG_TMPL.format(name=name, chart=chart_yaml)),
         (project / "chart-test" / ".gitignore", "reports/\n"),
     ]
     if not has_scenario:
-        files.append((scenarios / "minimal.yaml", SCENARIO_TMPL.format(chart=chart_rel, name=name)))
+        files.append(
+            (scenarios / "minimal.yaml", SCENARIO_TMPL.format(chart=chart_yaml, name=name))
+        )
 
     created: list[Path] = []
     for sub in ("fixtures", "assertions"):

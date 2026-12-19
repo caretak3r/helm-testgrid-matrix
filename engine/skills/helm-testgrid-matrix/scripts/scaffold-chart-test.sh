@@ -12,8 +12,10 @@ TMPL="$SKILL_DIR/assets/helm-testgrid-matrix.yaml.tmpl"
 
 # Get chart name from Chart.yaml for project.name in the suite config.
 chart_name="unknown"
+chart_rel="chart"
 if [ -f "$PROJECT_DIR/Chart.yaml" ]; then
   chart_dir="$PROJECT_DIR"
+  chart_rel="."
 elif [ -f "$PROJECT_DIR/chart/Chart.yaml" ]; then
   chart_dir="$PROJECT_DIR/chart"
 else
@@ -38,11 +40,17 @@ done
 CFG="$PROJECT_DIR/helm-testgrid-matrix.yaml"
 if [ ! -f "$CFG" ]; then
   if [ -f "$TMPL" ]; then
-    PROJECT_NAME="$chart_name" envsubst < "$TMPL" > "$CFG"
+    PROJECT_NAME="$chart_name" CHART_DIR="$chart_rel" envsubst < "$TMPL" > "$CFG"
   else
     cat > "$CFG" <<EOF
-schema_version: 1
-project: { name: $chart_name }
+schema_version: 2
+project: { name: "$chart_name" }
+chart_dir: "$chart_rel"
+registries: []
+pull_secrets: []
+dependencies: []
+scenario_sources: []
+values_map: chart-test/values-map.yaml
 scenarios_dir: chart-test/scenarios
 suites:
   pr-subset:        { tag_filter: [pr-subset],        max_minutes: 15 }

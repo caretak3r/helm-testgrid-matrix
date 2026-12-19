@@ -70,7 +70,7 @@ find_project_dir() {
   local d
   d="$(cd "$(dirname "$scenario_file")" && pwd)"
   while [ "$d" != "/" ]; do
-    if [ -d "$d/chart-test" ]; then
+    if [ -f "$d/helm-testgrid-matrix.yaml" ] || [ -d "$d/chart-test" ]; then
       echo "$d"
       return
     fi
@@ -94,24 +94,33 @@ if ! command -v check-jsonschema >/dev/null 2>&1; then
   fi
 fi
 
-# Collect scenario YAMLs — only files under **/scenarios/ directories
-# to avoid validating Helm chart templates, values, fixtures, etc.
-SCENARIOS=()
-while IFS= read -r f; do
-  SCENARIOS+=("$f")
-done < <(find "$SEARCH_ROOT" -type f \( -name "*.yaml" -o -name "*.yml" \) -path '*/scenarios/*' | sort)
-
+# Use the configured roots for v2 projects. Keep the recursive scenarios/
+# convention for unconfigured trees and v1. A narrower --root stays narrow.
+. "$SCRIPT_DIR/lib/project-config.sh"
+SEARCH_ROOT="$(cd "$SEARCH_ROOT" && pwd)"
 PASS=0
 FAIL=0
 FAILS=()
+declare -A SEEN_PROJECTS=() V2_ROOTS=() FILES=()
 
-# A sweep can cover several projects or start inside one scenario directory.
-# Validate each project's optional map once, including a root with no scenarios.
-declare -A SEEN_MAPS=()
-for f in "$SEARCH_ROOT/." "${SCENARIOS[@]}"; do
-  values_map="$(find_project_dir "$f")/chart-test/values-map.yaml"
-  [ -f "$values_map" ] && [ -z "${SEEN_MAPS[$values_map]:-}" ] || continue
-  SEEN_MAPS["$values_map"]=1
+check_project() {
+  local root="$1" cfg config values_map roots errors
+  [ -z "${SEEN_PROJECTS[$root]:-}" ] || return 0
+  SEEN_PROJECTS["$root"]=1
+  config="$root/helm-testgrid-matrix.yaml"
+  cfg=$(project_config "$root")
+  if jq -e '.schema_version == 2' <<< "$cfg" >/dev/null; then
+    # Print field paths only. Invalid registry declarations may contain credentials.
+    if ! errors=$(check-jsonschema -o JSON --schemafile "$ENGINE_DIR/templates/project.schema.json" "$config"); then
+      echo "  FAIL: $config" >&2
+      jq -r '.errors[]? | "    invalid project field: " + .path' <<< "$errors" >&2
+      return 1
+    fi
+    roots=$(project_scenario_dirs "$root" "$cfg")
+    V2_ROOTS["$root"]="$roots"
+  fi
+  values_map=$(project_values_map "$root" "$cfg")
+  [ -f "$values_map" ] || return 0
   if check-jsonschema --schemafile "$ENGINE_DIR/templates/values-map.schema.json" "$values_map"; then
     echo "  OK: $values_map"
   else
@@ -119,7 +128,36 @@ for f in "$SEARCH_ROOT/." "${SCENARIOS[@]}"; do
     FAIL=$((FAIL + 1))
     FAILS+=("$values_map")
   fi
+}
+
+check_project "$(find_project_dir "$SEARCH_ROOT/.")"
+while IFS= read -r config; do
+  check_project "${config%/*}"
+done < <(find "$SEARCH_ROOT" -type f -name helm-testgrid-matrix.yaml)
+
+while IFS= read -r f; do
+  project=$(find_project_dir "$f")
+  check_project "$project"
+  [ -z "${V2_ROOTS[$project]:-}" ] || continue
+  FILES["$f"]=1
+done < <(find "$SEARCH_ROOT" -type f \( -name "*.yaml" -o -name "*.yml" \) -path '*/scenarios/*')
+
+for project in "${!V2_ROOTS[@]}"; do
+  while IFS= read -r dir; do
+    if [[ "$SEARCH_ROOT/" == "$dir/"* ]]; then
+      dir="$SEARCH_ROOT"
+    elif [[ "$dir/" != "$SEARCH_ROOT/"* ]]; then
+      continue
+    fi
+    while IFS= read -r f; do
+      FILES["$f"]=1
+    done < <(find "$dir" -type f \( -name "*.yaml" -o -name "*.yml" \))
+  done <<< "${V2_ROOTS[$project]}"
 done
+SCENARIOS=()
+if [ "${#FILES[@]}" -gt 0 ]; then
+  mapfile -t SCENARIOS < <(printf '%s\n' "${!FILES[@]}" | sort)
+fi
 
 if [ ${#SCENARIOS[@]} -eq 0 ]; then
   echo "WARN: no scenario YAMLs found under $SEARCH_ROOT" >&2

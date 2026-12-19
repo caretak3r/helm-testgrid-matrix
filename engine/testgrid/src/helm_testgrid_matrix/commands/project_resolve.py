@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
+from typing import Any, NoReturn
+
+import jsonschema
+import yaml
 
 PROJECT_MARKER = "helm-testgrid-matrix.yaml"
 
@@ -42,3 +47,84 @@ def resolve_project_dir(explicit: str | None = None) -> Path:
         file=sys.stderr,
     )
     raise SystemExit(2)
+
+
+def _config_error(path: Path, message: str) -> NoReturn:
+    print(f"ERROR: {path}: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def project_config(project: Path) -> dict[str, Any]:
+    """Read a legacy project or validate v2 before using any configured paths."""
+    path = project / PROJECT_MARKER
+    if not path.is_file():
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        _config_error(path, "cannot read project YAML")
+    if not isinstance(data, dict):
+        _config_error(path, "expected a mapping")
+    if type(data.get("schema_version", 1)) is not int:
+        _config_error(path, "schema_version must be an integer")
+    if data.get("schema_version", 1) == 1:
+        # Legacy readers use only the name, primary scenario directory and suites.
+        return {k: data[k] for k in ("project", "scenarios_dir", "suites") if k in data}
+
+    schema = Path(__file__).resolve().parents[4] / "templates/project.schema.json"
+    try:
+        jsonschema.validate(data, json.loads(schema.read_text()))
+    except jsonschema.ValidationError as exc:
+        # Config values may contain credentials supplied by mistake.
+        field = ".".join(map(str, exc.absolute_path)) or "project configuration"
+        _config_error(path, f"invalid {field} ({exc.validator})")
+    data.setdefault("scenarios_dir", "chart-test/scenarios")
+    data.setdefault("values_map", "chart-test/values-map.yaml")
+    for field in ("chart_dir", "scenarios_dir", "scenario_sources", "values_map"):
+        if field in data:
+            paths = data[field] if field == "scenario_sources" else [data[field]]
+            if any(
+                not (project / item).resolve().is_relative_to(project.resolve()) for item in paths
+            ):
+                _config_error(path, f"{field} escapes project directory")
+    return data
+
+
+def scenario_output_dir(project: Path, config: dict[str, Any]) -> Path:
+    """Write only to the primary v2 directory. Keep legacy scaffold destinations."""
+    if config.get("schema_version") == 2:
+        return project / str(config["scenarios_dir"])
+    return project / "chart-test/scenarios"
+
+
+def scenario_dirs(project: Path, config: dict[str, Any] | None = None) -> list[Path]:
+    """Read the primary directory and any checked-out sources in declaration order."""
+    if config is None:
+        config = project_config(project)
+    primary = config.get("scenarios_dir", "chart-test/scenarios")
+    return [(project / rel).resolve() for rel in [primary, *config.get("scenario_sources", [])]]
+
+
+def catalog_dirs(explicit: str | None, project_dir: str | None) -> list[Path]:
+    """An explicit directory or CTS_SCENARIOS_DIR replaces the whole catalog."""
+    override = explicit or os.environ.get("CTS_SCENARIOS_DIR")
+    return (
+        [Path(override).resolve()] if override else scenario_dirs(resolve_project_dir(project_dir))
+    )
+
+
+def scenario_files(roots: list[Path], *, missing_code: int = 1) -> list[Path]:
+    """Keep the original extension order and emit overlapping files only once."""
+    for root in roots:
+        if not root.is_dir():
+            print(f"ERROR: scenarios directory not found: {root}", file=sys.stderr)
+            raise SystemExit(missing_code)
+    return list(
+        dict.fromkeys(
+            path
+            for root in roots
+            for pattern in ("*.yaml", "*.yml")
+            for path in sorted(root.rglob(pattern))
+            if path.is_file()
+        )
+    )

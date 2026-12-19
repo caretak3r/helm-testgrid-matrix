@@ -1,10 +1,49 @@
 """Run triage, fallback diagnostics and links to individual scenario records."""
 
 import os
+from html.parser import HTMLParser
 from pathlib import Path
 
 from testgrid.collect import Assertion, Run, Scenario
 from testgrid.render import render_run
+
+
+class _RunText(HTMLParser):
+    """Read text in the initial view, including summaries of closed disclosures."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed: list[bool] = []
+        self.in_summary = False
+        self.visible: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "details":
+            self.closed.append("open" not in dict(attrs))
+        elif tag == "summary":
+            self.in_summary = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "details":
+            self.closed.pop()
+        elif tag == "summary":
+            self.in_summary = False
+
+    def handle_data(self, data: str) -> None:
+        if not any(self.closed[:-1] if self.in_summary else self.closed):
+            self.visible.append(data.strip())
+
+
+def test_passing_scenario_appears_once_before_opening_details(tmp_path: Path) -> None:
+    scenario = Scenario(id="probe-ready", name="Probe readiness", status="PASS")
+    html = render_run(Run(run_id="sample", scenarios=[scenario]), tmp_path).read_text()
+    page = _RunText()
+    page.feed(html)
+
+    assert page.visible.count(scenario.id) == 1
+    assert page.visible.count(scenario.name) == 1
+    assert 'href="#probe-ready"' in html
+    assert html.count('<details id="probe-ready"') == 1
 
 
 def test_failure_link_leads_to_one_collapsed_log_and_explanation(tmp_path: Path) -> None:

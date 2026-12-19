@@ -58,7 +58,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 
 /* Run summary */
 .up { font-size: var(--font-size-sm); }
-.run-header, .mechanism-rollup {
+.run-header, .mechanism-rollup, .cap-details > summary {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -66,7 +66,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
-:is(.run-header, .mechanism-rollup) > summary { padding: 0.65rem 0; cursor: pointer; font-weight: 600; }
+:is(.run-header, .mechanism-rollup, .cap-details) > summary { padding-block: 0.65rem; cursor: pointer; font-weight: 600; }
 .run-header dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 1rem; margin: 0 0 1rem; }
 .run-header dt { color: var(--text-muted); font-weight: 600; }
 .run-header dd { margin: 0; overflow-wrap: anywhere; }
@@ -216,6 +216,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 }
 
 /* cap detail blocks */
+.cap-details[open] > summary { margin-bottom: 0.5rem; }
 .cap-details details.cap { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; margin-bottom: 0.5rem; }
 .cap-details details.cap > summary { padding: 0.55rem 0.9rem; cursor: pointer; display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; list-style: none; }
 .cap-details details.cap > summary::-webkit-details-marker { display: none; }

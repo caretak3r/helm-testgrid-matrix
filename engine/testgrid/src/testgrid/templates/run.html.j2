@@ -169,8 +169,8 @@
 </section>
 
 {% if run.scenarios %}
-<section class="cap-details">
-  <h2>Scenarios — details</h2>
+<details class="cap-details">
+  <summary>Scenario details</summary>
   {% for s in run.scenarios %}
   {% set sb = block_for(s) %}
   {% set eb = sb.error %}
@@ -262,7 +262,7 @@
     {% endif %}
   </details>
   {% endfor %}
-</section>
+</details>
 {% endif %}
 
 <script>
@@ -288,6 +288,7 @@
     const details = document.querySelector(".cap:target");
     if (!details) return;
     if (details.hidden) filter("");
+    details.closest(".cap-details").open = true;
     details.open = true;
     details.querySelector("summary").focus({preventScroll: true});
     details.scrollIntoView();

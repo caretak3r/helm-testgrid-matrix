@@ -1,0 +1,38 @@
+---
+id: storage-local-path-rwx
+name: Single-node RWX volume sharing
+description: >-
+  Read a fresh write in each direction between two Pods on one kind node.
+category: storage
+integration: local-path
+tier: live
+tags: [nightly]
+mechanisms: ["addon:hostPath", "storage:ReadWriteMany"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: raw_manifest
+      path: chart-test/fixtures/storage/local-path/shared.yaml
+      namespace: storage-rwx
+product:
+  chart: integration-charts/local-path
+  release: sample
+  namespace: storage-rwx
+  set:
+    existingClaim: shared
+asserts:
+  - type: pods-ready
+    namespace: storage-rwx
+    selector: app.kubernetes.io/instance=sample
+    timeout: 3m
+  - type: volume-mounts-present
+    namespace: storage-rwx
+    source: rendered
+    expect_present: true
+    volume_name: data
+    mountPath: /data
+    source_type: persistentVolumeClaim
+  - type: smoke-script
+    name: pvc-rwx
+    path: chart-test/assertions/storage-local.sh

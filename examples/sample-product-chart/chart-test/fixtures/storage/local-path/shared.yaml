@@ -1,0 +1,29 @@
+# This directory is inside one disposable kind node. No cross-node sharing.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: htm-kind-shared
+spec:
+  capacity:
+    storage: 32Mi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    name: shared
+    namespace: storage-rwx
+  hostPath:
+    path: /var/local/htm-kind-shared
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shared
+spec:
+  volumeName: htm-kind-shared
+  storageClassName: ""
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 32Mi

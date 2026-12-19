@@ -236,6 +236,25 @@ def _write_if_changed(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+# Match a path root, not a component of e.g. reports/home/demo or /tmp/Users/demo.
+# Serialized run notes may start a new line with a JSON escape before the path.
+_HOME_DIR = re.compile(
+    r"(?:(?<![\w./~-])|(?<=\\[nrt]))(?:file://)?/(?:Users|home)/(?:[\w.@+-]|\\u[0-9a-f]{4})+"
+)
+
+
+def _scrub_home_paths(text: str) -> str:
+    """Keep the useful path below the home directory without exposing the account."""
+    if "/Users/" not in text and "/home/" not in text:
+        return text
+    return _HOME_DIR.sub("~", text)
+
+
+def _write_public_text(path: Path, text: str) -> None:
+    """Scrub rendered pages and run data, leaving local CLI fix prompts intact."""
+    _write_if_changed(path, _scrub_home_paths(text))
+
+
 def _copy_assets(out_dir: Path) -> None:
     css_src = Path(__file__).parent / "templates" / "style.css"
     shutil.copy(css_src, out_dir / "style.css")
@@ -577,14 +596,12 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
         if log_path is not None and log_path.is_file():
             dst = run_out_dir / scenario.id / "artifacts" / "logs" / log_path.name
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(log_path), str(dst))
+            # Preserve line endings and non-UTF-8 bytes in the downloadable log.
+            raw = log_path.read_bytes().decode("utf-8", errors="surrogateescape")
+            size = dst.write_bytes(_scrub_home_paths(raw).encode("utf-8", errors="surrogateescape"))
             dist_href = f"{scenario.id}/artifacts/logs/{log_path.name}"
-            window, total_lines = _extract_log_snippet(log_path)
+            window, total_lines = _extract_log_snippet(dst)
             content, truncated = _cap_text(window)
-            try:
-                size = log_path.stat().st_size
-            except OSError:
-                size = 0
             log_snippet = CodeBlock(
                 basename=log_path.name,
                 href=dist_href,
@@ -705,8 +722,8 @@ def render_run(run: Run, out_dir: Path) -> Path:
         active_page="runs",
         base_path="../",
     )
-    _write_if_changed(run_dir / "index.html", html)
-    _write_if_changed(run_dir / "run.json", _run_to_json(run))
+    _write_public_text(run_dir / "index.html", html)
+    _write_public_text(run_dir / "run.json", _run_to_json(run))
     _copy_assets(run_dir)
     return run_dir / "index.html"
 
@@ -718,7 +735,7 @@ def render_index(runs: list[Run], out_dir: Path) -> Path:
     runs_sorted = sorted(runs, key=lambda r: r.run_id, reverse=True)
     html = tpl.render(runs=runs_sorted)
     out_path = out_dir / "index.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -736,7 +753,7 @@ def render_runs(runs: list[Run], out_dir: Path) -> Path:
     runs_sorted = sorted(runs, key=lambda r: r.run_id, reverse=True)
     html = tpl.render(runs=runs_sorted, active_page="runs", base_path="")
     out_path = out_dir / "runs.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -794,7 +811,7 @@ def render_home(summary: HomeSummary, out_dir: Path) -> Path:
         base_path="",
     )
     out_path = out_dir / "home.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -889,7 +906,7 @@ def render_recommendations(
         status_counts=status_counts,
     )
     out_path = out_dir / "recommendations.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
 
     # Write .fix-prompt.json files for open/in_progress recommendations
@@ -953,7 +970,7 @@ def render_versions(
         has_project_overrides=(project_overrides is not None and bool(project_overrides)),
     )
     out_path = out_dir / "versions.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -1197,7 +1214,7 @@ def render_support_matrix(
         base_path="",
     )
     out_path = out_dir / "support-matrix.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -1386,6 +1403,6 @@ def render_getting_started(
         base_path="",
     )
     out_path = out_dir / "getting-started.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path

@@ -4,7 +4,21 @@
 {% block content %}
 
 <section class="versions-page">
-  <h2>Version Configuration</h2>
+  {% if not version_rows %}
+  <div class="versions-empty">
+    {% if version_error %}
+    <h2>Versions unavailable</h2>
+    <p>{{ version_error }}</p>
+    {% else %}
+    <h2>No versions configured</h2>
+    <p>The configuration contains no component versions.</p>
+    {% endif %}
+    <p>Check <code>engine/defaults/versions.yaml</code> and any overrides in
+    <code>chart-test/versions.yaml</code>, then rebuild the dashboard.</p>
+    <a href="runs.html">View recorded runs</a>
+  </div>
+  {% else %}
+  <h2>Version configuration</h2>
   {% if has_project_overrides %}
     <p class="hint">
       <span class="badge-source project-override">project-override</span> values are set in
@@ -20,12 +34,13 @@
     </p>
   {% endif %}
 
-  <!-- Edit instructions panel (shown after JS edit action) -->
+  <p class="hint">Static dashboards cannot save edits. Change the project file and rebuild to publish new values.</p>
+
   <div id="edit-result-panel" class="edit-result-panel" style="display:none">
     <div class="edit-result-inner">
-      <strong>✅ Version update saved</strong>
+      <strong>✓ Version update saved</strong>
       <p class="hint">The edit has been written to <code>chart-test/versions.yaml</code>.
-      Rebuild the dashboard to see the updated page:</p>
+      Rebuild the dashboard to see the updated page.</p>
       <code id="rebuild-cmd" class="edit-cmd"></code>
       <button class="btn-copy" onclick="copyRebuildCmd()">Copy</button>
     </div>
@@ -33,14 +48,15 @@
 
   {% set section_labels = {
     "kubernetes": "Kubernetes",
+    "cni": "Cluster networking (CNI)",
     "cli_tools": "CLI Tools",
     "preinstalls": "Preinstalls",
     "product": "Product",
     "cloud": "Cloud"
   } %}
 
-  {% for section_key in ["kubernetes", "cli_tools", "preinstalls", "product", "cloud"] %}
-    {% if version_rows and version_rows.get(section_key) %}
+  {% for section_key in section_labels if version_rows.get(section_key) %}
+    {% set editable = section_key != "cni" %}
     <div class="versions-section table-scroll" role="region" aria-label="{{ section_labels[section_key] }}" tabindex="0">
       <h3>{{ section_labels[section_key] }}</h3>
       <table class="versions-table">
@@ -50,7 +66,7 @@
             <th>Version</th>
             {% if section_key == "preinstalls" %}<th>Chart</th><th>Repository</th>{% endif %}
             <th>Source</th>
-            <th>Actions</th>
+            {% if editable %}<th>Actions</th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -63,6 +79,7 @@
             </td>
             <td class="ver-version">
               <span class="ver-display{% if row.source == 'project-override' %} ver-override{% endif %}">{{ row.version }}</span>
+              {% if editable %}
               <span class="ver-edit-form" style="display:none">
                 <input type="text"
                        class="ver-input"
@@ -74,7 +91,12 @@
                 />
                 <button class="btn-save-ver" onclick="saveVersionEdit(this)">Save</button>
                 <button class="btn-cancel-ver" onclick="cancelVersionEdit(this)">Cancel</button>
+                <span class="ver-edit-error" role="alert" hidden>
+                  ✕ Update not saved. Set <code>{{ row.section }}.{{ row.key }}{% if row.section == "preinstalls" %}.version{% endif %}</code>
+                  in <code>chart-test/versions.yaml</code> and rebuild the dashboard.
+                </span>
               </span>
+              {% endif %}
             </td>
             {% if section_key == "preinstalls" %}
             <td class="ver-chart"><code>{{ row.extra.get('chart', '') }}</code></td>
@@ -83,22 +105,21 @@
             <td class="ver-source">
               <span class="badge-source {{ row.source }}">{{ row.source }}</span>
             </td>
+            {% if editable %}
             <td class="ver-actions">
               <button class="btn-edit-ver" onclick="editVersionRow(this)">Edit</button>
             </td>
+            {% endif %}
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
-    {% endif %}
   {% endfor %}
-
-  {% if not version_rows %}
-  <p class="hint">Version configuration not available. Run the dashboard build to populate this page.</p>
   {% endif %}
 </section>
 
+{% if version_rows %}
 <script>
 // ---------------------------------------------------------------------------
 // Inline edit helpers
@@ -109,6 +130,8 @@
  */
 function editVersionRow(btn) {
   var row = btn.closest('tr.version-row');
+  document.getElementById('edit-result-panel').style.display = 'none';
+  row.querySelector('.ver-edit-error').hidden = true;
   row.querySelector('.ver-display').style.display = 'none';
   row.querySelector('.ver-edit-form').style.display = '';
   row.querySelector('.ver-input').focus();
@@ -127,12 +150,7 @@ function cancelVersionEdit(btn) {
   row.querySelector('.btn-edit-ver').style.display = '';
 }
 
-/**
- * Save a version edit.
- * Posts to /api/version-edit when the dashboard is served via
- * ``helm-testgrid-matrix dashboard --serve``.
- * Falls back to showing the equivalent CLI command when no server is running.
- */
+// Only replace the recorded version after the server confirms the update.
 function saveVersionEdit(btn) {
   var row = btn.closest('tr.version-row');
   var input = row.querySelector('.ver-input');
@@ -146,40 +164,28 @@ function saveVersionEdit(btn) {
     return;
   }
 
-  // Try the server API first; fall back to CLI command display.
   fetch('/api/version-edit', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({section: section, key: key, new_value: newValue})
   })
   .then(function(resp) {
-    if (resp.ok) {
-      return resp.json().then(function(data) {
-        showEditResult(section, key, newValue, data.rebuild_cmd || '');
-        // Update display in-place
-        var display = row.querySelector('.ver-display');
-        display.textContent = newValue;
-        input.dataset.original = newValue;
-        cancelVersionEdit(btn);
-      });
-    } else {
-      return resp.json().then(function(data) {
-        alert('Error: ' + (data.error || 'Unknown error'));
-      });
-    }
+    if (!resp.ok) throw new Error('Update failed');
+    return resp.json();
   })
-  .catch(function() {
-    // No server running — show CLI command.
-    var cmd = 'helm-testgrid-matrix version edit ' + section + '.' + key + ' "' + newValue + '"';
-    showEditResult(section, key, newValue, cmd);
-    var display = row.querySelector('.ver-display');
-    display.textContent = newValue;
+  .then(function(data) {
+    if (data.error) throw new Error('Update failed');
+    showEditResult(data.rebuild_cmd);
+    row.querySelector('.ver-display').textContent = newValue;
     input.dataset.original = newValue;
     cancelVersionEdit(btn);
+  })
+  .catch(function() {
+    row.querySelector('.ver-edit-error').hidden = false;
   });
 }
 
-function showEditResult(section, key, newValue, rebuildCmd) {
+function showEditResult(rebuildCmd) {
   var panel = document.getElementById('edit-result-panel');
   var cmdEl = document.getElementById('rebuild-cmd');
   if (!rebuildCmd) {
@@ -200,5 +206,6 @@ function copyRebuildCmd() {
   });
 }
 </script>
+{% endif %}
 
 {% endblock %}

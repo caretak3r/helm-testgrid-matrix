@@ -650,13 +650,17 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 
 /* ── Versions dashboard page ── */
 
-.versions-page h3 {
-  font-size: 0.9rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-  margin: 1.6rem 0 0.4rem;
+.versions-page { overflow-wrap: anywhere; }
+.versions-empty {
+  max-width: 42rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1.25rem;
 }
+.versions-empty h2 { margin-top: 0; }
+.versions-page h3 { color: var(--text); margin-top: 0; }
+.ver-edit-error:not([hidden]) { display: block; color: var(--fail); margin-top: 0.5rem; }
 
 .versions-section {
   margin-bottom: 1.5rem;
@@ -664,9 +668,10 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 
 .versions-table {
   border-collapse: collapse;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   width: 100%;
   max-width: 80rem;
+  overflow-wrap: normal;
 }
 
 .versions-table th,
@@ -704,7 +709,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
   display: inline-block;
   padding: 0.12rem 0.45rem;
   border-radius: 3px;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
 }

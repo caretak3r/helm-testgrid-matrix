@@ -6,7 +6,6 @@ import argparse
 import contextlib
 import sys
 from pathlib import Path
-from typing import Any
 
 from .catalog import catalog_to_yaml, generate_catalog
 from .collect import OrphanRunError, Run, collect_run, list_runs
@@ -32,7 +31,6 @@ from .render import (
     render_runs,
     render_versions,
 )
-from .versions import get_resolved_config, load_project_overrides
 
 # helm-testgrid-matrix repo root: cli.py is at engine/testgrid/src/testgrid/cli.py
 DEFAULT_ROOT = Path(__file__).resolve().parents[4]
@@ -130,25 +128,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     recs_path = render_recommendations(out, recommendations=rec_dicts, reports_dir=reports)
     print(f"  {'recommendations':30s}  →  {recs_path}")
 
-    # Versions dashboard — pass merged config + project overrides for full display.
-    versions_project_dir: Path | None = None
-    versions_merged: dict[str, Any] | None = None
-    versions_overrides: dict[str, Any] | None = None
-    if scenarios_dir is not None:
-        # project_dir is two levels up from scenarios (scenarios → chart-test → project)
-        versions_project_dir = scenarios_dir.parent.parent
-        try:
-            versions_merged = get_resolved_config(project_dir=versions_project_dir)
-            versions_overrides = load_project_overrides(versions_project_dir)
-        except Exception:
-            versions_merged = None
-            versions_overrides = None
-    vers_path = render_versions(
-        out,
-        merged_config=versions_merged,
-        project_overrides=versions_overrides,
-        project_dir=versions_project_dir,
-    )
+    # Resolve versions once, using the same project as the scenario catalog.
+    project_dir = scenarios_dir.parent.parent if scenarios_dir is not None else None
+    vers_path = render_versions(out, project_dir=project_dir)
     print(f"  {'versions':30s}  →  {vers_path}")
 
     # f-gs-1: Render Getting Started page with prerequisite detection and cluster status.

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import re
 import shutil
 from collections import Counter, defaultdict
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import yaml
 from jinja2 import Environment, PackageLoader, select_autoescape
 
@@ -22,9 +24,12 @@ from .catalog import NOT_YET_RUN, generate_catalog
 from .collect import CLOUD_PROVIDERS, STATUS_RANK, Run, Scenario
 from .recommendations import latest_scenario_statuses, run_order
 from .versions import (
+    VersionRow,
     build_version_rows,
-    get_resolved_config,
+    load_engine_defaults,
     load_project_overrides,
+    merge_configs,
+    validate_config,
 )
 
 STATUS_CSS = {
@@ -1021,6 +1026,37 @@ def render_recommendations(
     return out_path
 
 
+def _dashboard_version_rows(
+    merged_config: dict[str, Any] | None,
+    project_overrides: dict[str, Any] | None,
+    project_dir: Path | None,
+) -> dict[str, list[VersionRow]]:
+    """Read the installer pins separately from the five editable sections."""
+    if project_overrides is None and project_dir is not None:
+        project_overrides = load_project_overrides(project_dir)
+    if merged_config is None:
+        merged_config = merge_configs(load_engine_defaults(), project_overrides)
+        # The cluster installer reads cni directly. Keep strict validation for
+        # every other key, including unknown sections and misspelled overrides.
+        validate_config({k: v for k, v in merged_config.items() if k != "cni"})
+
+    rows = build_version_rows(merged_config, project_overrides)
+    pins = merged_config.get("cni", {})
+    if not isinstance(pins, dict):
+        raise ValueError("Expected CNI settings to be a mapping")
+    for name, pin in pins.items():
+        if (
+            not isinstance(name, str)
+            or not isinstance(pin, dict)
+            or not isinstance(pin.get("version"), str)
+        ):
+            raise ValueError("Expected a CNI provider with a version string")
+        overridden = name in (project_overrides or {}).get("cni", {})
+        source = "project-override" if overridden else "engine-default"
+        rows.setdefault("cni", []).append(VersionRow("cni", name, pin["version"], source))
+    return {key: values for key, values in rows.items() if values}
+
+
 def render_versions(
     out_dir: Path,
     merged_config: dict[str, Any] | None = None,
@@ -1029,8 +1065,8 @@ def render_versions(
 ) -> Path:
     """Render the versions dashboard page as ``versions.html``.
 
-    Displays the merged version config in tables per section (Kubernetes,
-    CLI Tools, Preinstalls, Product, Cloud).  Each row shows the component
+    Displays the merged version config in tables per section, including
+    any read-only CNI pins. Each row shows the component
     name, version, and source (engine-default vs project-override).
     Project overrides are rendered with a visually distinct CSS class.
 
@@ -1039,8 +1075,8 @@ def render_versions(
     out_dir:
         Output directory for the rendered HTML and assets.
     merged_config:
-        The fully merged version config dict.  When ``None``, the engine
-        defaults are loaded from the bundled file (no project overrides).
+        The fully merged version config dict. When ``None``, load the engine
+        defaults and apply the project's overrides.
     project_overrides:
         The raw project overrides dict (used for source labeling).  When
         ``None`` and *project_dir* is provided, overrides are loaded from
@@ -1049,20 +1085,19 @@ def render_versions(
         Root directory of the project (for loading overrides when
         *project_overrides* is not provided directly).
     """
-    # Load merged config if not provided.
-    if merged_config is None:
-        try:
-            if project_dir is not None:
-                merged_config = get_resolved_config(project_dir=project_dir)
-                project_overrides = load_project_overrides(project_dir)
-            else:
-                merged_config = get_resolved_config()
-                project_overrides = None
-        except Exception:
-            merged_config = {}
-            project_overrides = None
-
-    version_rows = build_version_rows(merged_config, project_overrides)
+    version_rows: dict[str, list[VersionRow]] = {}
+    error = None
+    try:
+        version_rows = _dashboard_version_rows(merged_config, project_overrides, project_dir)
+    except OSError:
+        error = "The build could not read the version configuration."
+    except (yaml.YAMLError, UnicodeError):
+        error = "The build found invalid YAML in the version configuration."
+    except (jsonschema.ValidationError, ValueError):
+        error = "The build found invalid version settings."
+    if error:
+        # Parser messages can contain local paths or fragments of private YAML.
+        logging.getLogger(__name__).warning("Versions unavailable. %s", error)
 
     env = _make_env()
     tpl = env.get_template("versions.html.j2")
@@ -1071,8 +1106,10 @@ def render_versions(
         active_page="versions",
         base_path="",
         version_rows=version_rows,
-        merged_config=merged_config,
-        has_project_overrides=(project_overrides is not None and bool(project_overrides)),
+        version_error=error,
+        has_project_overrides=any(
+            row.source == "project-override" for rows in version_rows.values() for row in rows
+        ),
     )
     out_path = out_dir / "versions.html"
     _write_public_text(out_path, html)

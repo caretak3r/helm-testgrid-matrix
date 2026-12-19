@@ -305,10 +305,10 @@ info.
 Fixed / Dismissed) with cards showing status badges, category and
 severity tags, FIX and Dismiss buttons, and category/severity filters.
 
-**Versions page** — merged view of engine defaults + project overrides
-across 5 sections: kubernetes, cli_tools, preinstalls, product, cloud.
-Edits from the dashboard write to the project file only; version history
-is logged.
+**Versions page** — shows engine defaults, project overrides and any
+read-only CNI version pins. If the build cannot load the configuration,
+the page shows the reason and a recovery step. The static dashboard
+cannot save edits. Change the project file and rebuild the dashboard.
 
 General dashboard features:
 
@@ -404,7 +404,7 @@ directory with no machine-specific paths.
 - 5 sections: kubernetes, cli_tools, preinstalls, product, cloud
 - Deep merge (project values win over engine defaults)
 - JSON schema validation
-- Edit from dashboard writes to project file only
+- The version editor writes only to the project file. Static builds cannot save changes.
 - Version history logging
 
 The project override

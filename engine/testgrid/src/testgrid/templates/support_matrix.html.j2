@@ -38,19 +38,23 @@
       <output for="sm-search sm-status sm-tier"></output>
     </div>
   </div>
-  <div class="sm-legend" role="group" aria-label="Status legend and latest counts">
-    <strong>Legend</strong>
-    {{ count_badges(matrix.statuses, legend_statuses) }}
-  </div>
-  <p class="hint">
+  <details class="sm-guide" open>
+    <summary>Legend and grid notes</summary>
+    <div class="sm-legend" role="group" aria-label="Status legend and latest counts">
+      <strong>Legend</strong>
+      {{ count_badges(matrix.statuses, legend_statuses) }}
+    </div>
     {% if history %}
-    Latest and the legend counts use each scenario’s most recent report.
-    {% if run_count > history|length %}The grid shows the newest {{ history|length }} of {{ run_count }} runs.{% endif %}
-    A dash means no report for that scenario. Select a linked FAIL to see why it failed.
-    {% else %}
-    No runs yet. <a href="getting-started.html">Run your first test</a> to see results here.
+    <p class="hint">
+      Latest and the legend counts use each scenario’s most recent report.
+      {% if run_count > history|length %}The grid shows the newest {{ history|length }} of {{ run_count }} runs.{% endif %}
+      A dash means no report for that scenario. Select a linked FAIL to see why it failed.
+    </p>
     {% endif %}
-  </p>
+  </details>
+  {% if not history %}
+  <p class="hint">No runs yet. <a href="getting-started.html">Run your first test</a> to see results here.</p>
+  {% endif %}
 
   <div class="sm-scroll table-scroll" role="region" aria-label="Scenario results by run" tabindex="0">
     <table class="sm-table">
@@ -79,7 +83,7 @@
             <strong class="sm-group">{{ labels[group] }}</strong>
             {% endif %}
             <details>
-              <summary title="{{ entry.scenario_id }}">{{ entry.name or entry.scenario_id }}</summary>
+              <summary title="{{ entry.scenario_id }}"><span>{{ entry.name or entry.scenario_id }}</span></summary>
               <div class="sm-info">
                 <code>{{ entry.scenario_id }}</code>
                 <span>{{ entry.category }} / {{ entry.integration_key }}{% if entry.tier %} · {{ entry.tier }}{% endif %}</span>
@@ -178,6 +182,12 @@
   filters.hidden = false;
   if (sort.value === 'failures') filter();
   else sortRows();
+
+  const guide = document.querySelector('.sm-guide');
+  const narrow = window.matchMedia('(max-width: 720px)');
+  function setGuideLayout() { guide.open = !narrow.matches; }
+  setGuideLayout();
+  narrow.addEventListener('change', setGuideLayout);
 })();
 </script>
 {% else %}

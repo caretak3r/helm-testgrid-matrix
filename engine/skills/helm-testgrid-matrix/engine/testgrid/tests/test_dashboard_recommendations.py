@@ -41,6 +41,38 @@ def test_active_groups_lead_and_history_starts_collapsed(tmp_path: Path) -> None
     assert html.count('href="run-001/index.html"') == len(recs)
 
 
+def test_tags_label_each_category_and_severity_pair_once_per_status(tmp_path: Path) -> None:
+    recs = [
+        _rec("one", "open"),
+        _rec("two", "open"),
+        _rec("first", "fixed"),
+        {**_rec("other", "fixed"), "category": "chart-fix"},
+        _rec("second", "fixed"),
+        _rec("urgent", "fixed", "high"),
+    ]
+    html = render_recommendations(tmp_path, recs).read_text()
+    active, history = html.split('data-group="open"')[1].split('data-group="fixed"')
+    header, rows = active.split("</summary>", 1)
+    assert ">unclassified</span>" in header and ">low</span>" in header
+    assert "rec-tag" not in rows
+    assert rows.count('data-category="unclassified" data-severity="low"') == 2
+
+    # Mixed groups must keep each label next to its rows, with urgent items first.
+    labels_and_titles = re.findall(r'<span class="rec-(?:tag [^"]+|title)">([^<]+)</span>', history)
+    assert labels_and_titles == [
+        "unclassified",
+        "high",
+        "urgent",
+        "unclassified",
+        "low",
+        "first",
+        "second",
+        "chart-fix",
+        "low",
+        "other",
+    ]
+
+
 def test_static_actions_are_scoped_to_active_rows(tmp_path: Path) -> None:
     recs = [_rec(s, s) for s in ("fixed", "dismissed", "open", "in_progress")]
     html = render_recommendations(tmp_path, recs).read_text()

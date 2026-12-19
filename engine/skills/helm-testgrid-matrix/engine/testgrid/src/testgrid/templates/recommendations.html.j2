@@ -2,6 +2,13 @@
 {% from "_status.html.j2" import glyph %}
 {% set page_title = "Recommendations" %}
 
+{% macro tags(rec) %}
+  <span class="rec-tags">
+    <span class="rec-tag rec-tag-category">{{ rec.category }}</span>
+    <span class="rec-tag rec-tag-severity rec-severity-{{ rec.severity }}">{{ rec.severity }}</span>
+  </span>
+{% endmacro %}
+
 {% block content %}
 <section class="recommendations">
 {% if total %}
@@ -38,18 +45,23 @@
 
 {% for state, items in groups.items() if items %}
 {% set active = state in ("open", "in_progress") %}
+{% set sections = sections_by_tags(items) %}
 <details class="rec-group" data-group="{{ state }}"{% if active %} open{% endif %}>
   <summary>
     <span class="rec-badge rec-badge-{{ state }}">{{ glyph(state) }}{{ state|replace("_", " ")|title }}</span>
     <span class="rec-count">{{ items|length }}</span>
+    {% if sections|length == 1 %}{{ tags(items[0]) }}{% endif %}
   </summary>
-  {% for rec in items %}
+  {% for section in sections %}
+  {% if sections|length > 1 %}
+  <div class="rec-subgroup" role="group" aria-labelledby="rec-tags-{{ state }}-{{ loop.index }}">
+    <div id="rec-tags-{{ state }}-{{ loop.index }}">{{ tags(section[0]) }}</div>
+  {% endif %}
+  {% for rec in section %}
   {% set unmatched = rec.title and rec.title.startswith("No rule matched this failure") %}
   <details class="rec-card rec-detail-section" data-status="{{ state }}" data-category="{{ rec.category }}" data-severity="{{ rec.severity }}">
     <summary>
       <span class="rec-title">{{ rec.scenario_id if unmatched else rec.title }}</span>
-      <span class="rec-tag rec-tag-category">{{ rec.category }}</span>
-      <span class="rec-tag rec-tag-severity rec-severity-{{ rec.severity }}">{{ rec.severity }}</span>
     </summary>
     <div class="rec-detail-content">
       {% if unmatched %}
@@ -81,6 +93,8 @@
     </div>
   </details>
   {% endfor %}
+  {% if sections|length > 1 %}</div>{% endif %}
+  {% endfor %}
 </details>
 {% endfor %}
 
@@ -105,6 +119,9 @@
           (category.value && category.value !== card.dataset.category) ||
           (severity.value && severity.value !== card.dataset.severity);
         if (!card.hidden) count++;
+      }
+      for (const section of group.querySelectorAll('.rec-subgroup')) {
+        section.hidden = !section.querySelector('.rec-card:not([hidden])');
       }
       group.hidden = !count;
       group.querySelector('.rec-count').textContent = count;

@@ -1003,6 +1003,14 @@ def _write_fix_prompt_files(
         _write_if_changed(fix_file, json.dumps(data, indent=2, ensure_ascii=False))
 
 
+def _recommendation_sections(items: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Keep matching tags together in the order they first appear in the severity-sorted list."""
+    sections: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for rec in items:
+        sections[rec.get("category", ""), rec.get("severity", "")].append(rec)
+    return list(sections.values())
+
+
 def render_recommendations(
     out_dir: Path,
     recommendations: list[dict[str, Any]] | None = None,
@@ -1042,6 +1050,7 @@ def render_recommendations(
         base_path="",
         total=len(recs),
         groups=groups,
+        sections_by_tags=_recommendation_sections,
         shell_quote=shlex.quote,
     )
     out_path = out_dir / "recommendations.html"

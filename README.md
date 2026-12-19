@@ -8,6 +8,38 @@ flavors) on every PR / nightly / customer-regression.
 Pattern lifted from the HIP-0025 swarm harness, generalized so any
 product chart can plug in.
 
+## Choose an entry point
+
+For the command-line interface, see [Test your own chart](#test-your-own-chart).
+
+### v1 — Run existing scenarios with Make
+
+From the engine repository root, run `make verify` to check prerequisites.
+Use `make scenario SCENARIO=<path>` to run one scenario from a YAML file.
+For a suite, `make swarm SUITE=pr-subset PROJECT=<project-directory>`
+prepares a brief for each agent. The agents run the scenarios. See the
+[sample chart commands](#quickstart-the-bundled-sample-chart).
+
+### v2 — Generate scenarios with the `/helm-testgrid-matrix` skill
+
+Load the [skill](engine/skills/helm-testgrid-matrix/SKILL.md) in your agent.
+Keep the [full skill directory](engine/skills/helm-testgrid-matrix/) together
+so the agent can use the bundled engine and integration primers. Start in
+the directory that contains `Chart.yaml` and choose a prompt.
+
+| Goal | Prompt | Effect |
+|------|--------|--------|
+| Preview coverage | `/helm-testgrid-matrix scan` | Lists candidate integrations from the chart templates. Writes no files and uses no cluster. |
+| Generate one scenario | `/helm-testgrid-matrix new traefik --dry-run` | After review, writes the scenario, override values and any required probes. Skips the cluster run. |
+| Test matching integrations | `/helm-testgrid-matrix test` | Generates and runs feasible local scenarios on isolated kind clusters without per-item prompts. Records cloud-only entries as untested. |
+
+Before generation, the skill checks the chart against the selected
+[integration primer](#integration-primers). If a required check fails,
+the skill reports [`IMPOSSIBLE`](engine/skills/helm-testgrid-matrix/references/feasibility-discipline.md)
+and skips that integration. Find generated scenarios in `chart-test/scenarios/`.
+Omit `--dry-run` to run the Traefik scenario after review. Check the live
+run's `result.yaml` for the verdict and the results of each required check.
+
 ## Test your own chart
 
 Prerequisites:
@@ -134,7 +166,7 @@ consumer chart repo                 helm-testgrid-matrix engine
 └── chart-test/                         ├── scripts/    (cluster lifecycle, scenario runner, dispatch, dashboard, benchmark)
     ├── scenarios/*.yaml                ├── asserts/    (30+ assertion scripts)
     ├── fixtures/*.yaml                 ├── templates/  (scenario schema, agent-brief, CI)
-    └── assertions/*.sh                 ├── skills/     (integration primers + /helm-swarm-test)
+    └── assertions/*.sh                 ├── skills/     (/helm-testgrid-matrix + /helm-swarm-test)
                                         └── testgrid/   (dashboard, catalog, support matrix)
 ```
 
@@ -532,14 +564,20 @@ test your own chart, read [Test your own chart](#test-your-own-chart).
 make verify                                  # preflight: kind/k3d, kubectl, helm, yq
 make scenario SCENARIO=examples/sample-product-chart/chart-test/scenarios/capability/minimal.yaml
 make swarm SUITE=pr-subset PROJECT=examples/sample-product-chart
-make dashboard                               # build the static dashboard
 ```
 
-`make swarm` does not run scenarios. It splits the suite across agents and
-writes one brief per agent under `reports/<run-id>/agent-N/brief.md`. Each
-agent then runs its scenarios, and `make aggregate RUN=<run-id>` merges the
-results. To run the suite without agents, use `helm-testgrid-matrix test`
-(see [CLI usage](#cli-usage)).
+`make swarm` does not run scenarios. It writes one brief per agent
+to `chart-test/reports/<run-id>/agent-N/brief.md` in the project. Have
+each agent run its scenarios and save its `result.yaml` beside its brief.
+Then run `make aggregate RUN=<run-id>` to merge the results. To run the
+suite without agents, use [`helm-testgrid-matrix test`](#cli-usage).
+
+Set `PROJECT_DIR` to the absolute path of the sample project to rebuild
+the dashboard from its reports.
+
+```bash
+PROJECT_DIR="$PWD/examples/sample-product-chart" make dashboard
+```
 
 ## Migrating from chart-test-swarm
 
@@ -630,7 +668,7 @@ tests, mypy --strict, ruff, shellcheck, yamllint, helm lint.
 | `engine/scripts/` | swarm engine (cluster lifecycle, scenario runner, dispatch, dashboard, benchmark) |
 | `engine/asserts/` | 31 built-in assertion types |
 | `engine/templates/` | scenario JSON Schema, agent-brief template, CI workflow templates |
-| `engine/skills/` | integration primers, reference docs, and the portable `/helm-swarm-test` skill |
+| `engine/skills/` | integration primers, the generative `/helm-testgrid-matrix` skill and the `/helm-swarm-test` CLI wrapper |
 | `engine/testgrid/` | dashboard (Python + Jinja2 + Typer), catalog, support-matrix renderer |
 | `examples/sample-product-chart/` | working consumer chart used for framework dogfood + CI |
 | `docs/` | scenario authoring, CI integration, customer-scenario playbook, BYO chart check |

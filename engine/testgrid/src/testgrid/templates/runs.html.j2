@@ -6,7 +6,7 @@
 
 {% if rows %}
 <div class="sm-filters history-controls" role="group" aria-label="Filter and sort runs" hidden>
-  <label>Suite
+  <label for="history-suite">Suite
     <select id="history-suite">
       <option value="">All suites</option>
       {% for suite in rows|map(attribute="suite")|unique(case_sensitive=true)|sort(case_sensitive=true) %}
@@ -14,16 +14,16 @@
       {% endfor %}
     </select>
   </label>
-  <label>Contains
+  <label for="history-status">Status
     <select id="history-status">
       <option value="">Any status</option>
       {% for status in statuses %}<option value="{{ status }}">{{ status }}</option>{% endfor %}
     </select>
   </label>
-  <label>Sort by
+  <label for="history-sort">Sort by
     <select id="history-sort">
+      <option value="newest" selected>Newest first</option>
       <option value="id">Run ID (Z–A)</option>
-      <option value="newest">Newest first</option>
       <option value="suite">Suite (A–Z)</option>
       <option value="status">Status (FAIL first)</option>
     </select>
@@ -42,10 +42,10 @@
       </tr>
     </thead>
     <tbody>
-      {% for row in rows|sort(attribute="id", reverse=true, case_sensitive=true) %}
+      {% for row in rows %}
       {% set total = row.counts.values()|sum %}
       <tr data-suite="{{ row.suite }}" data-statuses="{{ row.counts|join(',') }}"
-          data-recency="{{ row.recency }}" data-rank="{{ row.rank }}">
+          data-recency="{{ row.recency }}" data-id-rank="{{ row.id_rank }}" data-rank="{{ row.rank }}">
         <th scope="row">
           <a href="{{ row.id|urlencode }}/index.html">
             {{ total }} scenario{{ 's' if total != 1 }}
@@ -85,7 +85,7 @@
   const rows = Array.from(body.rows);
   const newest = (a, b) => a.dataset.recency - b.dataset.recency;
   const orders = {
-    newest,
+    id: (a, b) => a.dataset.idRank - b.dataset.idRank,
     suite: (a, b) => a.dataset.suite.localeCompare(b.dataset.suite, 'en') || newest(a, b),
     status: (a, b) => a.dataset.rank - b.dataset.rank || newest(a, b)
   };
@@ -96,7 +96,7 @@
                    (status.value && !row.dataset.statuses.split(',').includes(status.value));
       if (!row.hidden) visible++;
     }
-    body.append(...(sort.value === 'id' ? rows : [...rows].sort(orders[sort.value])));
+    body.append(...(sort.value === 'newest' ? rows : [...rows].sort(orders[sort.value])));
     controls.querySelector('output').textContent =
       visible + ' of ' + rows.length + (rows.length === 1 ? ' run' : ' runs');
     document.getElementById('history-empty').hidden = visible !== 0;
@@ -104,7 +104,7 @@
   controls.addEventListener('change', update);
   controls.querySelector('button').addEventListener('click', () => {
     suite.value = status.value = '';
-    sort.value = 'id';
+    sort.value = 'newest';
     update();
     suite.focus();
   });

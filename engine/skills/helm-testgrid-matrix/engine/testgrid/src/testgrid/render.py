@@ -788,7 +788,9 @@ def _result_counts(run: Run) -> dict[str, int]:
 
 
 def _render_history(runs: list[Run], out_dir: Path, page: str) -> Path:
-    # The initial table is ordered by ID. Recency is independent of ID prefixes.
+    # Keep the optional ID sort case-sensitive regardless of browser locale.
+    ids = sorted((run.run_id for run in runs), reverse=True)
+    id_ranks = {run_id: rank for rank, run_id in enumerate(ids)}
     rows = []
     latest_failure = None
     statuses: set[str] = set()
@@ -804,6 +806,7 @@ def _render_history(runs: list[Run], out_dir: Path, page: str) -> Path:
                 "suite": run.suite or "Unspecified",
                 "time": stamp[:19].replace("T", " "),
                 "recency": recency,
+                "id_rank": id_ranks[run_id],
                 "counts": counts,
                 "rank": min((STATUS_RANK.get(s, 99) for s in counts), default=100),
             }

@@ -1,4 +1,4 @@
-"""Run history preserves the ID order but identifies the latest results by UTC."""
+"""Run history defaults to UTC start time and supports descending ID order."""
 
 import re
 from pathlib import Path
@@ -6,6 +6,34 @@ from pathlib import Path
 from testgrid.cli import main
 from testgrid.collect import Run, Scenario
 from testgrid.render import render_index, render_runs
+
+
+def test_history_defaults_to_newest_with_undated_runs_last(tmp_path: Path) -> None:
+    runs = [
+        Run("run-y"),
+        Run("run-b", "2026-06-02T08:00:00Z"),
+        Run("run-z", "invalid"),
+        Run("run-a", "2026-06-02T10:00:00+01:00"),
+        Run("run-c", "2026-06-02T04:00:00-04:00"),
+        Run("run-x"),
+    ]
+    html = render_runs(runs, tmp_path).read_text()
+    assert re.findall(r'href="(run-.)/index.html"', html) == [
+        "run-a",
+        "run-c",
+        "run-b",
+        "run-z",
+        "run-y",
+        "run-x",
+    ]
+    assert html.count("Time unavailable") == 3
+    sort = html.split('<select id="history-sort">')[1].split("</select>")[0]
+    assert sort.strip().startswith('<option value="newest" selected>Newest first</option>')
+    assert sort.count("selected") == 1
+    assert '<option value="id">Run ID (Z–A)</option>' in sort
+    for control, label in (("suite", "Suite"), ("status", "Status"), ("sort", "Sort by")):
+        assert re.search(rf'<label for="history-{control}">{label}\s*<select', html)
+        assert html.count(f'<select id="history-{control}">') == 1
 
 
 def test_history_marks_latest_and_latest_failure_independently(tmp_path: Path) -> None:
@@ -17,10 +45,13 @@ def test_history_marks_latest_and_latest_failure_independently(tmp_path: Path) -
     html = render_runs(runs, tmp_path).read_text()
     assert render_index(runs[::-1], tmp_path).read_text() == html
     rows = html.split("<tbody>")[1].split("</tbody>")[0].split("</tr>")[:-1]
-    assert re.findall(r'href="(run-.)/index.html"', html) == ["run-z", "run-b", "run-a"]
-    assert "Latest failure" in rows[0] and "2026-06-02 12:00:00 UTC" in rows[0]
-    assert "Latest" not in rows[1] and "2026-06-02 11:00:00 UTC" in rows[1]
-    assert ">Latest<" in rows[2] and "2026-06-02 13:00:00 UTC" in rows[2]
+    ids = re.findall(r'href="(run-.)/index.html"', html)
+    assert ids == ["run-a", "run-z", "run-b"]
+    id_ranks = re.findall(r'data-id-rank="(\d+)"', html)
+    assert dict(zip(id_ranks, ids, strict=True)) == {"0": "run-z", "1": "run-b", "2": "run-a"}
+    assert ">Latest<" in rows[0] and "2026-06-02 13:00:00 UTC" in rows[0]
+    assert "Latest failure" in rows[1] and "2026-06-02 12:00:00 UTC" in rows[1]
+    assert "Latest" not in rows[2] and "2026-06-02 11:00:00 UTC" in rows[2]
     assert ">Project<" not in html and ">Chart<" not in html
 
 

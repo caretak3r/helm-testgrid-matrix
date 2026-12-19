@@ -1,0 +1,31 @@
+---
+id: policy-qos-best-effort
+name: "BestEffort Pod QoS under namespace admission controls"
+description: >-
+  Install the chart without resources in a namespace with one BestEffort slot.
+  Verify that only a second BestEffort Pod exceeds the quota.
+category: policy
+integration: resource-quota
+tier: live
+tags: [nightly]
+mechanisms: ["qos:BestEffort", "admission:ResourceQuota"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: raw_manifest
+      path: chart-test/fixtures/policy/qos-best-effort.yaml
+      namespace: sample-best-effort
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample-best-effort
+asserts:
+  - type: pods-ready
+    namespace: sample-best-effort
+  - type: qos-class-enforced
+    namespace: sample-best-effort
+    qos_class: BestEffort
+  - type: smoke-script
+    name: best-effort-admission
+    path: chart-test/assertions/qos-admission.sh

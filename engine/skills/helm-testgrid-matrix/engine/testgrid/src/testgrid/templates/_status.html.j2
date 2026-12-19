@@ -16,3 +16,30 @@
     {{- glyph(status) }}{{ label or status }}{% if count is not none %} · {{ count }}{% endif -%}
   </span>
 {%- endmacro %}
+
+{% macro result_bar(counts) %}
+  {% if counts %}
+  <div class="result-bar" aria-hidden="true">
+    {% for status, count in counts.items() if count %}
+    <span class="{{ status_class(status) }}" style="flex: {{ count }}"></span>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endmacro %}
+
+{% macro count_badges(counts, required=("PASS", "FAIL")) %}
+  {% for status in required %}
+  {{ badge(status, counts.get(status, 0), extra="zero-count" if not counts.get(status) else "") }}
+  {% endfor %}
+  {% for status, count in counts.items() if status not in required %}
+  {{ badge(status, count) }}
+  {% endfor %}
+{% endmacro %}
+
+{% macro catalog_summary(matrix) %}
+  <div class="support-matrix-summary">
+    <strong>{{ "%.1f"|format(matrix.pass_rate_pct) }}% passing ({{ matrix.statuses.PASS }} of {{ matrix.rows|length }})</strong>
+    <span>{{ matrix.run_count }} of {{ matrix.rows|length }} run</span>
+    {{ count_badges(matrix.statuses) }}
+  </div>
+{% endmacro %}

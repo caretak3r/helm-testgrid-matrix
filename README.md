@@ -286,9 +286,10 @@ project, with the consumer winning on conflict:
 served via `helm-testgrid-matrix dashboard`. Consistent top nav bar on all
 pages (Home, Matrix, Runs, Recommendations, Versions).
 
-**Home page** — navigation cards for Support Matrix, Run History,
-Recommendations, and Versions, each showing summary metrics (total
-runs, pass/fail counts, open recommendations, version counts).
+**Home page** — shows the latest run, open recommendations, current
+catalog failures and the five most recent runs. Home and Support Matrix
+show the same pass rate. It counts the scenarios whose latest result is
+PASS and divides by all catalog scenarios, including authored-only ones.
 
 **Support Matrix page** — compare the latest result for each scenario
 with the five most recent runs. The grid lists current failures first.

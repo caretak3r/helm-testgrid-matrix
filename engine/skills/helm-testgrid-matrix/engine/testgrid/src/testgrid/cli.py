@@ -22,15 +22,15 @@ from .render import (
     build_support_matrix,
     check_cluster_status,
     detect_prerequisites,
+    matrix_view,
     render_getting_started,
     render_home,
     render_index,
+    render_matrix_page,
     render_recommendations,
     render_run,
     render_runs,
-    render_support_matrix,
     render_versions,
-    support_matrix_run_counts,
 )
 from .versions import get_resolved_config, load_project_overrides
 
@@ -79,19 +79,14 @@ def cmd_build(args: argparse.Namespace) -> int:
     # f12-5: render support matrix if scenarios_dir is provided.
     # This is rendered even when there are no runs — the matrix shows
     # all catalog scenarios with UNTESTED/AUTHORED status.
-    pass_rate_pct = 0.0
+    matrix = None
     if scenarios_dir and scenarios_dir.is_dir():
-        sm_path = render_support_matrix(
-            scenarios_dir=scenarios_dir,
-            reports_dir=reports if reports.is_dir() else None,
-            runs=all_runs,
-            out_dir=out,
+        catalog = build_support_matrix(
+            scenarios_dir, reports if reports.is_dir() else None, all_runs, out / "catalog"
         )
+        matrix = matrix_view(catalog, all_runs)
+        sm_path = render_matrix_page(matrix, all_runs, out)
         print(f"  {'support-matrix':30s}  →  {sm_path}")
-        # Compute the scenario pass rate for the home page from the support-matrix output.
-        pass_rate_pct = _compute_pass_rate_pct(
-            scenarios_dir, reports if reports.is_dir() else None, all_runs
-        )
 
     # f3-1: Generate recommendations from FAIL scenario results across all runs.
     existing_recs = load_recommendations(reports)
@@ -121,12 +116,12 @@ def cmd_build(args: argparse.Namespace) -> int:
     # f1-1: render home page as the new landing page.
     summary = HomeSummary(
         run_count=len(all_runs),
-        pass_rate_pct=pass_rate_pct,
+        pass_rate_pct=matrix.pass_rate_pct if matrix else 0.0,
         open_rec_count=open_rec_count,
         fixed_rec_count=fixed_rec_count,
         version_status=version_status,
     )
-    home_path = render_home(summary, out)
+    home_path = render_home(summary, out, runs=all_runs, matrix=matrix)
     print(f"  {'home':30s}  →  {home_path}")
 
     # Render recommendations page with recommendation data.
@@ -200,11 +195,7 @@ def _compute_pass_rate_pct(
         catalog_dist = Path(tmp) / "catalog"
         matrix = build_support_matrix(scenarios_dir, reports_dir, runs, catalog_dist)
 
-    all_entries = [e for entries in matrix.values() for e in entries]
-    counts = support_matrix_run_counts(all_entries)
-    if len(all_entries) == 0:
-        return 0.0
-    return round(counts.get("PASS", 0) / len(all_entries) * 100, 1)
+    return matrix_view(matrix, runs).pass_rate_pct
 
 
 def cmd_catalog(args: argparse.Namespace) -> int:

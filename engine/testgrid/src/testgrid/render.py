@@ -12,7 +12,6 @@ import re
 import shutil
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +20,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 
 from .catalog import NOT_YET_RUN, generate_catalog
 from .collect import CLOUD_PROVIDERS, STATUS_RANK, Run, Scenario
+from .recommendations import latest_scenario_statuses, run_order
 from .versions import (
     build_version_rows,
     get_resolved_config,
@@ -788,17 +788,55 @@ class HomeSummary:
     """
 
 
-def render_home(summary: HomeSummary, out_dir: Path) -> Path:
-    """Render the landing page as ``home.html``.
-
-    Produces a page with four navigation cards (Support Matrix, Run History,
-    Recommendations, Versions), each showing a summary metric derived from
-    *summary*.
-    """
+def render_home(
+    summary: HomeSummary,
+    out_dir: Path,
+    *,
+    runs: list[Run] | None = None,
+    matrix: MatrixView | None = None,
+) -> Path:
+    """Render run health separately from the latest result per catalog scenario."""
     env = _make_env()
     tpl = env.get_template("home.html.j2")
     out_dir.mkdir(parents=True, exist_ok=True)
+    ordered = sorted(runs or [], key=run_order, reverse=True)
+    history = []
+    for run in ordered[:5]:
+        stamp, run_id = run_order(run)
+        # Keep bar segments in the same order when scenario names change.
+        totals = run.status_counts
+        counts = {s: totals[s] for s in STATUS_CSS if s in totals}
+        # UNKNOWN is not ranked by the collector. Never turn a mixed run green.
+        verdict = rollup_status(run.scenarios)
+        if verdict == "PASS" and "UNKNOWN" in counts:
+            verdict = "UNKNOWN"
+        history.append(
+            {
+                "id": run_id,
+                "linked": (out_dir / run_id / "index.html").is_file(),
+                "time": stamp[:16].replace("T", " "),
+                "counts": counts,
+                "verdict": verdict,
+                "total": len(run.scenarios),
+            }
+        )
+    # A small passing run can leave failures from other suites unresolved.
+    failed = {e.scenario_id for e, status in matrix.rows if status == "FAIL"} if matrix else set()
+    failures: list[tuple[str, str, bool]] = []
+    for run in ordered:
+        if not failed or len(failures) == 4:
+            break
+        linked = (out_dir / run.run_id / "index.html").is_file()
+        for scenario in run.scenarios:
+            if scenario.id in failed:
+                failed.remove(scenario.id)
+                failures.append((scenario.id, run.run_id, linked))
+                if len(failures) == 4:
+                    break
     html = tpl.render(
+        matrix=matrix,
+        history=history,
+        failures=failures,
         run_count=summary.run_count,
         pass_rate_pct=summary.pass_rate_pct,
         open_rec_count=summary.open_rec_count,
@@ -1012,17 +1050,6 @@ class SupportMatrixEntry:
         return self.status
 
 
-def _matrix_run_order(run: Run) -> tuple[str, str]:
-    """Compare quoted ISO times and YAML datetime strings on the same UTC clock."""
-    try:
-        stamp = datetime.fromisoformat(run.timestamp_utc or "")
-    except ValueError:
-        return "", run.run_id
-    if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=UTC)
-    return stamp.astimezone(UTC).isoformat(timespec="microseconds"), run.run_id
-
-
 def _resolve_scenario_status(
     scenario_id: str,
     runs: list[Run],
@@ -1031,12 +1058,7 @@ def _resolve_scenario_status(
 
     Returns ``"UNTESTED"`` when no run contains the scenario.
     """
-    latest_status = "UNTESTED"
-    for run in sorted(runs, key=_matrix_run_order):
-        for s in run.scenarios:
-            if s.id == scenario_id:
-                latest_status = s.status
-    return latest_status
+    return latest_scenario_statuses(runs).get(scenario_id, "UNTESTED")
 
 
 def _copy_catalog_scenario_yaml(
@@ -1105,6 +1127,7 @@ def build_support_matrix(
     """
     catalog_dist_dir.mkdir(parents=True, exist_ok=True)
     catalog = generate_catalog(scenarios_dir, reports_dir=reports_dir)
+    latest = latest_scenario_statuses(runs)
 
     matrix: dict[str, list[SupportMatrixEntry]] = {}
     for category, integrations in catalog.items():
@@ -1132,7 +1155,7 @@ def build_support_matrix(
                             is_authored = True
 
                 # Resolve status from latest run.
-                raw_status = _resolve_scenario_status(scenario_id, runs)
+                raw_status = latest.get(scenario_id, "UNTESTED")
                 status = "AUTHORED" if is_authored else raw_status
 
                 # Copy scenario YAML and overrides into dist tree.
@@ -1184,28 +1207,29 @@ def support_matrix_run_counts(
     """
     counts: dict[str, int] = {"run": 0, "PASS": 0, "FAIL": 0}
     for e in entries:
-        if e.is_authored_only:
+        if e.display_status == "AUTHORED":
             continue
-        if e.status not in ("UNTESTED",):
+        if e.status not in ("UNTESTED", "NOT RUN"):
             counts["run"] += 1
         if e.status in STATUS_RANK:
             counts[e.status] = counts.get(e.status, 0) + 1
     return counts
 
 
-def render_support_matrix(
-    scenarios_dir: Path,
-    reports_dir: Path | None,
-    runs: list[Run],
-    out_dir: Path,
-) -> Path:
-    """Render the support-matrix page into *out_dir*.
+@dataclass
+class MatrixView:
+    """The same latest verdicts and catalog denominator for Home and Matrix."""
 
-    Returns the path to the written ``support-matrix.html``.
-    """
-    catalog_dist_dir = out_dir / "catalog"
-    matrix = build_support_matrix(scenarios_dir, reports_dir, runs, catalog_dist_dir)
+    rows: list[tuple[SupportMatrixEntry, str]]
+    statuses: Counter[str]
+    run_count: int
 
+    @property
+    def pass_rate_pct(self) -> float:
+        return round(self.statuses["PASS"] / len(self.rows) * 100, 1) if self.rows else 0.0
+
+
+def matrix_view(matrix: dict[str, list[SupportMatrixEntry]], runs: list[Run]) -> MatrixView:
     # Keep the catalog order within each group. A failure in an older run
     # must not move a recovered scenario into the current failures.
     entries = [entry for group in matrix.values() for entry in group]
@@ -1215,15 +1239,33 @@ def render_support_matrix(
         (
             entry,
             "NOT RUN"
-            if entry.scenario_id not in reported and not entry.is_authored_only
+            if entry.display_status == "UNTESTED" and entry.scenario_id not in reported
             else entry.display_status,
         )
         for entry in entries
     ]
+    return MatrixView(
+        rows, Counter(status for _, status in rows), support_matrix_run_counts(entries)["run"]
+    )
+
+
+def render_support_matrix(
+    scenarios_dir: Path,
+    reports_dir: Path | None,
+    runs: list[Run],
+    out_dir: Path,
+) -> Path:
+    """Build and render a standalone support matrix."""
+    matrix = build_support_matrix(scenarios_dir, reports_dir, runs, out_dir / "catalog")
+    return render_matrix_page(matrix_view(matrix, runs), runs, out_dir)
+
+
+def render_matrix_page(matrix: MatrixView, runs: list[Run], out_dir: Path) -> Path:
+    """Render a prepared matrix so the build can reuse it on Home."""
     # Bound the width of the comparison, never the search for the latest result.
     history = []
-    for run in sorted(runs, key=_matrix_run_order, reverse=True)[:5]:
-        stamp, run_id = _matrix_run_order(run)
+    for run in sorted(runs, key=run_order, reverse=True)[:5]:
+        stamp, run_id = run_order(run)
         history.append(
             {
                 "id": run_id,
@@ -1237,12 +1279,12 @@ def render_support_matrix(
     env = _make_env()
     tpl = env.get_template("support_matrix.html.j2")
     html = tpl.render(
-        rows=rows,
+        matrix=matrix,
+        rows=matrix.rows,
         history=history,
         run_count=len(runs),
-        tiers=sorted({entry.tier for entry in entries if entry.tier}),
-        statuses=Counter(status for _, status in rows),
-        global_counts=support_matrix_run_counts(entries),
+        tiers=sorted({entry.tier for entry, _ in matrix.rows if entry.tier}),
+        statuses=matrix.statuses,
         active_page="matrix",
         base_path="",
     )

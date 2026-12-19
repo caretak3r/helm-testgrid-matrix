@@ -1,19 +1,12 @@
 {% extends "_page.html.j2" %}
-{% from "_status.html.j2" import badge, glyph %}
+{% from "_status.html.j2" import badge, glyph, catalog_summary %}
 {% set page_title = "Support Matrix" %}
 
 {% block content %}
 {% if rows %}
 <section class="support-matrix" aria-label="Scenario coverage">
   <div class="sm-toolbar">
-    <div class="support-matrix-summary">
-      <strong>{{ global_counts.run }} of {{ rows|length }} run</strong>
-      {{ badge("PASS", global_counts.PASS) }}
-      {{ badge("FAIL", global_counts.FAIL) }}
-      {% for status, count in statuses.items() if status not in ("PASS", "FAIL") %}
-      {{ badge(status, count) }}
-      {% endfor %}
-    </div>
+    {{ catalog_summary(matrix) }}
     <div class="sm-filters" role="search" aria-label="Filter scenarios" hidden>
       <input id="sm-search" type="search" aria-label="Search scenarios" placeholder="Search scenarios">
       <select id="sm-status" aria-label="Latest status">

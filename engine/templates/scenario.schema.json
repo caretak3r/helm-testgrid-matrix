@@ -4,11 +4,17 @@
   "title": "helm-testgrid-matrix scenario",
   "description": "One customer-shaped cluster + product chart + assertions. Path fields are resolved relative to the consumer project root (the dir containing helm-testgrid-matrix.yaml).",
   "type": "object",
-  "required": ["id", "cluster", "product", "asserts"],
-  "not": {
-    "type": "object",
-    "required": ["capability", "integration"],
-    "description": "capability and integration are mutually exclusive — a scenario must have one or neither, never both."
+  "required": ["id", "product", "asserts"],
+  "if": {
+    "description": "Scenarios without pack references must supply their own cluster and assertions.",
+    "properties": {
+      "capabilities": { "maxItems": 0 },
+      "configurations": { "maxItems": 0 }
+    }
+  },
+  "then": {
+    "required": ["cluster"],
+    "properties": { "asserts": { "minItems": 1 } }
   },
   "additionalProperties": false,
   "properties": {
@@ -90,7 +96,6 @@
     },
     "asserts": {
       "type": "array",
-      "minItems": 1,
       "items": { "$ref": "#/$defs/assertion" }
     },
     "tags": {
@@ -102,13 +107,25 @@
       "type": "string",
       "description": "Library taxonomy category (e.g. networking, gateway-api, service-mesh, certificates, storage, capability, cloud-native). Drives catalog grouping and support-matrix placement."
     },
+    "capabilities": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pack_ref" },
+      "description": "Ordered capability packs, e.g. certificates/cert-manager."
+    },
+    "configurations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pack_ref" },
+      "description": "Ordered configuration packs, e.g. security-context/restricted."
+    },
     "capability": {
       "type": "string",
-      "description": "Chart capability/compliance test name (e.g. label-all-objects, scheme-enforced). Mutually exclusive with 'integration' at the scenario level — one or the other (or neither)."
+      "deprecated": true,
+      "description": "Deprecated v1 alias for a single configuration. Use configurations for pack references."
     },
     "integration": {
       "type": "string",
-      "description": "Integration target name (e.g. cert-manager, traefik, istio). Mutually exclusive with 'capability' at the scenario level — one or the other (or neither)."
+      "deprecated": true,
+      "description": "Deprecated v1 alias for a single capability. Use capabilities for pack references."
     },
     "tier": {
       "enum": ["live", "authored-only", "capability"],
@@ -132,6 +149,18 @@
     }
   },
   "$defs": {
+    "pack_ref": {
+      "type": "object",
+      "required": ["ref"],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "Pack identifier in category/name form.",
+          "pattern": "^(?!.*[\\r\\n])[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$"
+        }
+      }
+    },
     "route_name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
     "preinstall_item": {
       "type": "object",

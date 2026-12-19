@@ -90,6 +90,8 @@ _interrupted=0
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 . "$SCRIPT_DIR/lib/redact-secrets.sh"
+. "$SCRIPT_DIR/lib/scenario-packs.sh"
+require_resolved_packs "$SCENARIO"
 
 # Resolve PROJECT_DIR (same logic as apply-scenario.sh; could share but keep
 # explicit for greppability).

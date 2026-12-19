@@ -2,6 +2,16 @@
 {% from "_status.html.j2" import badge, glyph, catalog_summary, empty_catalog %}
 {% set page_title = "Support Matrix" %}
 
+{% macro verdict(status, scenario_id, run_id, latest=false) %}
+  {% set linked = status == "FAIL" and run_id %}
+  {% if linked %}
+  <a class="sm-failure" href="{{ run_id|urlencode }}/index.html#{{ scenario_id|urlencode }}"
+     aria-label="{% if latest %}Latest {% endif %}FAIL for {{ scenario_id }} in {{ run_id }}">
+  {% endif %}
+  {% if latest %}{{ badge(status) }}{% else %}{{ glyph(status) }} {{ status }}{% endif %}
+  {% if linked %}</a>{% endif %}
+{% endmacro %}
+
 {% block content %}
 {% if matrix and matrix.rows %}
 <section class="support-matrix" aria-label="Scenario coverage">
@@ -27,7 +37,7 @@
     {% if history %}
     Latest uses each scenario’s most recent report.
     {% if run_count > history|length %}The grid shows the newest {{ history|length }} of {{ run_count }} runs.{% endif %}
-    A dash means the scenario was absent from that run.
+    A dash means no report for that scenario. Select a linked FAIL to see why it failed.
     {% else %}
     No runs yet. <a href="getting-started.html">Run your first test</a> to see results here.
     {% endif %}
@@ -69,13 +79,13 @@
               </div>
             </details>
           </th>
-          <td>{{ badge(status) }}</td>
+          <td>{{ verdict(status, entry.scenario_id, latest_failures.get(entry.scenario_id), latest=true) }}</td>
           {% for column in history %}
           {% set result = column.results.get(entry.scenario_id) %}
           {% if result %}
           {% set result = "AUTHORED" if entry.is_authored_only else result %}
           <td class="sm-result {{ status_class(result) }}" title="{{ column.id }} · {{ result }}">
-            {{ glyph(result) }} {{ result }}
+            {{ verdict(result, entry.scenario_id, column.id if column.linked else none) }}
           </td>
           {% else %}
           <td class="sm-absent"><span aria-hidden="true">—</span><span class="sr-only">Absent from run</span></td>

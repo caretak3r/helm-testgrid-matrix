@@ -455,6 +455,16 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 .sm-info a { margin-right: 0.5rem; }
 .sm-table .badge { padding-block: 0.0625rem; min-width: 5rem; }
 .sm-result { color: var(--status-color); font-weight: 650; font-size: 0.75rem; white-space: nowrap; }
+.sm-failure {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 1.4375rem;
+  color: inherit;
+}
+.sm-result .sm-failure, .sm-failure .badge { text-decoration: underline; text-underline-offset: 0.125em; }
+.sm-table .sm-failure:focus-visible { outline-offset: -1px; }
 .sm-absent { color: var(--text-muted); }
 .sm-row[data-status="FAIL"] .row-head { box-shadow: inset 3px 0 var(--fail); }
 .sm-row:is(:hover, :focus-within) > :is(th.row-head, td) { background: #edf4ff; }

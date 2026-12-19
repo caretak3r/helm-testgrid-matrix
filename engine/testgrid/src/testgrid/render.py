@@ -866,6 +866,23 @@ class HomeSummary:
     """
 
 
+def _catalog_failures(
+    matrix: MatrixView | None, newest_first: list[Run], out_dir: Path
+) -> list[tuple[str, str, bool]]:
+    """Find each current failure's run, even outside the five visible columns."""
+    failed = {e.scenario_id for e, status in matrix.rows if status == "FAIL"} if matrix else set()
+    failures = []
+    for run in newest_first:
+        if not failed:
+            break
+        linked = (out_dir / run.run_id / "index.html").is_file()
+        for scenario in run.scenarios:
+            if scenario.id in failed:
+                failed.remove(scenario.id)
+                failures.append((scenario.id, run.run_id, linked))
+    return failures
+
+
 def render_home(
     summary: HomeSummary,
     out_dir: Path,
@@ -896,23 +913,10 @@ def render_home(
                 "total": len(run.scenarios),
             }
         )
-    # A small passing run can leave failures from other suites unresolved.
-    failed = {e.scenario_id for e, status in matrix.rows if status == "FAIL"} if matrix else set()
-    failures: list[tuple[str, str, bool]] = []
-    for run in ordered:
-        if not failed or len(failures) == 4:
-            break
-        linked = (out_dir / run.run_id / "index.html").is_file()
-        for scenario in run.scenarios:
-            if scenario.id in failed:
-                failed.remove(scenario.id)
-                failures.append((scenario.id, run.run_id, linked))
-                if len(failures) == 4:
-                    break
     html = tpl.render(
         matrix=matrix,
         history=history,
-        failures=failures,
+        failures=_catalog_failures(matrix, ordered, out_dir)[:4],
         run_count=summary.run_count,
         pass_rate_pct=summary.pass_rate_pct,
         open_rec_count=summary.open_rec_count,
@@ -1373,8 +1377,12 @@ def render_support_matrix(
 def render_matrix_page(matrix: MatrixView | None, runs: list[Run], out_dir: Path) -> Path:
     """Render the shared catalog view. None means the directory was unavailable."""
     # Bound the width of the comparison, never the search for the latest result.
+    ordered = sorted(runs, key=run_order, reverse=True)
+    latest_failures = {
+        sid: run_id for sid, run_id, linked in _catalog_failures(matrix, ordered, out_dir) if linked
+    }
     history = []
-    for run in sorted(runs, key=run_order, reverse=True)[:5]:
+    for run in ordered[:5]:
         stamp, run_id = run_order(run)
         history.append(
             {
@@ -1391,6 +1399,7 @@ def render_matrix_page(matrix: MatrixView | None, runs: list[Run], out_dir: Path
     html = tpl.render(
         matrix=matrix,
         history=history,
+        latest_failures=latest_failures,
         run_count=len(runs),
         tiers=sorted({entry.tier for entry, _ in matrix.rows if entry.tier}) if matrix else [],
         active_page="matrix",

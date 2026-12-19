@@ -14,7 +14,7 @@ Loop (observable behavior):
      cannot depend on an earlier scenario. This is slower: one cluster
      start for each run. With --shared-cluster, the first scenario makes
      the cluster (with its settings) and all scenarios share it. This is
-     faster, but a result can depend on an earlier scenario.
+     faster with weaker isolation. dispatch-swarm.sh --run uses a fresh cluster per scenario.
   3. Discover scenarios for --suite or all.
   4. Per scenario in catalog order:
      a. Run via run-scenario.sh (on the shared cluster with --shared-cluster).
@@ -49,7 +49,7 @@ import yaml
 from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
 from helm_testgrid_matrix.commands.fix_cmd import (
     append_history_entry,
-    apply_llm_suggestion,
+    apply_fix_attempt,
     call_llm,
     update_recommendation_status,
     write_fix_prompt_file,
@@ -68,7 +68,7 @@ from helm_testgrid_matrix.commands.verdict import (
     result_dirs,
     scenario_id_of,
 )
-from testgrid.recommendations import chart_path_from_scenario_file
+from testgrid.recommendations import chart_path_from_scenario_file, fence_untrusted
 
 # ── Error helpers ───────────────────────────────────────────────────────────
 
@@ -251,18 +251,25 @@ def _rebuild_dashboard(reports_dir: Path, project_dir: Path) -> None:
         _debug(f"Dashboard rebuild failed: {exc}; continuing")
 
 
-# ── Helper utilities ─────────────────────────────────────────────────────────
+# ── Fix prompt from the current scenario result ──────────────────────────────
 
 
-# ── Recommendation generation (reuses testgrid.recommendations) ──────────────
-
-
-def _generate_fix_prompt_text(scenario_id: str) -> str:
-    """Generate a fix prompt text for a scenario failure."""
+def _generate_fix_prompt_text(scenario_id: str, result_path: Path | None) -> str:
+    """Include a bounded tail of the failing result as untrusted evidence."""
+    evidence = "No scenario result available."
+    if result_path is not None:
+        try:
+            with result_path.open("rb") as stream:
+                size = stream.seek(0, os.SEEK_END)
+                stream.seek(max(0, size - 4000))
+                evidence = fence_untrusted(stream.read(4000).decode("utf-8", errors="replace"))
+        except OSError as exc:
+            _debug(f"Cannot read scenario evidence: {exc}")
     return (
         f"# Fix Recommendation: {scenario_id}\n\n"
         f"**Scenario:** `{scenario_id}`\n"
         f"**Category:** chart-fix\n\n"
+        f"## Failure evidence\n\n{evidence}\n\n"
         f"## Suggested Fix\n\n"
         f"Modify the chart templates to resolve the failure in scenario `{scenario_id}`.\n"
         f"Only modify files under the chart directory.\n"
@@ -292,6 +299,8 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
     run-scenario.sh run brings up its own cluster with the scenario settings.
     By default (*isolate*) each scenario run (and each fix-loop re-run) gets
     its own cluster; with ``isolate=False`` all scenarios share one cluster.
+    The test loop applies checked suggestions autonomously. Only the standalone
+    fix command supports stopping for approval.
 
     Exit codes: 0 when every scenario ended PASS, SKIP or (cloud) AUTHORED;
     1 when any scenario ended FAIL, INTERRUPTED or without a result.yaml
@@ -458,21 +467,25 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                     # Prepare fix prompt
                     rec_id = f"rec-{scenario_name}"
                     chart_rel = chart_path_from_scenario_file(scenario)
-                    write_fix_prompt_file(
-                        reports_dir=resolved_reports,
-                        rec_id=rec_id,
-                        rec_data={"fix_prompt": _generate_fix_prompt_text(scenario_name)},
-                        scenario_path=scenario_name,
-                        chart_path=chart_rel,
-                    )
-
-                    chart_dir = resolved_project / chart_rel
+                    chart_dir = (resolved_project / chart_rel).resolve()
 
                     for attempt in range(1, max_fix_attempts + 1):
                         print(f"    Fix attempt {attempt}/{max_fix_attempts}...")
+                        if not chart_dir.is_relative_to(resolved_project):
+                            print(f"    Chart path escapes project dir: {chart_rel}")
+                            break
 
-                        # Generate fix prompt and invoke LLM
-                        fix_prompt = _generate_fix_prompt_text(scenario_name)
+                        # Use the same fresh result as the verdict, including after a retry.
+                        current = [p for p in result_dirs(run_dir, sid) if p not in prior_runs]
+                        result_path = current[-1] / "result.yaml" if current else None
+                        fix_prompt = _generate_fix_prompt_text(scenario_name, result_path)
+                        write_fix_prompt_file(
+                            reports_dir=resolved_reports,
+                            rec_id=rec_id,
+                            rec_data={"fix_prompt": fix_prompt},
+                            scenario_path=scenario_name,
+                            chart_path=chart_rel,
+                        )
 
                         try:
                             llm_output = call_llm(fix_prompt, timeout=120)
@@ -484,12 +497,16 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                             )
                             break
 
-                        # Apply suggestion
-                        try:
-                            diff = apply_llm_suggestion(chart_dir, llm_output)
-                        except ValueError as exc:
-                            print(f"    ⚠ Chart edit rejected: {exc}")
-                            diff = ""
+                        applied = apply_fix_attempt(
+                            chart_dir=chart_dir,
+                            llm_output=llm_output,
+                            reports_dir=resolved_reports,
+                            rec_id=rec_id,
+                            prompt_used=fix_prompt,
+                        )
+                        if applied is None:
+                            continue
+                        diff, notes = applied
 
                         # Re-run scenario (exit code no longer used for verdict)
                         print(f"    Re-running {scenario_name}...")
@@ -518,6 +535,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                                 diff=diff,
                                 re_run_status=rerun_verdict,
                                 result="fixed" if rerun_verdict == "PASS" else "open",
+                                notes=notes,
                             )
                         except Exception as exc:
                             _debug(f"Failed to append history entry: {exc}")

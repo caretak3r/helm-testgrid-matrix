@@ -22,6 +22,8 @@ Options:
   --help     Show this usage banner and exit
   --dry-run  Resolve scenarios only; print matched ids and exit 0
              without creating run directories or dispatching agents
+  --porcelain  Requires --dry-run. Stable output for scripts: one
+               id<TAB>absolute-path per resolved scenario, nothing else on stdout.
   --run      Execute each matched scenario via run-scenario.sh after
              creating the run directory structure. Scenarios are run
              sequentially with KEEP_CLUSTER=0 / KEEP_ON_FAILURE=0 so
@@ -60,12 +62,14 @@ esac
 
 # ---- Parse flags from any argument position ----
 _DRY_RUN=0
+_PORCELAIN=0
 _EXECUTE_RUN=0
 _CLOUD_NATIVE_FLAG=0
 _args=()
 for _a in "$@"; do
   case "$_a" in
     --dry-run) _DRY_RUN=1 ;;
+    --porcelain) _PORCELAIN=1 ;;
     --run)     _EXECUTE_RUN=1 ;;
     --include-cloud-native) _CLOUD_NATIVE_FLAG=1 ;;
     --*)       echo "ERROR: unknown option: $_a" >&2; exit 2 ;;
@@ -73,6 +77,10 @@ for _a in "$@"; do
   esac
 done
 set -- "${_args[@]}"
+if [ "$_PORCELAIN" -eq 1 ] && [ "$_DRY_RUN" -eq 0 ]; then
+  echo "ERROR: --porcelain requires --dry-run" >&2
+  exit 1
+fi
 [ "$_CLOUD_NATIVE_FLAG" -eq 1 ] && export CTS_INCLUDE_CLOUD_NATIVE=1
 
 # ---- Bash version preflight (VAL-ENGINE-039) ----
@@ -103,6 +111,7 @@ TEMPLATE="$ENGINE_DIR/templates/agent-brief.md.tmpl"
 
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
+. "$SCRIPT_DIR/lib/result-emit.sh"
 
 export CLUSTER_NAME
 
@@ -134,6 +143,12 @@ SCEN_DIR="$PROJECT_DIR/$SCEN_REL"
 # CTS_SCENARIOS (from CLI wrapper) takes precedence over both paths:
 # newline-separated list of absolute scenario file paths.
 
+_dispatch_progress() {
+  if [ "$_PORCELAIN" -eq 0 ]; then
+    echo "$1"
+  fi
+}
+
 if [ -n "${CTS_SCENARIOS:-}" ]; then
   # ── CTS_SCENARIOS provided (CLI --scenario / --integration / --all) ────
   MATCHED=()
@@ -145,7 +160,7 @@ if [ -n "${CTS_SCENARIOS:-}" ]; then
     echo "ERROR: CTS_SCENARIOS was set but empty" >&2
     exit 1
   fi
-  echo "==> CLI provided $COUNT scenario(s); dispatching to $NUM_AGENTS agent(s)"
+  _dispatch_progress "==> CLI provided $COUNT scenario(s); dispatching to $NUM_AGENTS agent(s)"
 elif [ "$SUITE" = "all" ]; then
   # ── Suite "all": enumerate every YAML recursively (VAL-CAT-002) ────────
   ALL_FILES=()
@@ -177,7 +192,7 @@ elif [ "$SUITE" = "all" ]; then
     echo "ERROR: no runnable scenarios found under $SCEN_DIR (after filtering authored-only)" >&2
     exit 1
   fi
-  echo "==> Suite 'all' matched $COUNT scenario(s) (recursive walk); dispatching to $NUM_AGENTS agent(s)"
+  _dispatch_progress "==> Suite 'all' matched $COUNT scenario(s) (recursive walk); dispatching to $NUM_AGENTS agent(s)"
 else
   # ── Regular suite: tag-based filtering ─────────────────────────────────
   TAG_FILTER=$(yq -o=json ".suites.\"$SUITE\".tag_filter // []" "$CONFIG")
@@ -205,7 +220,7 @@ else
     echo "ERROR: no scenarios matched suite '$SUITE' (tag_filter=$TAG_FILTER)" >&2
     exit 1
   fi
-  echo "==> Suite '$SUITE' matched $COUNT scenario(s); dispatching to $NUM_AGENTS agent(s)"
+  _dispatch_progress "==> Suite '$SUITE' matched $COUNT scenario(s); dispatching to $NUM_AGENTS agent(s)"
 fi
 
 # ---- Cloud-native authored-only guard (VAL-CLOUD-012) ----
@@ -257,18 +272,23 @@ if [ "$COUNT" -eq 0 ]; then
   exit 0
 fi
 
-echo "==> $COUNT local-backend scenario(s) will be dispatched."
+_dispatch_progress "==> $COUNT local-backend scenario(s) will be dispatched."
 
 # ---- Dry-run: print matched scenario ids and exit 0 ----
 # (VAL-CLOUDX-009) Under --dry-run, only the resolved scenario list is printed;
 # no run directories, briefs, or cluster operations are created.
 if [ "$_DRY_RUN" -eq 1 ]; then
-  echo "==> --dry-run: resolved $COUNT scenario(s):"
+  _dispatch_progress "==> --dry-run: resolved $COUNT scenario(s):"
   for f in "${MATCHED[@]}"; do
     _sid=$(yq '.id' "$f")
-    echo "  $_sid  ($f)"
+    if [ "$_PORCELAIN" -eq 1 ]; then
+      [[ $f == /* ]] || f="$PWD/$f"
+      printf '%s\t%s\n' "$_sid" "$f"
+    else
+      echo "  $_sid  ($f)"
+    fi
   done
-  echo "==> --dry-run complete; no dispatch performed."
+  _dispatch_progress "==> --dry-run complete; no dispatch performed."
   exit 0
 fi
 
@@ -547,30 +567,12 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
   }
   trap _exec_cleanup INT TERM
 
-  # Write (or refresh) the run-level result.yaml with the current counters.
-  # Called after every scenario so the dashboard sees live progress mid-run.
-  # The format is byte-compatible with the prior final-only write so collect.py
-  # parses it unchanged.  total: always reflects COUNT (the full planned count)
-  # so the dashboard can display "X of COUNT done". Written to a tmp file and
-  # renamed so the --watch poller never reads a half-written file.
+  # Publish each snapshot atomically. The dashboard needs the full planned
+  # count even while only a subset of scenarios has finished.
   _write_run_result_yaml() {
-    {
-      echo "run_id: $_dispatch_run_id"
-      echo "suite: $SUITE"
-      echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-      echo "total: $COUNT"
-      echo "pass: $_RUN_PASS"
-      echo "fail: $_RUN_FAIL"
-      echo "skip: $_RUN_SKIP"
-      echo "scenarios:"
-      for entry in "${_SCENARIO_RESULTS[@]}"; do
-        _e_id="${entry%%=*}"
-        _e_status="${entry#*=}"
-        echo "  - id: $_e_id"
-        echo "    status: $_e_status"
-      done
-    } > "$RUN_DIR/result.yaml.tmp.$$"
-    mv -f "$RUN_DIR/result.yaml.tmp.$$" "$RUN_DIR/result.yaml"
+    local IFS=$'\n'
+    result_write_run_summary "$RUN_DIR/result.yaml" "$_dispatch_run_id" "$SUITE" \
+      "$COUNT" "$_RUN_PASS" "$_RUN_FAIL" "$_RUN_SKIP" "${_SCENARIO_RESULTS[*]-}"
   }
 
   for f in "${MATCHED[@]}"; do
@@ -585,14 +587,7 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
         # collect.py read as the row's note.
         _auth_dir="$RUN_DIR/scenario-${_sid}-$(date -u +%Y%m%d-%H%M%S)"
         mkdir -p "$_auth_dir"
-        {
-          echo "scenario_id: $_sid"
-          echo "provider: $_sprov"
-          echo "status: AUTHORED"
-          echo "fail_msg: \"authored-only provider $_sprov; not executed\""
-          echo "asserts: []"
-        } > "$_auth_dir/result.yaml.tmp.$$"
-        mv -f "$_auth_dir/result.yaml.tmp.$$" "$_auth_dir/result.yaml"
+        result_write_authored "$_auth_dir/result.yaml" "$_sid" "$_sprov"
         _scen_status="AUTHORED"
         _RUN_SKIP=$((_RUN_SKIP + 1))
         _SCENARIO_RESULTS+=("${_sid}=AUTHORED")
@@ -637,10 +632,8 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
       | grep -E "/scenario-${_sid}-[0-9]{8}-[0-9]{6}(-[0-9]+)?\$" | sort | tail -1 || true)
 
     if [ -n "$_scen_result_dir" ] && [ -f "$_scen_result_dir/result.yaml" ]; then
-      # Use grep for status extraction — some result.yaml have multi-line
-      # notes that confuse yq's YAML parser (VAL-ENGINE-034)
-      _scen_status=$(grep -E '^status:' "$_scen_result_dir/result.yaml" 2>/dev/null | head -1 | sed 's/^status:[[:space:]]*//' || echo "")
-      if [ -z "$_scen_status" ]; then
+      _scen_status=$(yq '.status // ""' "$_scen_result_dir/result.yaml") || _scen_status=""
+      if [ -z "$_scen_status" ] || ! _result_validate_status "$_scen_status"; then
         _scen_status="FAIL"
       fi
     else

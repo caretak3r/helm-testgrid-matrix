@@ -101,16 +101,32 @@ while IFS= read -r f; do
   SCENARIOS+=("$f")
 done < <(find "$SEARCH_ROOT" -type f \( -name "*.yaml" -o -name "*.yml" \) -path '*/scenarios/*' | sort)
 
-if [ ${#SCENARIOS[@]} -eq 0 ]; then
-  echo "WARN: no scenario YAMLs found under $SEARCH_ROOT" >&2
-  exit 0
-fi
-
-echo "==> Sweeping ${#SCENARIOS[@]} scenario(s) against $SCHEMA"
-
 PASS=0
 FAIL=0
 FAILS=()
+
+# A sweep can cover several projects or start inside one scenario directory.
+# Validate each project's optional map once, including a root with no scenarios.
+declare -A SEEN_MAPS=()
+for f in "$SEARCH_ROOT/." "${SCENARIOS[@]}"; do
+  values_map="$(find_project_dir "$f")/chart-test/values-map.yaml"
+  [ -f "$values_map" ] && [ -z "${SEEN_MAPS[$values_map]:-}" ] || continue
+  SEEN_MAPS["$values_map"]=1
+  if check-jsonschema --schemafile "$ENGINE_DIR/templates/values-map.schema.json" "$values_map"; then
+    echo "  OK: $values_map"
+  else
+    echo "  FAIL: $values_map" >&2
+    FAIL=$((FAIL + 1))
+    FAILS+=("$values_map")
+  fi
+done
+
+if [ ${#SCENARIOS[@]} -eq 0 ]; then
+  echo "WARN: no scenario YAMLs found under $SEARCH_ROOT" >&2
+  exit "$FAIL"
+fi
+
+echo "==> Sweeping ${#SCENARIOS[@]} scenario(s) against $SCHEMA"
 
 for f in "${SCENARIOS[@]}"; do
   rel="${f#"$ROOT_DIR"/}"

@@ -9,7 +9,7 @@ Flow:
   1. Read ``reports/fixes/<rec-id>/.fix-prompt.json``
   2. Resolve ``CTS_LLM_CMD`` (or discover ``droid`` on PATH)
   3. Invoke LLM with the fix prompt as stdin input
-  4. Apply the LLM-suggested change to the chart
+  4. Stage and check the suggestion, then promote or stop for approval
   5. Re-run the associated scenario on a kind cluster
   6. Update recommendation status: ``fixed`` if PASS, ``open`` if FAIL
   7. Append a history entry to ``reports/fixes/<rec-id>/history.json``
@@ -18,18 +18,26 @@ Flow:
 Error cases:
   - Exit non-zero if rec-id not found (no .fix-prompt.json)
   - Exit non-zero if CTS_LLM_CMD not set and ``droid`` not on PATH
+  - Exit 30 when a checked suggestion awaits approval
 """
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from shutil import which
+from tempfile import TemporaryDirectory
 from typing import Any, NoReturn
+
+import yaml
 
 from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
 from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
@@ -210,56 +218,83 @@ _ALLOWED_SUFFIXES = {".yaml", ".yml", ".tpl"}
 
 
 def apply_llm_suggestion(chart_dir: Path, llm_output: str) -> str:
-    """Apply the LLM-suggested change to the chart directory.
-
-    Parses the LLM output for ``CHANGED FILE: <path>`` markers and writes
-    the subsequent content to the corresponding file under *chart_dir*.
-
-    Returns a git diff string of the changes (or empty string if git is
-    unavailable or no changes were made).
-    """
-    changes_made = False
-    lines = llm_output.splitlines()
-
-    current_file: str | None = None
-    current_lines: list[str] = []
-
-    for line in lines:
-        if line.startswith("CHANGED FILE: "):
-            # Flush previous file
-            if current_file is not None and current_lines:
-                _write_chart_file(chart_dir, current_file, "\n".join(current_lines) + "\n")
-                changes_made = True
-
-            current_file = line[len("CHANGED FILE: ") :].strip()
-            current_lines = []
-        elif line.strip() == "NO CHANGE":
-            pass  # No changes needed
-        else:
-            if current_file is not None:
-                current_lines.append(line)
-
-    # Flush last file
-    if current_file is not None and current_lines:
-        _write_chart_file(chart_dir, current_file, "\n".join(current_lines) + "\n")
-        changes_made = True
-
-    # Generate a diff if changes were made
-    diff = ""
-    if changes_made:
-        diff = _git_diff(chart_dir)
-
-    return diff
+    """Apply a checked suggestion and return its unified diff."""
+    with TemporaryDirectory(prefix="fix-stage-") as tmp:
+        staged, diff = stage_llm_suggestion(chart_dir, llm_output, Path(tmp))
+        violations = gate_staged_chart(staged, chart_dir)
+        if violations:
+            raise ValueError("\n".join(violations))
+        if diff:
+            promote_staged_chart(staged, chart_dir)
+        return diff
 
 
-def _write_chart_file(chart_dir: Path, relative_path: str, content: str) -> None:
-    """Write *content* to *chart_dir* / *relative_path*.
+def _suggested_files(output: str) -> Iterator[tuple[str, str]]:
+    """Read whole-file blocks, preserving any fences inside the outer pair."""
+    blocks = re.split(r"^CHANGED FILE:([^\n]*)\n?", output.lstrip(), flags=re.MULTILINE)
+    for raw, body in zip(blocks[1::2], blocks[2::2], strict=True):
+        path = raw.strip()
+        lines = body.splitlines()
+        if lines and re.fullmatch(r"```[a-zA-Z0-9_-]*", lines[0]):
+            while lines and not lines[-1].strip():
+                lines.pop()
+            if len(lines) < 2 or lines[-1] != "```":
+                raise ValueError(f"Unclosed code fence for {path}")
+            lines = lines[1:-1]
+        if not path:
+            raise ValueError("Refusing to write empty chart path")
+        if not any(line.strip() for line in lines):
+            raise ValueError(f"Incomplete CHANGED FILE block for {path}")
+        yield path, "\n".join(lines) + "\n"
 
-    Raises ``ValueError`` if the resolved target path escapes *chart_dir*
-    (path traversal protection) or if the path is outside the non-executable
-    chart template/values surface.
-    """
-    chart_root = chart_dir.resolve()
+
+def _nested_evidence(chart: Path, staged: Path) -> Path | None:
+    """Keep a project-root chart from copying or deleting its own fix evidence."""
+    root = staged.resolve().parent
+    if not root.is_relative_to(chart):
+        return None
+    if root.parent.name == "fix-stage" and root.parents[2].name == "fixes":
+        # <reports>/fixes/<rec-id>/fix-stage/attempt-N
+        reports = root.parents[3]
+        if reports != chart and reports.is_relative_to(chart):
+            return reports
+    return root
+
+
+def stage_llm_suggestion(chart_dir: Path, llm_output: str, stage_root: Path) -> tuple[Path, str]:
+    """Apply the suggestion only to a fresh copy. Include untracked files in the diff."""
+    chart = chart_dir.resolve()
+    staged = stage_root / "chart"
+    evidence = _nested_evidence(chart, staged)
+
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        return {name for name in names if name == ".git" or Path(directory) / name == evidence}
+
+    shutil.copytree(chart, staged, symlinks=True, ignore=ignore)
+    changed: set[Path] = set()
+    for raw, content in _suggested_files(llm_output):
+        # Resolve against the original first: absolute symlinks still point there.
+        rel = _chart_write_target(chart, raw).relative_to(chart)
+        _write_chart_file(staged, rel.as_posix(), content)
+        changed.add(rel)
+
+    diff: list[str] = []
+    for rel in sorted(changed):
+        original = chart / rel
+        exists = original.is_file()
+        for line in difflib.unified_diff(
+            original.read_text(encoding="utf-8").splitlines(keepends=True) if exists else [],
+            (staged / rel).read_text(encoding="utf-8").splitlines(keepends=True),
+            fromfile=f"a/{rel}" if exists else "/dev/null",
+            tofile=f"b/{rel}",
+        ):
+            diff.append(line)
+            if not line.endswith("\n"):
+                diff.append("\n\\ No newline at end of file\n")
+    return staged, "".join(diff)
+
+
+def _chart_write_target(chart_root: Path, relative_path: str) -> Path:
     target = (chart_root / relative_path).resolve()
     if not target.is_relative_to(chart_root):
         raise ValueError(
@@ -267,6 +302,12 @@ def _write_chart_file(chart_dir: Path, relative_path: str, content: str) -> None
             f"{target} escapes chart directory {chart_root}"
         )
     _validate_chart_write_path(relative_path, target.relative_to(chart_root))
+    return target
+
+
+def _write_chart_file(chart_dir: Path, relative_path: str, content: str) -> None:
+    """Recheck the resolved target inside the staging tree before writing."""
+    target = _chart_write_target(chart_dir.resolve(), relative_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     os.chmod(target, 0o644)
@@ -329,6 +370,111 @@ def _is_allowed_chart_surface(rel_path: Path) -> bool:
         return name.startswith("values") and suffix in _ALLOWED_SUFFIXES - {".tpl"}
 
     return parts[0] == "templates"
+
+
+_run_helm = subprocess.run
+
+
+def _manifest_risks(render: str) -> set[tuple[str, str, str]]:
+    """Identify disallowed settings by resource across all rendered documents."""
+    risks: set[tuple[str, str, str]] = set()
+
+    def inspect(resource: Any) -> None:
+        if not isinstance(resource, dict):
+            raise ValueError("expected a Kubernetes object")
+        kind = str(resource.get("kind", ""))
+        if kind.endswith("List") and isinstance(resource.get("items"), list):
+            for item in resource["items"]:
+                inspect(item)
+            return
+        meta = resource.get("metadata")
+        name = str(meta.get("name", "")) if isinstance(meta, dict) else ""
+        role = resource.get("roleRef")
+        if (
+            kind in ("ClusterRoleBinding", "RoleBinding")
+            and isinstance(role, dict)
+            and role.get("name") == "cluster-admin"
+        ):
+            risks.add((kind, name, "cluster-admin"))
+
+        # Descend through workload templates, including CronJob job templates.
+        pending = [resource.get("spec")]
+        seen: set[int] = set()
+        while pending:
+            node = pending.pop()
+            if id(node) in seen:
+                continue
+            seen.add(id(node))
+            if isinstance(node, list):
+                pending.extend(node)
+            elif isinstance(node, dict):
+                pending.extend(node.values())
+                for field in ("hostNetwork", "hostPID", "hostIPC"):
+                    if node.get(field) is True:
+                        risks.add((kind, name, field))
+                volumes = node.get("volumes")
+                if isinstance(volumes, list) and any(
+                    isinstance(v, dict) and "hostPath" in v for v in volumes
+                ):
+                    risks.add((kind, name, "hostPath"))
+                context = node.get("securityContext")
+                if isinstance(context, dict) and context.get("privileged") is True:
+                    risks.add((kind, name, "securityContext.privileged"))
+
+    for doc in yaml.safe_load_all(render):
+        if doc is not None:
+            inspect(doc)
+    return risks
+
+
+def gate_staged_chart(staged: Path, baseline: Path, *, notes: list[str] | None = None) -> list[str]:
+    """Lint and render offline, then reject privileges introduced by the suggestion."""
+
+    def note(message: str) -> None:
+        print(f"[fix] {message}", file=sys.stderr)
+        if notes is not None:
+            notes.append(message)
+
+    non_chart = not (staged / "Chart.yaml").exists() and not (baseline / "Chart.yaml").exists()
+    if non_chart:
+        note("Non-chart directory (no Chart.yaml): Helm gates skipped")
+        return []
+
+    def helm(command: str, path: Path) -> subprocess.CompletedProcess[str]:
+        return _run_helm(["helm", command, str(path)], capture_output=True, text=True, timeout=120)
+
+    try:
+        for command in ("lint", "template"):
+            result = helm(command, staged)
+            if result.returncode:
+                return [f"helm {command} failed: {(result.stderr or result.stdout)[-2000:]}"]
+        proposed = _manifest_risks(result.stdout)
+        current = helm("template", baseline)
+    except (OSError, subprocess.TimeoutExpired, ValueError, yaml.YAMLError) as exc:
+        return [f"Helm gate failed: {exc}"]
+    if current.returncode:
+        note("baseline render failed; denylist comparison skipped")
+        return []
+    try:
+        existing = _manifest_risks(current.stdout)
+    except (ValueError, yaml.YAMLError) as exc:
+        return [f"Cannot parse baseline render: {exc}"]
+    return [
+        f"{kind}/{name} introduces {setting}" for kind, name, setting in sorted(proposed - existing)
+    ]
+
+
+def promote_staged_chart(staged: Path, chart_dir: Path) -> None:
+    """Promote checked files together, including same-size changes in the same second."""
+    chart = chart_dir.resolve()
+    args = ["rsync", "-a", "--delete", "--exclude", ".git", "--checksum", "--delay-updates"]
+    evidence = _nested_evidence(chart, staged)
+    if evidence:
+        args.extend(["--exclude", f"/{evidence.relative_to(chart)}/"])
+    try:
+        subprocess.run([*args, f"{staged}/", f"{chart}/"], check=True)
+    except FileNotFoundError as exc:
+        raise RuntimeError("rsync is required to promote a staged chart") from exc
 
 
 def _git_diff(chart_dir: Path) -> str:
@@ -551,6 +697,8 @@ def append_history_entry(
     diff: str,
     re_run_status: str,
     result: str,
+    notes: list[str] | None = None,
+    violations: list[str] | None = None,
 ) -> None:
     """Append a fix attempt entry to ``reports/fixes/<rec-id>/history.json``.
 
@@ -561,12 +709,13 @@ def append_history_entry(
     - ``diff``
     - ``re_run_status``
     - ``result``
+    - ``notes`` and ``violations`` when present
     """
     fix_dir = reports_dir / "fixes" / rec_id
     fix_dir.mkdir(parents=True, exist_ok=True)
 
     history_file = fix_dir / "history.json"
-    existing: list[dict[str, str]] = []
+    existing: list[dict[str, Any]] = []
     if history_file.is_file():
         try:
             existing = json.loads(history_file.read_text(encoding="utf-8"))
@@ -575,7 +724,7 @@ def append_history_entry(
         except Exception:
             existing = []
 
-    entry: dict[str, str] = {
+    entry: dict[str, Any] = {
         "timestamp": datetime.now(UTC).isoformat(),
         "action": "fix_attempt",
         "prompt_used": prompt_used,
@@ -583,6 +732,10 @@ def append_history_entry(
         "re_run_status": re_run_status,
         "result": result,
     }
+    if notes:
+        entry["notes"] = notes
+    if violations:
+        entry["violations"] = violations
 
     existing.append(entry)
     history_file.write_text(
@@ -590,6 +743,59 @@ def append_history_entry(
         encoding="utf-8",
     )
     _debug(f"Appended history entry for {rec_id}: {result}")
+
+
+def apply_fix_attempt(
+    *,
+    chart_dir: Path,
+    llm_output: str,
+    reports_dir: Path,
+    rec_id: str,
+    prompt_used: str,
+    require_approval: bool = False,
+) -> tuple[str, list[str]] | None:
+    """Shared fix/test path. Return the diff and notes, or None to skip the rerun."""
+    stages = reports_dir / "fixes" / rec_id / "fix-stage"
+    diff = ""
+    notes: list[str] = []
+    try:
+        # Reserve a fresh directory even on repeated invocations for the same rec.
+        attempt = 1
+        while True:
+            root = stages / f"attempt-{attempt}"
+            try:
+                root.mkdir(parents=True)
+                break
+            except FileExistsError:
+                attempt += 1
+        staged, diff = stage_llm_suggestion(chart_dir, llm_output, root)
+        diff_path = root / "changes.diff"
+        diff_path.write_text(diff, encoding="utf-8")
+        violations = gate_staged_chart(staged, chart_dir, notes=notes)
+        if not violations:
+            if require_approval:
+                notes.append(f"Approval required. Stage: {staged}\nDiff: {diff_path}")
+            else:
+                if diff:
+                    promote_staged_chart(staged, chart_dir)
+                return diff, notes
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        violations = [str(exc)]
+
+    append_history_entry(
+        reports_dir=reports_dir,
+        rec_id=rec_id,
+        prompt_used=prompt_used,
+        diff=diff,
+        re_run_status="SKIP",
+        result="open",
+        notes=notes,
+        violations=violations,
+    )
+    if not violations:
+        _die(notes[-1], code=30)
+    print(f"[fix] Chart edit rejected: {'; '.join(violations)}", file=sys.stderr)
+    return None
 
 
 # ── Step 7: Rebuild dashboard ──────────────────────────────────────────────
@@ -733,6 +939,7 @@ def fix_cmd(
     project_dir: str | None = None,
     timeout: int = 120,
     run_timeout: int = 600,
+    require_approval: bool = False,
 ) -> None:
     """Execute the fix workflow for a recommendation.
 
@@ -740,7 +947,7 @@ def fix_cmd(
       1. Read ``reports/fixes/<rec-id>/.fix-prompt.json``
       2. Resolve scenario_id to file path via scenario catalog
       3. Invoke LLM with the fix prompt (validates CTS_LLM_CMD)
-      4. Apply suggested change to chart
+      4. Stage and check the suggestion, then promote or stop for approval
       5. Re-run scenario on kind
       6. Update recommendation status
       7. Append history entry
@@ -821,10 +1028,18 @@ def fix_cmd(
     _debug(f"LLM output length: {len(llm_output)} chars")
 
     # ── 5. Apply LLM suggestion ─────────────────────────────────────────
-    print("[fix] Applying LLM suggestion to chart...")
-    diff = apply_llm_suggestion(ctx.chart_dir, llm_output)
-    if not diff:
-        _debug("No diff produced (LLM may not have changed any files)")
+    print("[fix] Checking staged suggestion...")
+    applied = apply_fix_attempt(
+        chart_dir=ctx.chart_dir,
+        llm_output=llm_output,
+        reports_dir=ctx.reports_dir,
+        rec_id=rec_id,
+        prompt_used=fix_prompt,
+        require_approval=require_approval,
+    )
+    if applied is None:
+        _die("[fix] Skipping scenario re-run.", code=24)
+    diff, notes = applied
 
     # ── 6. Re-run scenario ─────────────────────────────────────────────
     print(f"[fix] Re-running scenario: {resolved_scenario_path}")
@@ -852,6 +1067,7 @@ def fix_cmd(
         diff=diff,
         re_run_status=rerun_status,
         result=result_str,
+        notes=notes,
     )
 
     # ── 9. Rebuild dashboard ────────────────────────────────────────────

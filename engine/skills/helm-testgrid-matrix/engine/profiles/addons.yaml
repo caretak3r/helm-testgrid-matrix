@@ -1,0 +1,23 @@
+# Only these names go into enabled_addons. Kind provides kindnet itself.
+addons:
+  - cert-manager
+  - ingress-nginx
+  - traefik
+  - kong
+  - contour
+  - envoy-gateway
+  - metallb
+  - gatekeeper
+  - kyverno
+  - cilium
+  - istio
+  - linkerd
+
+cnis: [kindnet, cilium]
+istio_modes: [sidecar, ambient]
+
+# Each pair is symmetric. Check the final selection after all toggles.
+conflicts:
+  - [cilium, kindnet]
+  - [istio, linkerd]
+  - [sidecar, ambient]

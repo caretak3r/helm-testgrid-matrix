@@ -46,25 +46,37 @@ def _malformed_scenario_run(tmp_path: Path, status: str) -> Path:
 
 
 def test_collision_suffixed_malformed_result_recovers_id(tmp_path: Path) -> None:
-    """Old code derived the id `minimal-20260603` from the `-5` suffixed dir,
-    missed the aggregate fallback, so the scenario lost its recovery record
-    (fail_msg) and its artifact dir fell back to the run level."""
+    """Keep the ID and artifact path, even when the summary says PASS."""
     run_dir = _malformed_scenario_run(tmp_path, "PASS")
     ((scenario, art_dir),) = load_scenario_results(run_dir)
-    assert (scenario.id, scenario.status) == ("minimal", "PASS")
-    assert "parse errors" in scenario.fail_msg
+    assert (scenario.id, scenario.status) == ("minimal", "UNKNOWN")
+    assert scenario.fail_msg.startswith("result.yaml unparseable: ")
+    assert str(art_dir.parent / "result.yaml") in scenario.fail_msg
     assert art_dir.parent.name == "scenario-minimal-20260603-114110-5"
 
 
-def test_malformed_result_fallback_status_is_normalized(
+def test_malformed_result_ignores_aggregate_status(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Old code copied the aggregate's raw `BOGUS` status into the Scenario
-    without the KNOWN_STATUSES check the normal path applies."""
+    """Do not even normalize a fallback status for a corrupt result."""
     run_dir = _malformed_scenario_run(tmp_path, "BOGUS")
-    got = {s.id: s.status for s, _ in load_scenario_results(run_dir)}
-    assert got == {"minimal": "UNKNOWN"}
-    assert "unknown status 'BOGUS'" in capsys.readouterr().err
+    ((scenario, _),) = load_scenario_results(run_dir)
+    assert (scenario.id, scenario.status) == ("minimal", "UNKNOWN")
+    assert scenario.fail_msg.startswith("result.yaml unparseable: ")
+    assert "BOGUS" not in capsys.readouterr().err
+
+
+def test_malformed_result_without_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("scenario-probe-20260603-114110", "scenario-no-timestamp"):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "result.yaml").write_text("asserts: [", encoding="utf-8")
+    ((scenario, _),) = load_scenario_results(tmp_path)
+    assert (scenario.id, scenario.status) == ("probe", "UNKNOWN")
+    assert scenario.fail_msg.startswith("result.yaml unparseable: ")
+    assert "skipping malformed" in capsys.readouterr().err
 
 
 def test_top_level_fill_status_is_normalized(

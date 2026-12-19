@@ -361,9 +361,11 @@ engine, fix workflow, and dashboard builder:
    (`--isolate`), each scenario run and each fix re-run gets its own new
    cluster: `cluster-up` before the run, `cluster-down` after it, also
    when the run fails. A result cannot depend on an earlier scenario. This
-   is slower by one cluster creation per run. With `--shared-cluster`, all
-   scenarios share one cluster. This is faster, but a result can depend on
-   an earlier scenario.
+   is slower by one cluster creation per run. `test --shared-cluster` runs
+   all scenarios faster on one cluster, with weaker isolation because state
+   can leak between scenarios. `dispatch-swarm.sh <project> <suite> N <run-id> --run`
+   creates a fresh cluster for each scenario. Both commands use the named
+   suite's `tag_filter`, and dispatch also excludes cloud scenarios by default.
 3. Discover scenarios (filtered by `--suite`, or all)
 4. Run each scenario in catalog order; a FAIL never aborts the matrix
 5. For each FAIL (unless `--no-fix`): a bounded fix sub-loop

@@ -1,0 +1,9 @@
+schema_version: 1
+intents:
+  ingress.enable:       { path: ingress.enabled, value: true }
+  ingress.className:    { path: ingress.className }
+  networkPolicy.enable: { path: networkPolicy.enabled, value: true }
+  rbac.create:          { path: rbac.create, value: true }
+unsupported:
+  - intent: pdb.enable
+    reason: chart has no PodDisruptionBudget template

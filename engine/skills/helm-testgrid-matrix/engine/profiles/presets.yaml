@@ -1,0 +1,7 @@
+# Each preset selects one CNI. An Istio preset also selects one mode.
+vanilla: [kindnet]
+core: [kindnet, cert-manager, ingress-nginx]
+cni-cilium: [cilium]
+mesh-istio-sidecar: [kindnet, istio, sidecar]
+mesh-istio-ambient: [kindnet, istio, ambient]
+mesh-linkerd: [kindnet, linkerd]

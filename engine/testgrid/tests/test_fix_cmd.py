@@ -17,15 +17,19 @@ Covers VAL-FIX-003 through VAL-FIX-014:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from typer.testing import CliRunner
 
+from helm_testgrid_matrix.commands import fix_cmd as fixes
 from helm_testgrid_matrix.commands.fix_cmd import (
     FixContext,
     append_history_entry,
@@ -39,6 +43,7 @@ from helm_testgrid_matrix.commands.fix_cmd import (
     update_recommendation_status,
     write_fix_prompt_file,
 )
+from helm_testgrid_matrix.main import app
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -789,18 +794,17 @@ class TestFixCmdEndToEnd:
         scenario_file = scenarios_dir / "labels-on.yaml"
         scenario_file.write_text("id: labels-on\n", encoding="utf-8")
 
-    def test_fix_cmd_pass_path(self, tmp_path: Path) -> None:
+    def test_fix_cmd_pass_path(self, tmp_path: Path, fix_chart: Path) -> None:
         """End-to-end: fix with PASS re-run → status fixed."""
-        _write_fix_prompt(tmp_path, "rec-abc123")
         _write_recommendations_json(tmp_path)
-        self._setup_scenario_catalog(tmp_path)
 
         llm_stub = _make_stub_script(
-            tmp_path, "llm-pass", stdout="CHANGED FILE: templates/deployment.yaml"
+            tmp_path, "llm-pass", stdout="CHANGED FILE: values.yaml\ncount: 2"
         )
 
         with (
             patch.dict(os.environ, {"CTS_LLM_CMD": str(llm_stub)}, clear=False),
+            patch.object(fixes, "_run_helm", return_value=_helm_result()),
             patch("helm_testgrid_matrix.commands.fix_cmd.rerun_scenario", return_value="PASS"),
             patch("helm_testgrid_matrix.commands.fix_cmd.rebuild_dashboard") as mock_rebuild,
         ):
@@ -810,6 +814,7 @@ class TestFixCmdEndToEnd:
                 project_dir=str(tmp_path),
             )
 
+        assert (fix_chart / "values.yaml").read_text() == "count: 2\n"
         # Verify recommendation status is "fixed"
         recs = json.loads(
             (tmp_path / "reports" / "recommendations.json").read_text(encoding="utf-8")
@@ -830,18 +835,17 @@ class TestFixCmdEndToEnd:
         # Dashboard rebuild was called
         mock_rebuild.assert_called_once()
 
-    def test_fix_cmd_fail_path(self, tmp_path: Path) -> None:
+    def test_fix_cmd_fail_path(self, tmp_path: Path, fix_chart: Path) -> None:
         """End-to-end: fix with FAIL re-run → status back to open."""
-        _write_fix_prompt(tmp_path, "rec-abc123")
         _write_recommendations_json(tmp_path)
-        self._setup_scenario_catalog(tmp_path)
 
         llm_stub = _make_stub_script(
-            tmp_path, "llm-fail", stdout="CHANGED FILE: templates/deployment.yaml"
+            tmp_path, "llm-fail", stdout="CHANGED FILE: values.yaml\ncount: 2"
         )
 
         with (
             patch.dict(os.environ, {"CTS_LLM_CMD": str(llm_stub)}, clear=False),
+            patch.object(fixes, "_run_helm", return_value=_helm_result()),
             patch("helm_testgrid_matrix.commands.fix_cmd.rerun_scenario", return_value="FAIL"),
             patch("helm_testgrid_matrix.commands.fix_cmd.rebuild_dashboard"),
         ):
@@ -851,6 +855,7 @@ class TestFixCmdEndToEnd:
                 project_dir=str(tmp_path),
             )
 
+        assert (fix_chart / "values.yaml").read_text() == "count: 2\n"
         # Verify recommendation status is "open"
         recs = json.loads(
             (tmp_path / "reports" / "recommendations.json").read_text(encoding="utf-8")
@@ -1138,3 +1143,216 @@ exit 0
                 project_dir=str(proj),
             )
         assert verdict == "FAIL", f"Expected 'FAIL' when no result.yaml, got {verdict}"
+
+
+def _chart_hash(chart: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(chart.rglob("*")):
+        digest.update(path.relative_to(chart).as_posix().encode())
+        if path.is_file():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _helm_result(stdout: str = "", error: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(["helm"], int(bool(error)), stdout, error)
+
+
+@pytest.fixture
+def fix_chart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    chart = tmp_path / "chart"
+    (chart / "templates").mkdir(parents=True)
+    (chart / "Chart.yaml").write_text("apiVersion: v2\nname: demo\nversion: 1.0.0\n")
+    (chart / "values.yaml").write_text("count: 1\n")
+    _write_fix_prompt(tmp_path)
+    TestFixCmdEndToEnd._setup_scenario_catalog(tmp_path)
+    monkeypatch.delenv("CTS_FIX_REQUIRE_APPROVAL", raising=False)
+    return chart
+
+
+class TestStagedFix:
+    def test_project_root_chart_preserves_git_and_nested_reports(self, fix_chart: Path) -> None:
+        reports = fix_chart / "chart-test/reports"
+        reports.mkdir(parents=True)
+        (reports / "other").write_text("evidence")
+        (fix_chart / ".git").write_text("gitdir: elsewhere")
+        with patch.object(fixes, "_run_helm", return_value=_helm_result()):
+            applied = fixes.apply_fix_attempt(
+                chart_dir=fix_chart,
+                llm_output="CHANGED FILE: values.yaml\ncount: 2",
+                reports_dir=reports,
+                rec_id="rec-demo",
+                prompt_used="change count",
+            )
+        assert applied is not None
+        stage = reports / "fixes/rec-demo/fix-stage/attempt-1/chart"
+        assert not (stage / "chart-test/reports").exists()
+        assert not (stage / ".git").exists()
+        assert (stage / "values.yaml").read_text() == "count: 2\n"
+        assert (fix_chart / "values.yaml").read_text() == "count: 2\n"
+        assert (fix_chart / ".git").read_text() == "gitdir: elsewhere"
+        assert (reports / "other").read_text() == "evidence"
+
+    @pytest.mark.parametrize("render", [_helm_result(error="render failed"), _helm_result("x: [")])
+    def test_failed_or_invalid_staged_render_blocks_changes(
+        self, fix_chart: Path, render: subprocess.CompletedProcess[str]
+    ) -> None:
+        before = _chart_hash(fix_chart)
+        with (
+            patch.object(fixes, "_run_helm", side_effect=[_helm_result(), render]),
+            pytest.raises(ValueError, match="failed"),
+        ):
+            apply_llm_suggestion(fix_chart, "CHANGED FILE: values.yaml\ncount: 2")
+        assert _chart_hash(fix_chart) == before
+
+    def test_truncated_second_file_never_promotes_first(self, fix_chart: Path) -> None:
+        before = _chart_hash(fix_chart)
+        output = "CHANGED FILE: values.yaml\ncount: 2\nCHANGED FILE: templates/t.yaml\nx: ["
+        with (
+            patch.object(fixes, "_run_helm", return_value=_helm_result(error="incomplete YAML")),
+            pytest.raises(ValueError, match="incomplete YAML"),
+        ):
+            apply_llm_suggestion(fix_chart, output)
+        assert _chart_hash(fix_chart) == before
+
+    @pytest.mark.parametrize("tail", ["", "```yaml\nx: 1"])
+    def test_incomplete_block_rejected_before_promotion(self, tmp_path: Path, tail: str) -> None:
+        chart = tmp_path / "chart"
+        chart.mkdir()
+        output = f"CHANGED FILE: values.yaml\nx: 1\nCHANGED FILE: templates/t.yaml\n{tail}"
+        with pytest.raises(ValueError, match="templates/t.yaml"):
+            apply_llm_suggestion(chart, output)
+        assert not list(chart.iterdir())
+
+    @pytest.mark.parametrize(
+        ("kind", "spec", "violation"),
+        [
+            ("Deployment", "volumes: [{hostPath: {path: /}}]", "hostPath"),
+            ("Deployment", "hostNetwork: true", "hostNetwork"),
+            ("Deployment", "hostPID: true", "hostPID"),
+            ("Deployment", "hostIPC: true", "hostIPC"),
+            ("Deployment", "initContainers: [{securityContext: {privileged: true}}]", "privileged"),
+            ("RoleBinding", "name: cluster-admin", "cluster-admin"),
+            ("ClusterRoleBinding", "name: cluster-admin", "cluster-admin"),
+        ],
+    )
+    def test_only_new_constructs_block(
+        self, fix_chart: Path, kind: str, spec: str, violation: str
+    ) -> None:
+        section = "roleRef" if kind.endswith("Binding") else "spec:\n  template:\n    spec"
+        doc = f"kind: {kind}\nmetadata: {{name: demo}}\n{section}: {{{spec}}}\n"
+        old = doc.replace("demo", "existing")
+        staged = fix_chart.parent / "staged"
+        staged.mkdir()
+        (staged / "Chart.yaml").touch()
+        with patch.object(fixes, "_run_helm") as helm:
+            helm.side_effect = [
+                _helm_result(),
+                _helm_result(old + "---\n" + doc),
+                _helm_result(old),
+            ]
+            (reason,) = fixes.gate_staged_chart(staged, fix_chart)
+        assert kind in reason and "demo" in reason and violation in reason
+        assert [call.args[0] for call in helm.call_args_list] == [
+            ["helm", "lint", str(staged)],
+            ["helm", "template", str(staged)],
+            ["helm", "template", str(fix_chart)],
+        ]
+
+    def test_denied_fix_keeps_stage_and_history_without_rerun(self, fix_chart: Path) -> None:
+        root = fix_chart.parent
+        before = _chart_hash(fix_chart)
+        doc = "kind: Pod\nmetadata: {name: web}\nspec: {volumes: [{hostPath: {path: /}}]}"
+        with (
+            patch.object(
+                fixes, "call_llm", return_value=f"CHANGED FILE: templates/new.yaml\n{doc}"
+            ),
+            patch.object(
+                fixes, "_run_helm", side_effect=[_helm_result(), _helm_result(doc), _helm_result()]
+            ),
+            patch.object(fixes, "rerun_scenario") as rerun,
+            pytest.raises(SystemExit) as stop,
+        ):
+            fix_cmd(rec_id="rec-abc123", reports_dir=str(root / "reports"), project_dir=str(root))
+        assert stop.value.code not in (0, 30)
+        rerun.assert_not_called()
+        assert _chart_hash(fix_chart) == before
+        fix_dir = root / "reports/fixes/rec-abc123"
+        assert (fix_dir / "fix-stage/attempt-1/chart/templates/new.yaml").is_file()
+        (entry,) = json.loads((fix_dir / "history.json").read_text())
+        assert entry["re_run_status"] == "SKIP"
+        assert "hostPath" in entry["violations"][0]
+        assert "+kind: Pod" in entry["diff"]
+
+    def test_broken_baseline_allows_fix_and_records_note(self, fix_chart: Path) -> None:
+        root = fix_chart.parent
+        output = "CHANGED FILE: templates/new.yaml\n```yaml\nkind: ConfigMap\n```"
+        with (
+            patch.object(fixes, "call_llm", return_value=output),
+            patch.object(
+                fixes,
+                "_run_helm",
+                side_effect=[
+                    _helm_result(),
+                    _helm_result("kind: ConfigMap"),
+                    _helm_result(error="broken"),
+                ],
+            ),
+            patch.object(fixes, "rerun_scenario", return_value="PASS") as rerun,
+            patch.object(fixes, "rebuild_dashboard"),
+        ):
+            fix_cmd(rec_id="rec-abc123", reports_dir=str(root / "reports"), project_dir=str(root))
+        rerun.assert_called_once()
+        assert (fix_chart / "templates/new.yaml").read_text() == "kind: ConfigMap\n"
+        (entry,) = json.loads((root / "reports/fixes/rec-abc123/history.json").read_text())
+        assert "baseline render failed; denylist comparison skipped" in entry["notes"]
+        assert "+kind: ConfigMap" in entry["diff"]
+
+    @pytest.mark.parametrize("use_env", [False, True])
+    def test_approval_precedes_promotion(self, fix_chart: Path, use_env: bool) -> None:
+        root = fix_chart.parent
+        reports = root / "reports"
+        before = _chart_hash(fix_chart)
+        llm = _make_stub_script(root, "edit", "CHANGED FILE: values.yaml\ncount: 2")
+        args = ["fix", "rec-abc123", "--project-dir", str(root), "--reports-dir", str(reports)]
+        env = {"CTS_LLM_CMD": str(llm)}
+        if use_env:
+            env["CTS_FIX_REQUIRE_APPROVAL"] = "1"
+        else:
+            args.append("--require-approval")
+        with (
+            patch.object(fixes, "_run_helm", return_value=_helm_result()) as helm,
+            patch.object(fixes, "rerun_scenario") as rerun,
+        ):
+            for attempt in (1, 2):
+                result = CliRunner().invoke(app, args, env=env)
+                assert result.exit_code == 30, result.output
+                stage = reports / f"fixes/rec-abc123/fix-stage/attempt-{attempt}"
+                assert str(stage / "chart") in result.output
+                assert str(stage / "changes.diff") in result.output
+                assert "+count: 2" in (stage / "changes.diff").read_text()
+        assert helm.call_count == 6
+        rerun.assert_not_called()
+        assert _chart_hash(fix_chart) == before
+
+    def test_outer_fence_and_new_file_diff(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        chart = tmp_path / "chart"
+        chart.mkdir()
+        output = "CHANGED FILE: templates/new.yaml\n```yaml\ntext: |\n  ```\n  keep\n  ```\n```"
+        diff = apply_llm_suggestion(chart, output)
+        assert "--- /dev/null" in diff and "+++ b/templates/new.yaml" in diff
+        assert "+  keep" in diff
+        assert (chart / "templates/new.yaml").read_text() == "text: |\n  ```\n  keep\n  ```\n"
+        assert "no Chart.yaml" in capsys.readouterr().err
+
+    def test_missing_rsync_fails_closed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        chart = tmp_path / "chart"
+        chart.mkdir()
+        monkeypatch.setenv("PATH", "")
+        with pytest.raises(RuntimeError, match="rsync"):
+            apply_llm_suggestion(chart, "CHANGED FILE: values.yaml\nx: 2")
+        assert not list(chart.iterdir())

@@ -1,0 +1,73 @@
+---
+id: gateway-api-envoy-gateway-tlsroute
+name: "Envoy Gateway TLSRoute with SNI passthrough"
+description: "Check the product certificate and HTTPS response through Envoy. Reject an unmatched server name."
+category: gateway-api
+integration: envoy-gateway
+tier: live
+tags: [nightly]
+mechanisms: ["addon:envoy-gateway", "gateway-api:envoy", "addon:cert-manager"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  helm_timeout: 10m
+  preinstall:
+    - kind: raw_manifest
+      path: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/experimental-install.yaml
+    - kind: helm
+      chart: oci://docker.io/envoyproxy/gateway-helm
+      version: v1.3.0
+      release: envoy-gateway
+      namespace: envoy-gateway-system
+      wait: helm-deployed
+      wait_timeout: 5m
+    - kind: helm
+      chart: jetstack/cert-manager
+      version: v1.14.0
+      release: cert-manager
+      namespace: cert-manager
+      repo:
+        name: jetstack
+        url: https://charts.jetstack.io
+      values:
+        installCRDs: true
+      wait: pods-ready
+      wait_timeout: 3m
+    - kind: raw_manifest
+      path: chart-test/fixtures/certificates/selfsigned-issuer.yaml
+      namespace: sample
+    - kind: raw_manifest
+      path: chart-test/fixtures/certificates/ca-certificate.yaml
+      namespace: sample
+    - kind: raw_manifest
+      path: chart-test/fixtures/certificates/ca-issuer.yaml
+      namespace: sample
+    - kind: raw_manifest
+      path: chart-test/fixtures/certificates/leaf-certificate.yaml
+      namespace: sample
+    - kind: raw_manifest
+      path: chart-test/fixtures/gateway-api/envoy-gateway-tlsroute-gateway.yaml
+      namespace: sample
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/gateway-api/backend-tls-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    selector: app.kubernetes.io/instance=sample
+    timeout: 5m
+  - type: tls-passthrough-routes-traffic
+    namespace: sample
+    gateway_name: sample-gw
+    listener: tls
+    route_name: sample-tls-route
+    controller_namespace: envoy-gateway-system
+    backend_service: sample
+    gateway_host: sample.sample.svc
+    retries: 12
+    timeout: 5m

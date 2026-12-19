@@ -315,7 +315,7 @@ General dashboard features:
 - Status breakdown (pass / fail / skipped / interrupted)
 - Artifact links per scenario
 - XSS-safe rendering (auto-escaping)
-- Deterministic rebuilds (content-hash keyed)
+- Deterministic rebuilds (a file is rewritten only when its content changes)
 - Multi-run aggregation
 - Live `--watch` mode with automatic rebuilds
 - `--serve` flag for HTTP serving

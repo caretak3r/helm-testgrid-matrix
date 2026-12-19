@@ -229,6 +229,13 @@ def _make_env() -> Environment:
     return env
 
 
+def _write_if_changed(path: Path, text: str) -> None:
+    """Write *text* to *path* unless the file already holds exactly that text."""
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        return
+    path.write_text(text, encoding="utf-8")
+
+
 def _copy_assets(out_dir: Path) -> None:
     css_src = Path(__file__).parent / "templates" / "style.css"
     shutil.copy(css_src, out_dir / "style.css")
@@ -247,9 +254,9 @@ def _redact_secret_manifest(src: Path, dst: Path) -> None:
         doc = None
     items = doc.get("items") if isinstance(doc, dict) else None
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
-        dst.write_text(
+        _write_if_changed(
+            dst,
             "# redacted: secrets.yaml could not be parsed; content withheld (SEC-01)\n",
-            encoding="utf-8",
         )
         return
     for item in items:
@@ -257,7 +264,7 @@ def _redact_secret_manifest(src: Path, dst: Path) -> None:
         item.pop("stringData", None)
         annotations = (item.get("metadata") or {}).get("annotations") or {}
         annotations.pop("kubectl.kubernetes.io/last-applied-configuration", None)
-    dst.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    _write_if_changed(dst, yaml.safe_dump(doc, sort_keys=False))
 
 
 def _copy_artifact_bundle(
@@ -698,8 +705,8 @@ def render_run(run: Run, out_dir: Path) -> Path:
         active_page="runs",
         base_path="../",
     )
-    (run_dir / "index.html").write_text(html, encoding="utf-8")
-    (run_dir / "run.json").write_text(_run_to_json(run), encoding="utf-8")
+    _write_if_changed(run_dir / "index.html", html)
+    _write_if_changed(run_dir / "run.json", _run_to_json(run))
     _copy_assets(run_dir)
     return run_dir / "index.html"
 
@@ -711,7 +718,7 @@ def render_index(runs: list[Run], out_dir: Path) -> Path:
     runs_sorted = sorted(runs, key=lambda r: r.run_id, reverse=True)
     html = tpl.render(runs=runs_sorted)
     out_path = out_dir / "index.html"
-    out_path.write_text(html, encoding="utf-8")
+    _write_if_changed(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -729,7 +736,7 @@ def render_runs(runs: list[Run], out_dir: Path) -> Path:
     runs_sorted = sorted(runs, key=lambda r: r.run_id, reverse=True)
     html = tpl.render(runs=runs_sorted, active_page="runs", base_path="")
     out_path = out_dir / "runs.html"
-    out_path.write_text(html, encoding="utf-8")
+    _write_if_changed(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -787,7 +794,7 @@ def render_home(summary: HomeSummary, out_dir: Path) -> Path:
         base_path="",
     )
     out_path = out_dir / "home.html"
-    out_path.write_text(html, encoding="utf-8")
+    _write_if_changed(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -839,10 +846,7 @@ def _write_fix_prompt_files(
             "chart_path": rec.get("chart_path", "chart"),
             "created_at": now,
         }
-        fix_file.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        _write_if_changed(fix_file, json.dumps(data, indent=2, ensure_ascii=False))
 
 
 def render_recommendations(
@@ -885,7 +889,7 @@ def render_recommendations(
         status_counts=status_counts,
     )
     out_path = out_dir / "recommendations.html"
-    out_path.write_text(html, encoding="utf-8")
+    _write_if_changed(out_path, html)
     _copy_assets(out_dir)
 
     # Write .fix-prompt.json files for open/in_progress recommendations
@@ -949,7 +953,7 @@ def render_versions(
         has_project_overrides=(project_overrides is not None and bool(project_overrides)),
     )
     out_path = out_dir / "versions.html"
-    out_path.write_text(html, encoding="utf-8")
+    _write_if_changed(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -1193,7 +1197,7 @@ def render_support_matrix(
         base_path="",
     )
     out_path = out_dir / "support-matrix.html"
-    out_path.write_text(html, encoding="utf-8")
+    _write_if_changed(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -1382,6 +1386,6 @@ def render_getting_started(
         base_path="",
     )
     out_path = out_dir / "getting-started.html"
-    out_path.write_text(html, encoding="utf-8")
+    _write_if_changed(out_path, html)
     _copy_assets(out_dir)
     return out_path

@@ -2,8 +2,8 @@
 {% from "_status.html.j2" import badge %}
 {% set page_title = run.run_id %}
 
-{% macro codeblock(cb, kind="artifact", error=false, open=false) %}
-<details class="codeblock-details{% if error %} codeblock-error{% endif %}"{% if open %} open{% endif %}>
+{% macro codeblock(cb, kind="artifact", error=false) %}
+<details class="codeblock-details{% if error %} codeblock-error{% endif %}">
   <summary class="codeblock-summary">
     <span class="codeblock-name">{{ cb.basename }}</span>
     <span class="codeblock-meta">{{ cb.bytes }} B · {{ cb.total_lines }} ln</span>
@@ -17,14 +17,15 @@
     </div>
     <pre class="codeblock-pre"><code>{{ cb.content }}</code></pre>
     {% if cb.truncated %}
-    <div class="codeblock-trunc">Truncated — {{ cb.shown_lines }} of {{ cb.total_lines }} lines.{% if cb.href %} <a href="{{ cb.href }}"{% if not error %} data-artifact="{{ kind }}"{% endif %}>View full {{ 'log' if error else 'file' }}</a>{% endif %}</div>
+    <div class="codeblock-trunc">Truncated — {{ cb.shown_lines }} of {{ cb.total_lines }} lines.</div>
     {% endif %}
   </div>
 </details>
 {% endmacro %}
 
 {% block content %}
-<section class="run-header" aria-label="Run summary">
+<details class="run-header">
+  <summary>Run information{% if run.suite %} · {{ run.suite }}{% endif %}{% if run.timestamp_utc %} · {{ run.timestamp_utc }}{% endif %}</summary>
   <dl>
     <dt>Time (UTC)</dt><dd>{{ run.timestamp_utc or '—' }}</dd>
     <dt>Project</dt><dd>{{ run.project_name or '—' }}</dd>
@@ -46,16 +47,37 @@
     {% endif %}
     <dt>Agents</dt><dd>{{ run.num_agents }}</dd>
   </dl>
-  <div class="counts">
-    {% for s, n in run.status_counts.items() %}
-      {{ badge(s, n) }}
-    {% endfor %}
-  </div>
-</section>
+</details>
 
-<section class="mechanism-rollup">
-  <h2>Mechanism coverage</h2>
-  <p class="hint">Worst status across all scenarios that exercise each mechanism. Covers: addons (cert-manager, istio, gatekeeper, …), subchart variants, customer profiles.</p>
+{% if run.scenarios %}
+<div class="run-filters" role="group" aria-label="Filter scenarios by status">
+  <button type="button" data-filter="" aria-pressed="true" disabled>All · {{ run.scenarios|length }}</button>
+  {% for status, count in counts %}
+  <button type="button" data-filter="{{ status }}" aria-pressed="false" disabled>{{ badge(status, count) }}</button>
+  {% endfor %}
+</div>
+{% if failures %}
+<section class="run-failures" data-status="FAIL">
+  <h2>Failures</h2>
+  <ul>
+    {% for s in failures %}
+    {% set sb = block_for(s) %}
+    <li><a href="#{{ sb.anchor|urlencode }}">
+      <strong>{{ s.name or s.id }}</strong>
+      <span class="failure-cause" title="{{ sb.error.cause }}">{{ sb.error.cause }}</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<p class="hint">No failures recorded in this run. <a href="../support-matrix.html">Check coverage across runs</a>.</p>
+{% endif %}
+{% endif %}
+
+{% if mechanisms_by_category %}
+<details class="mechanism-rollup">
+  <summary>Mechanism coverage</summary>
+  <p class="hint">Worst status across all scenarios that exercise each mechanism.</p>
   {% for category, items in mechanisms_by_category.items() %}
     <div class="mech-group">
       <h3>{{ category }}</h3>
@@ -66,19 +88,22 @@
             <span class="mech-name"><code>{{ m }}</code></span>
             {{ badge(st, extra="mech-status") }}
             <span class="mech-caps">
-              {% for s in ss %}<a href="#{{ s.id }}">{{ s.id }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+              {% for s in ss %}<a href="#{{ block_for(s).anchor|urlencode }}">{{ s.id }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
             </span>
           </li>
         {% endfor %}
       </ul>
     </div>
   {% endfor %}
-</section>
+</details>
+{% endif %}
 
-<section class="matrix">
+<section class="matrix" aria-label="Scenario results" tabindex="0">
   <h2>Scenarios</h2>
-  <p class="hint">One row per scenario. Cell value: <code>passed / total</code> asserts.
-  {% if variant_groups %}Groups with 3+ variants per integration are collapsed — click the header to expand.{% endif %}</p>
+  {% if run.scenarios %}
+  <p class="hint">Select a scenario for details. Asserts show passes out of all checks.
+  {% if variant_groups %}Group totals include all variants in this run.{% endif %}</p>
+  {% endif %}
 
   {% if standalone_scenarios %}
   <table class="standalone-table">
@@ -94,9 +119,9 @@
     </thead>
     <tbody>
       {% for s in standalone_scenarios %}
-      <tr{% if s.status == "UNTESTED" and not s.asserts_total %} class="untested-row"{% endif %}>
+      <tr data-status="{{ s.status }}"{% if s.status == "UNTESTED" and not s.asserts_total %} class="untested-row"{% endif %}>
         <th class="row-head">
-          <a href="#{{ s.id }}"><code>{{ s.id }}</code></a>
+          <a href="#{{ block_for(s).anchor|urlencode }}"><code>{{ s.id }}</code></a>
           {% if s.name %}<div class="hint">{{ s.name }}</div>{% endif %}
         </th>
         <td>
@@ -134,9 +159,9 @@
       </thead>
       <tbody>
         {% for s in group.scenarios %}
-        <tr class="variant-row">
+        <tr class="variant-row" data-status="{{ s.status }}">
           <th class="row-head">
-            <a href="#{{ s.id }}"><code>{{ s.id }}</code></a>
+            <a href="#{{ block_for(s).anchor|urlencode }}"><code>{{ s.id }}</code></a>
             {% if s.name %}<div class="hint">{{ s.name }}</div>{% endif %}
           </th>
           <td>
@@ -155,21 +180,36 @@
   {% endfor %}
 
   {% if not standalone_scenarios and not variant_groups %}
-  <p class="empty-state">0 scenarios in this run</p>
+  <p class="empty-state">0 scenarios in this run. <a href="../runs.html">Choose another run</a>.</p>
   {% endif %}
 </section>
 
+{% if run.scenarios %}
 <section class="cap-details">
   <h2>Scenarios — details</h2>
   {% for s in run.scenarios %}
-  {% set sb = scenario_blocks[s.id] %}
-  <details id="{{ s.id }}" class="cap" data-status="{{ s.status }}" data-run-id="{{ run.run_id }}">
+  {% set sb = block_for(s) %}
+  {% set eb = sb.error %}
+  <details id="{{ sb.anchor }}" class="cap" data-status="{{ s.status }}" data-run-id="{{ run.run_id }}">
     <summary>
       <span class="cap-id"><code>{{ s.id }}</code></span>
       <span class="cap-name">{{ s.name }}</span>
       {{ badge(s.status) }}
     </summary>
+    {% if eb %}
+    <div class="error-summary">
+      <h3>Why it failed</h3>
+      {% if eb.check %}<strong>{{ eb.check }}:</strong> {% endif %}{{ eb.cause }}
+    </div>
+    {% set evidence = eb.log_snippet or eb.error_content %}
+    {% if evidence %}
+    <div class="error-snippet">{{ codeblock(evidence, "log", error=true) }}</div>
+    {% endif %}
+    {% endif %}
     <dl>
+      {% if eb and s.log_dir %}
+      <dt class="error-log">Log directory</dt><dd class="error-log"><code>{{ s.log_dir }}</code></dd>
+      {% endif %}
       {% if s.description %}<dt>Description</dt><dd>{{ s.description }}</dd>{% endif %}
       <dt>Cluster</dt><dd><code>{{ s.cluster_provider or '—' }}</code></dd>
       {% if s.cluster_addons %}
@@ -179,23 +219,6 @@
       <dt>Tags</dt><dd>{% for t in s.tags %}<code class="mech-tag">{{ t }}</code>{% endfor %}</dd>
       {% if s.labels %}
       <dt>Labels</dt><dd>{% for k, v in s.labels.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</dd>
-      {% endif %}
-      {% if s.status == "FAIL" %}
-      {% set eb = sb.error %}
-      {% if eb and eb.error_content %}
-      <dt class="error-summary">Error</dt>
-      <dd class="error-summary pitfall">{{ codeblock(eb.error_content, "error", error=true, open=true) }}</dd>
-      {% endif %}
-      {% if eb and eb.log_snippet %}
-      <dt class="error-snippet-label">Log snippet</dt>
-      <dd class="error-snippet">{{ codeblock(eb.log_snippet, "log", error=true, open=true) }}</dd>
-      {% endif %}
-      {% if s.log_dir %}
-      <dt class="error-log">Log</dt><dd class="error-log"><code>{{ s.log_dir }}</code>{% if eb and eb.log_snippet and eb.log_snippet.href %} <a href="{{ eb.log_snippet.href }}" data-log="full">View full log</a>{% endif %}</dd>
-      {% endif %}
-      {% if s.fail_stage and not (eb and eb.error_content) %}
-      <dt>Failed at</dt><dd class="pitfall">{{ s.fail_stage }}</dd>
-      {% endif %}
       {% endif %}
     </dl>
     {% if sb.artifacts %}
@@ -244,11 +267,11 @@
         <li class="{{ status_class(a.status) }}">
           {{ badge(a.status) }}
           <code>{{ a.name if a.name else a.type }}</code>
-          {% if a.notes %}<details class="notes"><summary>notes</summary><pre>{{ a.notes }}</pre></details>{% endif %}
+          {% if a.notes and (not eb or a.notes not in eb.logged_notes) %}<details class="notes"><summary>notes</summary><pre>{{ a.notes }}</pre></details>{% endif %}
         </li>
       {% endfor %}
       </ul>
-      {% if s.log_dir %}<p class="log-path">Logs: <code>{{ s.log_dir }}</code></p>{% endif %}
+      {% if s.log_dir and not eb %}<p class="log-path">Logs: <code>{{ s.log_dir }}</code></p>{% endif %}
     </div>
     {% else %}
     <p class="no-results">{% if s.status == 'AUTHORED' %}Authored only. No local run.{% else %}No assertion results were recorded.{% endif %}</p>
@@ -256,9 +279,42 @@
   </details>
   {% endfor %}
 </section>
+{% endif %}
 
 <script>
 (function () {
+  const filters = document.querySelectorAll(".run-filters button");
+  const coverage = document.querySelector(".mechanism-rollup");
+  function filter(status) {
+    filters.forEach(button => button.setAttribute("aria-pressed", button.dataset.filter === status));
+    document.querySelectorAll("[data-status]").forEach(item => {
+      item.hidden = status !== "" && item.dataset.status !== status;
+    });
+    document.querySelectorAll(".standalone-table, .integration-group").forEach(group => {
+      group.hidden = !group.querySelector("tr[data-status]:not([hidden])");
+    });
+    if (coverage) coverage.hidden = status !== "";
+  }
+  filters.forEach(button => {
+    button.disabled = false;
+    button.addEventListener("click", () => filter(button.dataset.filter));
+  });
+
+  function revealScenario() {
+    const details = document.querySelector(".cap:target");
+    if (!details) return;
+    if (details.hidden) filter("");
+    details.open = true;
+    details.scrollIntoView();
+  }
+  window.addEventListener("hashchange", revealScenario);
+  document.querySelectorAll('a[href^="#"]').forEach(link => {
+    link.addEventListener("click", () => {
+      if (link.hash === location.hash) revealScenario();
+    });
+  });
+  revealScenario();
+
   function flash(btn) {
     var orig = btn.textContent;
     btn.textContent = "Copied!";

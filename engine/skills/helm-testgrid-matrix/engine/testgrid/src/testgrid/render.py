@@ -1,6 +1,6 @@
 """Render a Run into static HTML + JSON.
 
-The renderer is intentionally JS-free — `<details>` handles expansion.
+Native `<details>` handles expansion. Inline scripts add filters and deep links.
 One sibling stylesheet per output dir; no asset hashing yet.
 """
 
@@ -358,6 +358,7 @@ def _copy_artifact_bundle(
 
 # Markers that anchor the "focused window" of a failing log.
 _ERROR_MARKER_RE = re.compile(r"fail|error|fatal|panic|exit code|non-zero", re.IGNORECASE)
+_FAILURE_LINE = re.compile(r"^[ \t]*(?:FAIL(?:ED)?|ERROR|FATAL|PANIC):[ \t]*(\S.*)", re.I | re.M)
 
 
 @dataclass
@@ -393,16 +394,20 @@ class ArtifactBlocks:
 
 @dataclass
 class ErrorBlock:
-    """Embedded error content + focused log snippet for a FAIL scenario."""
+    """One explanation and a focused log, with the report as a fallback."""
 
+    cause: str
+    check: str
     error_content: CodeBlock | None = None
     log_snippet: CodeBlock | None = None
+    logged_notes: set[str] = field(default_factory=set)
 
 
 @dataclass
 class ScenarioBlocks:
-    """Render-only blocks attached to a scenario by id (not serialized to JSON)."""
+    """Render-only blocks for one scenario record (not serialized to JSON)."""
 
+    anchor: str
     artifacts: ArtifactBlocks | None = None
     error: ErrorBlock | None = None
 
@@ -503,7 +508,8 @@ def _resolve_relevant_log(logs_dir: Path, fail_stage: str, asserts: list[Any]) -
       1. First FAIL assert -> ``assert-<idx>-<type>.log`` (then any
          ``assert-*-<type>.log``), else fall through to the stage log.
       2. ``<fail_stage>.log`` when *fail_stage* is set.
-      3. The last-modified ``*.log`` under *logs_dir*.
+      3. An explicit failure in an assertion log if assertions are missing.
+      4. The last-modified ``*.log`` under *logs_dir*.
 
     Returns ``None`` when nothing is resolvable.
     """
@@ -526,9 +532,16 @@ def _resolve_relevant_log(logs_dir: Path, fail_stage: str, asserts: list[Any]) -
         if stage_log.is_file():
             return stage_log
 
+    # Broken result files can leave the aggregate verdict but no assertions.
+    # Check the evidence before falling back to e.g. a successful install log.
+    if not asserts:
+        for path in sorted(logs_dir.glob("assert-*.log")):
+            if path.is_file() and _FAILURE_LINE.search(_extract_log_snippet(path)[0]):
+                return path
+
     log_files = [p for p in logs_dir.glob("*.log") if p.is_file()]
     if log_files:
-        return max(log_files, key=lambda p: p.stat().st_mtime)
+        return max(log_files, key=lambda p: (p.stat().st_mtime_ns, p.name))
     return None
 
 
@@ -554,6 +567,21 @@ def _extract_log_snippet(path: Path, before: int = 20, tail: int = 40) -> tuple[
     return ("\n".join(window), len(lines))
 
 
+def _failure_cause(message: str, notes: str, log: str) -> str:
+    """Select one diagnostic line. Never promote a command or a PASS to a cause."""
+    for text in (message, notes, log):
+        matches: list[str] = _FAILURE_LINE.findall(text)
+        if matches:
+            return matches[-1].strip()
+    if message.startswith("result.yaml had parse errors"):
+        return "The run reported a failure, but the scenario result could not be parsed."
+    for line in reversed((message or notes).splitlines()):
+        line = line.strip()
+        if line and not line.startswith(("exec:", "==>", "PASS:")):
+            return line
+    return "No cause was recorded. Check the runner output."
+
+
 def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
     """Build the error content + focused log snippet for a FAIL scenario.
 
@@ -576,7 +604,7 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
     if error_text:
         content, truncated = _cap_text(error_text)
         error_content = CodeBlock(
-            basename="error",
+            basename="Recorded failure",
             href=None,
             content=content,
             truncated=truncated,
@@ -585,7 +613,11 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
             bytes=len(error_text.encode("utf-8")),
         )
 
+    failed = next((a for a in scenario.asserts if a.status == "FAIL"), None)
+    check = (failed.name or failed.type) if failed else scenario.fail_stage
     log_snippet: CodeBlock | None = None
+    raw = ""
+    window = ""
     if scenario.artifact_dir is not None:
         log_path = _resolve_relevant_log(
             scenario.artifact_dir / "logs", scenario.fail_stage, scenario.asserts
@@ -598,6 +630,8 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
             size = dst.write_bytes(_scrub_home_paths(raw).encode("utf-8", errors="surrogateescape"))
             dist_href = f"{scenario.id}/artifacts/logs/{log_path.name}"
             window, total_lines = _extract_log_snippet(dst)
+            if not check and log_path.name.startswith("assert-") and _FAILURE_LINE.search(window):
+                check = re.sub(r"^assert-\d+-", "", log_path.stem)
             content, truncated = _cap_text(window)
             log_snippet = CodeBlock(
                 basename=log_path.name,
@@ -610,7 +644,17 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
                 label="log snippet",
             )
 
-    return ErrorBlock(error_content=error_content, log_snippet=log_snippet)
+    evidence = raw.replace("\r\n", "\n") if log_snippet else error_text
+    cause = _failure_cause(scenario.fail_msg, failed.notes if failed else "", window)
+    if scenario.fail_stage and cause.startswith("see "):
+        cause = f"The {scenario.fail_stage} stage failed. Check the stage log."
+    return ErrorBlock(
+        cause=cause,
+        check=check,
+        error_content=error_content,
+        log_snippet=log_snippet,
+        logged_notes={a.notes for a in scenario.asserts if a.notes and a.notes in evidence},
+    )
 
 
 def _load_run_versions(run: Run) -> dict[str, Any] | None:
@@ -682,25 +726,28 @@ def render_run(run: Run, out_dir: Path) -> Path:
     # artifact_dir (legacy runs or UNTESTED) are left with an empty dict.
     # Inline codeblocks (embedded file content) are built from the dist copies,
     # never the raw bundle, so they inherit secrets.yaml redaction.
-    artifact_blocks: dict[str, ArtifactBlocks] = {}
-    error_blocks: dict[str, ErrorBlock] = {}
+    # The last occurrence owns the catalog fragment, matching latest_scenario_statuses.
+    # Older snapshot rows must not share its detail target or overwrite its evidence.
+    remaining = Counter(s.id for s in run.scenarios)
+    reserved = set(remaining)
+    blocks: dict[int, ScenarioBlocks] = {}
     for s in run.scenarios:
+        remaining[s.id] -= 1
+        anchor = s.id
+        if remaining[s.id]:
+            anchor = f"{s.id}--previous-{remaining[s.id]}"
+            while anchor in reserved:
+                anchor += "-"
+            reserved.add(anchor)
+        block = blocks[id(s)] = ScenarioBlocks(anchor=anchor)
         if s.artifact_dir is not None and s.artifact_links:
             src_links = s.artifact_links  # bundle-relative locators
-            s.artifact_links = _copy_artifact_bundle(s.id, s.artifact_dir, src_links, run_dir)
-            artifact_blocks[s.id] = _build_artifact_blocks(
-                s.id, run_dir / s.id / "artifacts", src_links
+            s.artifact_links = _copy_artifact_bundle(anchor, s.artifact_dir, src_links, run_dir)
+            block.artifacts = _build_artifact_blocks(
+                anchor, run_dir / anchor / "artifacts", src_links
             )
         if s.status == "FAIL":
-            error_blocks[s.id] = _build_error_block(s, run_dir)
-
-    scenario_blocks = {
-        s.id: ScenarioBlocks(
-            artifacts=artifact_blocks.get(s.id),
-            error=error_blocks.get(s.id),
-        )
-        for s in run.scenarios
-    }
+            block.error = _build_error_block(dataclasses.replace(s, id=anchor), run_dir)
 
     groups, standalone = build_variant_groups(run)
     # Ensure variant group members are sorted lexicographically.
@@ -708,13 +755,16 @@ def render_run(run: Run, out_dir: Path) -> Path:
         g.scenarios.sort(key=lambda s: s.id)
     standalone.sort(key=lambda s: s.id)
 
+    totals = run.status_counts
     html = tpl.render(
         run=run,
+        counts=sorted(totals.items(), key=lambda item: STATUS_RANK.get(item[0], 99)),
         run_versions=run_versions,
         mechanisms_by_category=mechanisms_by_category(run),
         variant_groups=groups,
         standalone_scenarios=standalone,
-        scenario_blocks=scenario_blocks,
+        block_for=lambda scenario: blocks[id(scenario)],
+        failures=[s for s in run.scenarios if s.status == "FAIL"],
         VariantGroup=VariantGroup,
         active_page="runs",
         base_path="../",

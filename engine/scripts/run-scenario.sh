@@ -595,35 +595,11 @@ capture_gateway_crds_version() {
   fi
 }
 
-# Start result.yaml as we go so a crashed run still leaves breadcrumbs.
-{
-  echo "scenario_id: $SCEN_ID"
-  echo "scenario_path: $SCENARIO"
-  echo "project_dir: $PROJECT_DIR"
-  echo "started_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "provider: $PROVIDER"
-  echo "asserts:"
-} > "$RESULT"
-
-emit_assert() {
-  # $1=type $2=status $3=notes [$4=depth_level] [$5=detail] [$6=name]
-  local t="$1" s="$2" n="$3"
-  local depth="${4:-}"
-  local detail="${5:-}"
-  local aname="${6:-}"
-  {
-    echo "  - type: $t"
-    [ -n "$aname" ] && echo "    name: $aname"
-    echo "    status: $s"
-    [ -n "$depth" ] && echo "    depth_level: $depth"
-    [ -n "$detail" ] && echo "    detail: $detail"
-    printf '    notes: |2\n'
-    printf '      %s\n' "${n//$'\n'/$'\n      '}"
-  } >> "$RESULT"
-}
-
-# ── Source the output-contract helpers (lookup_depth / parse_assert_log) ──
 . "$SCRIPT_DIR/lib/output-contract.sh"
+. "$SCRIPT_DIR/lib/result-emit.sh"
+
+# Start result.yaml as we go so a crashed run still leaves breadcrumbs.
+result_init "$RESULT" "$SCEN_ID" "$SCENARIO" "$PROJECT_DIR" "$PROVIDER"
 
 fail() {
   local stage="$1" msg="$2"
@@ -633,13 +609,7 @@ fail() {
   # This prevents set -e from racing the SIGINT trap and writing FAIL
   # when the user hit Ctrl+C (VAL-ENGINE-027).
   if [ "${_interrupted:-0}" = "0" ]; then
-    {
-      echo "status: FAIL"
-      echo "fail_stage: $stage"
-      echo "fail_msg: |"
-      printf '  %s\n' "${msg//$'\n'/$'\n  '}"
-      echo "finished_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    } >> "$RESULT"
+    result_mark_failed "$RESULT" "$stage" "$msg"
     echo ""; echo "FAIL ($stage): $msg" >&2
   fi
 
@@ -821,13 +791,7 @@ cleanup_on_signal() {
   # when the user hit Ctrl+C (VAL-ENGINE-027).
   _interrupted=1
 
-  {
-    echo "status: INTERRUPTED"
-    echo "fail_stage: signal"
-    echo "fail_msg: |"
-    printf '  Interrupted by signal (SIGINT or SIGTERM)\n'
-    echo "finished_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  } >> "$RESULT"
+  result_mark_interrupted "$RESULT"
 
   # Write partial artifacts on signal
   write_applied_overrides || true
@@ -1007,6 +971,11 @@ if ! helm_ctx "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/product-install.log"; then
 fi
 
 # ---- 4. Run asserts --------------------------------------------------------
+emit_assert() {
+  # $1=type $2=status $3=notes [$4=depth_level] [$5=detail] [$6=name]
+  result_emit_assert "$RESULT" "$@" || fail assert "Cannot record assertion '$1'"
+}
+
 acount=$(yq '.asserts | length' "$SCENARIO")
 echo "==> Running $acount assert(s)"
 overall=PASS
@@ -1103,11 +1072,7 @@ write_applied_overrides
 capture_manifests
 
 # ---- 6. Wrap result --------------------------------------------------------
-{
-  echo "status: $overall"
-  echo "finished_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "log_dir: $LOG_DIR"
-} >> "$RESULT"
+result_finalize "$RESULT" "$overall" "$LOG_DIR"
 
 # ---- 7. Teardown (if KEEP_CLUSTER=0) --------------------------------------
 if [ "$KEEP_CLUSTER" = "0" ]; then

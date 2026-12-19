@@ -54,10 +54,8 @@ def read_result_field(
 
     Pass the dirs that existed before a run as *ignore* so a stale result
     from an earlier run is never read as this run's verdict.
-    Returns the value of the FIRST line matching ^<field>: (textual scan,
-    NOT yaml.safe_load — mirrors dispatch's grep, VAL-ENGINE-034: pre-plan-005
-    files with multiline notes may not parse as YAML). None when no file.
-    Strip whitespace; empty value → None.
+    Return the stripped string or None. Fail closed if the newest result
+    is missing, unreadable, or malformed, or the field is empty.
     """
     matching = [p for p in result_dirs(search_root, scenario_id) if p not in ignore]
     if not matching:
@@ -65,19 +63,17 @@ def read_result_field(
 
     result_file = matching[-1] / "result.yaml"
 
-    if not result_file.exists():
-        return None
-
     try:
-        with result_file.open("r", encoding="utf-8") as f:
-            for line in f:
-                if line.startswith(f"{field}:"):
-                    value = line[len(field) + 1 :].strip()
-                    return value if value else None
-    except Exception:
+        doc = yaml.safe_load(result_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError):
         return None
 
-    return None
+    if not isinstance(doc, dict):
+        return None
+    value = doc.get(field, "")
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
 
 
 def read_result_status(

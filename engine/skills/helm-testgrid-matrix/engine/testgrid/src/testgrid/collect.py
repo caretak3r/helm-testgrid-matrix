@@ -271,15 +271,14 @@ def load_scenario_results(run_dir: Path) -> list[tuple[Scenario, Path]]:
     ``(Scenario, artifact_dir_path)`` tuples so the caller can also
     locate the per-scenario ``artifacts/`` bundle.
 
-    When a per-scenario result.yaml fails to parse (e.g. inconsistent
-    indentation in multi-line notes), a minimal Scenario record is
-    created with the status from the aggregate result.yaml fallback.
+    For an unparseable result, use the directory ID to report UNKNOWN
+    with the parse error. Warn and skip if the directory has no valid ID.
 
     Returns a list of ``(scenario, artifact_dir)`` tuples.  The
     ``artifact_dir`` may point to a non-existent path if the scenario
     had no artifacts/ bundle.
     """
-    # Load top-level result.yaml as fallback for malformed per-scenario files.
+    # Load the run summary for scenarios with no per-scenario file.
     fallback: dict[str, str] = {}
     top_result_path = run_dir / "result.yaml"
     if top_result_path.is_file():
@@ -294,7 +293,7 @@ def load_scenario_results(run_dir: Path) -> list[tuple[Scenario, Path]]:
             pass
 
     out: list[tuple[Scenario, Path]] = []
-    # Track which scenario ids we successfully parsed from per-scenario files.
+    # A malformed file with a known ID also takes precedence over the summary.
     parsed_ids: set[str] = set()
     for path in sorted(glob.glob(str(run_dir / "scenario-*/result.yaml"))):
         scenario_dir = Path(path).parent
@@ -305,18 +304,13 @@ def load_scenario_results(run_dir: Path) -> list[tuple[Scenario, Path]]:
             # Try to extract the scenario_id from the directory name.
             # Format: scenario-<id>-<timestamp>
             scenario_id = _extract_scenario_id_from_dir(scenario_dir.name)
-            if scenario_id and scenario_id in fallback:
+            if scenario_id:
                 out.append(
                     (
                         Scenario(
                             id=scenario_id,
-                            status=_normalize_status(
-                                fallback[scenario_id],
-                                f"aggregate result.yaml (scenario_id={scenario_id})",
-                            ),
-                            agent=None,
-                            log_dir="",
-                            fail_msg="result.yaml had parse errors; status from aggregate",
+                            status="UNKNOWN",
+                            fail_msg=f"result.yaml unparseable: {exc}",
                         ),
                         artifact_dir,
                     )

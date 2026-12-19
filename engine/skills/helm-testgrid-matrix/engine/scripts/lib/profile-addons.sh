@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Sourced by profile-up.sh. Keep chart dependencies in install order.
+declare -A chart repo version namespace
+
+# queue_chart RELEASE NAMESPACE [CATALOG_KEY [COMPANION_CHART]]
+queue_chart() {
+  local release=$1 key=${3:-$1} entry name url pin
+  entry=$(jq -er --arg key "$key" '
+    .preinstalls[$key] | [.chart, .repo, .version]
+    | select(all(.[]; type == "string" and length > 0))
+    | select(.[2] | test("^v?[0-9]+([.][0-9]+){1,2}([-+][0-9A-Za-z.-]+)?$"))
+    | @tsv' <<<"$versions") || {
+      echo "Missing or invalid preinstall pin for $key" >&2
+      return 1
+    }
+  IFS=$'\t' read -r name url pin <<<"$entry"
+  chart[$release]=${4:-$name}
+  repo[$release]=$url
+  version[$release]=$pin
+  namespace[$release]=$2
+  releases+=("$release")
+}
+
+queue_addon() {
+  local addon=$1 ns=$1 mode=$2
+  case "$addon" in
+    cilium)
+      required_crds+=(ciliumnetworkpolicies.cilium.io)
+      return 0 ;; # cluster-up installs this in kube-system.
+    istio)
+      ns=istio-system
+      queue_chart istio-base "$ns"
+      queue_chart istiod "$ns"
+      if [[ $mode == ambient ]]; then
+        queue_chart istio-cni "$ns" istiod cni
+        queue_chart ztunnel "$ns" istiod ztunnel
+      fi
+      required_crds+=(virtualservices.networking.istio.io)
+      webhooks+=("$ns") ;;
+    linkerd)
+      # The stable-channel sample uses a separate CRD chart pin.
+      if ! jq -e '.preinstalls | has("linkerd-crds")' <<<"$versions" >/dev/null; then
+        echo "No linkerd-crds pin. Using the sample pin 1.8.0." >&2
+        versions=$(jq '.preinstalls["linkerd-crds"] =
+          {chart:"linkerd-crds", repo:.preinstalls.linkerd.repo, version:"1.8.0"}' <<<"$versions")
+      fi
+      queue_chart linkerd-crds "$ns"
+      queue_chart linkerd-control-plane "$ns" linkerd
+      required_crds+=(serviceprofiles.linkerd.io)
+      webhooks+=("$ns") ;;
+    *)
+      case "$addon" in
+        cert-manager) required_crds+=(certificates.cert-manager.io) ;;
+        ingress-nginx)
+          if ! jq -e '.preinstalls | has("ingress-nginx")' <<<"$versions" >/dev/null; then
+            echo "No ingress-nginx pin. Using the sample pin 4.10.0." >&2
+            versions=$(jq '.preinstalls["ingress-nginx"] = {chart:"ingress-nginx",
+              repo:"https://kubernetes.github.io/ingress-nginx", version:"4.10.0"}' <<<"$versions")
+          fi ;;
+        traefik) required_crds+=(ingressroutes.traefik.io) ;;
+        kong) required_crds+=(kongplugins.configuration.konghq.com) ;;
+        contour) required_crds+=(httpproxies.projectcontour.io) ;;
+        envoy-gateway) ns=envoy-gateway-system; required_crds+=(gateways.gateway.networking.k8s.io) ;;
+        metallb) ns=metallb-system; required_crds+=(ipaddresspools.metallb.io) ;;
+        gatekeeper) ns=gatekeeper-system; required_crds+=(constrainttemplates.templates.gatekeeper.sh) ;;
+        kyverno) required_crds+=(clusterpolicies.kyverno.io) ;;
+        *) echo "No installer for $addon" >&2; return 1 ;;
+      esac
+      case "$addon" in
+        cert-manager|ingress-nginx|metallb|gatekeeper|kyverno) webhooks+=("$ns") ;;
+      esac
+      queue_chart "$addon" "$ns" ;;
+  esac
+  namespaces+=("$ns")
+}
+
+# Generate an ephemeral issuer for this cluster only. Pass paths to Helm.
+linkerd_identity() (
+  umask 077
+  cd "$1" || exit 1
+  openssl ecparam -name prime256v1 -genkey -noout -out root.key
+  openssl req -x509 -new -key root.key -days 2 -subj /CN=root.linkerd.cluster.local -out root.crt
+  openssl ecparam -name prime256v1 -genkey -noout -out issuer.key
+  openssl pkcs8 -topk8 -nocrypt -in issuer.key -out issuer.pem
+  openssl req -new -key issuer.key -subj /CN=identity.linkerd.cluster.local -out issuer.csr
+  printf '%s\n' 'basicConstraints=critical,CA:TRUE,pathlen:0' 'keyUsage=critical,keyCertSign,cRLSign' > issuer.cnf
+  openssl x509 -req -in issuer.csr -CA root.crt -CAkey root.key -CAcreateserial \
+    -days 1 -extfile issuer.cnf -out issuer.crt
+)
+
+install_chart() {
+  local release=$1 mode=$2 context=$3 work=$4
+  local -a values=()
+  case "$release" in
+    cert-manager) values+=(--set crds.enabled=true) ;;
+    ingress-nginx) values+=(--set controller.service.type=NodePort) ;;
+    traefik) values+=(--set service.type=NodePort --set ingressClass.isDefaultClass=false) ;;
+    kong) values+=(--set gateway.proxy.type=NodePort) ;;
+    contour) values+=(--set envoy.service.type=NodePort) ;;
+    istiod|istio-cni)
+      if [[ $mode == ambient ]]; then values+=(--set profile=ambient); fi ;;
+    linkerd-control-plane)
+      linkerd_identity "$work"
+      values+=(--set-file "identityTrustAnchorsPEM=$work/root.crt"
+               --set-file "identity.issuer.tls.crtPEM=$work/issuer.crt"
+               --set-file "identity.issuer.tls.keyPEM=$work/issuer.pem") ;;
+  esac
+  helm upgrade --install "$release" "${chart[$release]}" --repo "${repo[$release]}" \
+    --version "${version[$release]}" --kube-context "$context" \
+    --namespace "${namespace[$release]}" --create-namespace --wait --wait-for-jobs --timeout 5m "${values[@]}"
+}
+
+# Exercise admission rules that do not match an ordinary Pod.
+probe_webhook() {
+  case "$1" in
+    cert-manager)
+      kctl --request-timeout=15s -n default create --dry-run=server -f - <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: profile-probe}
+spec: {selfSigned: {}}
+YAML
+      ;;
+    ingress-nginx)
+      kctl --request-timeout=15s -n default create ingress profile-probe --class=nginx \
+        --rule='profile.test/*=profile-probe:80' --dry-run=server ;;
+    gatekeeper-system)
+      kctl --request-timeout=15s create --dry-run=server -f "$2/gatekeeper/templates/k8spspprivilegedcontainer.yaml" ;;
+    kyverno)
+      kctl --request-timeout=15s create --dry-run=server -f "$2/kyverno/pss-baseline.yaml" ;;
+    metallb-system)
+      kctl --request-timeout=15s -n metallb-system create --dry-run=server -f - <<'YAML'
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata: {name: profile-probe}
+spec: {addresses: ["192.0.2.240-192.0.2.250"]}
+YAML
+      ;;
+    istio-system)
+      kctl --request-timeout=15s -n default create --dry-run=server -f - <<'YAML'
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata: {name: profile-probe}
+spec: {host: profile-probe.default.svc.cluster.local}
+YAML
+      ;;
+    linkerd)
+      kctl --request-timeout=15s -n default run profile-linkerd --image=registry.k8s.io/pause:3.10 \
+        --annotations=linkerd.io/inject=enabled --restart=Never --dry-run=server ;;
+    *) echo "No admission probe for $1" >&2; return 1 ;;
+  esac
+}

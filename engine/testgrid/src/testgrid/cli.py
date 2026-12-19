@@ -68,13 +68,12 @@ def cmd_build(args: argparse.Namespace) -> int:
         passed = sum(1 for s in run.scenarios if s.status == "PASS")
         print(f"  {rid:30s}  {passed}/{len(run.scenarios)} scenarios PASS  →  {path}")
 
-    if all_runs:
-        index_path = render_index(all_runs, out)
-        print(f"  {'index':30s}  ({len(all_runs)} run(s))             →  {index_path}")
-        runs_path = render_runs(all_runs, out)
-        print(f"  {'runs':30s}  ({len(all_runs)} run(s))             →  {runs_path}")
-    else:
+    if not all_runs:
         print(f"no runs under {reports}/", file=sys.stderr)
+    index_path = render_index(all_runs, out)
+    print(f"  {'index':30s}  ({len(all_runs)} run(s))             →  {index_path}")
+    runs_path = render_runs(all_runs, out)
+    print(f"  {'runs':30s}  ({len(all_runs)} run(s))             →  {runs_path}")
 
     # f12-5: render support matrix if scenarios_dir is provided.
     # This is rendered even when there are no runs — the matrix shows

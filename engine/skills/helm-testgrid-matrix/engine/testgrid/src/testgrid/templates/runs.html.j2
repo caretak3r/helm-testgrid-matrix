@@ -1,44 +1,119 @@
 {% extends "_page.html.j2" %}
-{% from "_status.html.j2" import badge %}
+{% from "_status.html.j2" import result_bar, count_badges %}
 {% set page_title = "Run History" %}
 
 {% block content %}
 
+{% if rows %}
+<div class="sm-filters history-controls" role="group" aria-label="Filter and sort runs" hidden>
+  <label>Suite
+    <select id="history-suite">
+      <option value="">All suites</option>
+      {% for suite in rows|map(attribute="suite")|unique(case_sensitive=true)|sort(case_sensitive=true) %}
+      <option value="{{ suite }}">{{ suite }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Contains
+    <select id="history-status">
+      <option value="">Any status</option>
+      {% for status in statuses %}<option value="{{ status }}">{{ status }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Sort by
+    <select id="history-sort">
+      <option value="id">Run ID (Z–A)</option>
+      <option value="newest">Newest first</option>
+      <option value="suite">Suite (A–Z)</option>
+      <option value="status">Status (FAIL first)</option>
+    </select>
+  </label>
+  <button type="button">Clear</button>
+  <output for="history-suite history-status"></output>
+</div>
 <section class="runs table-scroll" aria-label="Run history" tabindex="0">
-  {% if runs %}
   <table>
     <thead>
       <tr>
-        <th>Run</th>
-        <th>Time (UTC)</th>
-        <th>Project</th>
-        <th>Chart</th>
-        <th>Suite</th>
-        <th>Scenarios</th>
-        <th>Status</th>
+        <th scope="col">Run</th>
+        <th scope="col">When</th>
+        <th scope="col">Suite</th>
+        <th scope="col">Results</th>
       </tr>
     </thead>
     <tbody>
-      {% for run in runs %}
-      <tr>
-        <td><a href="{{ run.run_id }}/index.html"><code>{{ run.run_id }}</code></a></td>
-        <td>{{ run.timestamp_utc or '—' }}</td>
-        <td>{{ run.project_name or '—' }}</td>
-        <td><code>{{ run.chart_name or '—' }}{% if run.chart_version %}:{{ run.chart_version }}{% endif %}</code></td>
-        <td>{{ run.suite or '—' }}</td>
-        <td>{{ run.scenarios | length }}</td>
+      {% for row in rows|sort(attribute="id", reverse=true, case_sensitive=true) %}
+      {% set total = row.counts.values()|sum %}
+      <tr data-suite="{{ row.suite }}" data-statuses="{{ row.counts|join(',') }}"
+          data-recency="{{ row.recency }}" data-rank="{{ row.rank }}">
+        <th scope="row">
+          <a href="{{ row.id|urlencode }}/index.html">
+            {{ total }} scenario{{ 's' if total != 1 }}
+            {% if row.id == latest_failure %}
+            <span class="history-mark failure-mark">{{ "Latest run · failed" if row.recency == 0 else "Latest failure" }}</span>
+            {% elif row.recency == 0 %}
+            <span class="history-mark">Latest</span>
+            {% endif %}
+            <code>{{ row.id }}</code>
+          </a>
+        </th>
+        <td>
+          {% if row.time %}
+          <time datetime="{{ row.time|replace(' ', 'T') }}Z">{{ row.time }} UTC</time>
+          {% else %}Time unavailable{% endif %}
+        </td>
+        <td><span class="suite-label">Suite </span>{{ row.suite }}</td>
         <td class="status-cell">
-          {% for s, n in run.status_counts.items() %}
-            {{ badge(s, n) }}
-          {% endfor %}
+          {% if total %}
+          {{ result_bar(row.counts) }}
+          <div class="counts">{{ count_badges(row.counts, ()) }}</div>
+          {% else %}No results{% endif %}
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
-  {% else %}
-  <p>No runs found. Run <code>uv run testgrid build --run RUN_ID</code> to generate.</p>
-  {% endif %}
 </section>
+<p id="history-empty" hidden>No matching runs. Clear the filters to see all runs.</p>
+<script>
+(() => {
+  const controls = document.querySelector('.history-controls');
+  const suite = document.getElementById('history-suite');
+  const status = document.getElementById('history-status');
+  const sort = document.getElementById('history-sort');
+  const body = document.querySelector('.runs tbody');
+  const rows = Array.from(body.rows);
+  const newest = (a, b) => a.dataset.recency - b.dataset.recency;
+  const orders = {
+    newest,
+    suite: (a, b) => a.dataset.suite.localeCompare(b.dataset.suite, 'en') || newest(a, b),
+    status: (a, b) => a.dataset.rank - b.dataset.rank || newest(a, b)
+  };
+  function update() {
+    let visible = 0;
+    for (const row of rows) {
+      row.hidden = (suite.value && row.dataset.suite !== suite.value) ||
+                   (status.value && !row.dataset.statuses.split(',').includes(status.value));
+      if (!row.hidden) visible++;
+    }
+    body.append(...(sort.value === 'id' ? rows : [...rows].sort(orders[sort.value])));
+    controls.querySelector('output').textContent =
+      visible + ' of ' + rows.length + (rows.length === 1 ? ' run' : ' runs');
+    document.getElementById('history-empty').hidden = visible !== 0;
+  }
+  controls.addEventListener('change', update);
+  controls.querySelector('button').addEventListener('click', () => {
+    suite.value = status.value = '';
+    sort.value = 'id';
+    update();
+    suite.focus();
+  });
+  controls.hidden = false;
+  update();
+})();
+</script>
+{% else %}
+<p class="empty-state">No runs yet. <a href="getting-started.html">Run your first test</a>.</p>
+{% endif %}
 
 {% endblock %}

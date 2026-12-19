@@ -775,34 +775,56 @@ def render_run(run: Run, out_dir: Path) -> Path:
     return run_dir / "index.html"
 
 
-def render_index(runs: list[Run], out_dir: Path) -> Path:
-    env = _make_env()
-    tpl = env.get_template("index.html.j2")
+def _result_counts(run: Run) -> dict[str, int]:
+    """Keep the same segment and label order on Home and Run History."""
+    totals = run.status_counts
+    return {s: totals[s] for s in STATUS_CSS if s in totals}
+
+
+def _render_history(runs: list[Run], out_dir: Path, page: str) -> Path:
+    # The initial table is ordered by ID. Recency is independent of ID prefixes.
+    rows = []
+    latest_failure = None
+    statuses: set[str] = set()
+    for recency, run in enumerate(sorted(runs, key=run_order, reverse=True)):
+        stamp, run_id = run_order(run)
+        counts = _result_counts(run)
+        statuses.update(counts)
+        if latest_failure is None and "FAIL" in counts:
+            latest_failure = run_id
+        rows.append(
+            {
+                "id": run_id,
+                "suite": run.suite or "Unspecified",
+                "time": stamp[:19].replace("T", " "),
+                "recency": recency,
+                "counts": counts,
+                "rank": min((STATUS_RANK.get(s, 99) for s in counts), default=100),
+            }
+        )
+
     out_dir.mkdir(parents=True, exist_ok=True)
-    runs_sorted = sorted(runs, key=lambda r: r.run_id, reverse=True)
-    html = tpl.render(runs=runs_sorted)
-    out_path = out_dir / "index.html"
+    tpl = _make_env().get_template(f"{page}.html.j2")
+    html = tpl.render(
+        rows=rows,
+        statuses=sorted(statuses, key=lambda s: STATUS_RANK.get(s, 99)),
+        latest_failure=latest_failure,
+        active_page="runs",
+        base_path="",
+    )
+    out_path = out_dir / f"{page}.html"
     _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
+
+
+def render_index(runs: list[Run], out_dir: Path) -> Path:
+    return _render_history(runs, out_dir, "index")
 
 
 def render_runs(runs: list[Run], out_dir: Path) -> Path:
-    """Render the run-history page as ``runs.html``.
-
-    This is the renamed successor to ``render_index()``.  Produces
-    ``runs.html`` (not ``index.html``) using the ``runs.html.j2`` template.
-    Runs are sorted in reverse order by run_id (newest first).
-    """
-    env = _make_env()
-    tpl = env.get_template("runs.html.j2")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    runs_sorted = sorted(runs, key=lambda r: r.run_id, reverse=True)
-    html = tpl.render(runs=runs_sorted, active_page="runs", base_path="")
-    out_path = out_dir / "runs.html"
-    _write_public_text(out_path, html)
-    _copy_assets(out_dir)
-    return out_path
+    """Render run history without overwriting the legacy index."""
+    return _render_history(runs, out_dir, "runs")
 
 
 @dataclass
@@ -853,9 +875,7 @@ def render_home(
     history = []
     for run in ordered[:5]:
         stamp, run_id = run_order(run)
-        # Keep bar segments in the same order when scenario names change.
-        totals = run.status_counts
-        counts = {s: totals[s] for s in STATUS_CSS if s in totals}
+        counts = _result_counts(run)
         # UNKNOWN is not ranked by the collector. Never turn a mixed run green.
         verdict = rollup_status(run.scenarios)
         if verdict == "PASS" and "UNKNOWN" in counts:

@@ -712,7 +712,26 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   .breadcrumb li:nth-child(3) { flex-basis: 100%; min-width: 0; }
   h1 { font-size: var(--font-size-xl); }
   .run-failures a { grid-template-columns: minmax(0, 1fr); padding: 0.625rem 0.75rem; }
-  .matrix th.row-head { position: static; }
+  /* Keep each variant scroller in view when the standalone table scrolls. */
+  .matrix > :is(h2, p, .matrix-details) { position: sticky; left: 0; }
+  /* With extra columns, stack Status and Scenario in one pinned track.
+     Size the table to all tracks so sticky cells can travel to the far end. */
+  .matrix table:has(th:nth-child(3)) { width: min-content; min-width: 100%; }
+  .matrix tr:has(> :nth-child(3)) {
+    grid-template-columns: clamp(9rem, 50vw, 17rem);
+    grid-template-rows: auto 1fr;
+  }
+  .matrix tr > :not(.scenario-status, .row-head) { grid-row: span 2; }
+  .matrix tr:has(> :nth-child(3)) > :is(.scenario-status, .row-head) {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    border-right: 2px solid var(--text-muted);
+    padding-inline: 0.5rem;
+    text-align: left;
+  }
+  .matrix tr:has(> :nth-child(3)) > .scenario-status { border-bottom: 0; padding-bottom: 0; }
+  .matrix tr:has(> :nth-child(3)) > .row-head { border-top: 0; }
   .mechanism-rollup li {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.25rem 0.75rem;

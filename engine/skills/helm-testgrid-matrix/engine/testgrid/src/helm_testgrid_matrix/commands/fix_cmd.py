@@ -22,14 +22,22 @@ Error cases:
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from shutil import which
 from typing import Any, NoReturn
+
+import yaml
 
 from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
 from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
@@ -209,55 +217,239 @@ _DENIED_CHART_TEST_DIRS = {"asserts", "assertions"}
 _ALLOWED_SUFFIXES = {".yaml", ".yml", ".tpl"}
 
 
-def apply_llm_suggestion(chart_dir: Path, llm_output: str) -> str:
-    """Apply the LLM-suggested change to the chart directory.
+_FENCE_RE = re.compile(r"```[a-zA-Z0-9_-]*")
 
-    Parses the LLM output for ``CHANGED FILE: <path>`` markers and writes
-    the subsequent content to the corresponding file under *chart_dir*.
+# Exit code of ``fix --require-approval``: stage and gates passed, promotion waits for the operator.
+APPROVAL_EXIT_CODE = 30
 
-    Returns a git diff string of the changes (or empty string if git is
-    unavailable or no changes were made).
-    """
-    changes_made = False
-    lines = llm_output.splitlines()
+# Seam for tests: CI's pytest job has no helm binary.
+_run_helm: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 
+
+def _strip_fence(lines: list[str]) -> list[str]:
+    """Remove ONE outer markdown code fence pair; interior fences are content."""
+    body = list(lines)
+    while body and not body[-1].strip():
+        body.pop()
+    if len(body) >= 2 and _FENCE_RE.fullmatch(body[0].strip()) and body[-1].strip() == "```":
+        return body[1:-1]
+    return lines
+
+
+def _parse_llm_files(llm_output: str) -> list[tuple[str, str]]:
+    """Split LLM output into ``(relative path, content)`` pairs; touches no file."""
+    files: list[tuple[str, str]] = []
     current_file: str | None = None
     current_lines: list[str] = []
 
-    for line in lines:
-        if line.startswith("CHANGED FILE: "):
-            # Flush previous file
-            if current_file is not None and current_lines:
-                _write_chart_file(chart_dir, current_file, "\n".join(current_lines) + "\n")
-                changes_made = True
+    def flush() -> None:
+        if current_file is not None and current_lines:
+            body = _strip_fence(current_lines)
+            if body:
+                files.append((current_file, "\n".join(body) + "\n"))
 
+    for line in llm_output.splitlines():
+        if line.startswith("CHANGED FILE: "):
+            flush()
             current_file = line[len("CHANGED FILE: ") :].strip()
             current_lines = []
         elif line.strip() == "NO CHANGE":
             pass  # No changes needed
-        else:
-            if current_file is not None:
-                current_lines.append(line)
-
-    # Flush last file
-    if current_file is not None and current_lines:
-        _write_chart_file(chart_dir, current_file, "\n".join(current_lines) + "\n")
-        changes_made = True
-
-    # Generate a diff if changes were made
-    diff = ""
-    if changes_made:
-        diff = _git_diff(chart_dir)
-
-    return diff
+        elif current_file is not None:
+            current_lines.append(line)
+    flush()
+    return files
 
 
-def _write_chart_file(chart_dir: Path, relative_path: str, content: str) -> None:
-    """Write *content* to *chart_dir* / *relative_path*.
+def stage_llm_suggestion(chart_dir: Path, llm_output: str, stage_root: Path) -> tuple[Path, str]:
+    """Copy the chart to ``stage_root/chart`` and apply the LLM output THERE.
+
+    Returns ``(staged_chart_dir, diff)``. The live *chart_dir* is never written.
+    The diff includes new files (``git diff`` skips untracked ones).
+    """
+    staged = stage_root / "chart"
+    shutil.copytree(chart_dir, staged, symlinks=True)
+    written = [
+        _write_chart_file(staged, rel, content) for rel, content in _parse_llm_files(llm_output)
+    ]
+
+    chunks: list[str] = []
+    for rel in dict.fromkeys(written):
+        live = chart_dir / rel
+        old = live.read_text(encoding="utf-8", errors="replace") if live.is_file() else ""
+        new = (staged / rel).read_text(encoding="utf-8", errors="replace")
+        chunks.extend(
+            difflib.unified_diff(
+                old.splitlines(),
+                new.splitlines(),
+                f"a/{rel.as_posix()}" if live.is_file() else "/dev/null",
+                f"b/{rel.as_posix()}",
+                lineterm="",
+            )
+        )
+    return staged, "\n".join(chunks) + "\n" if chunks else ""
+
+
+def _helm_render(chart: Path) -> tuple[str | None, list[str]]:
+    """``helm lint`` + offline ``helm template``: (rendered YAML or None, violations)."""
+    violations: list[str] = []
+    rendered: str | None = None
+    try:
+        for step in ("lint", "template"):
+            proc = _run_helm(
+                ["helm", step, str(chart)], capture_output=True, text=True, timeout=120, check=False
+            )
+            if proc.returncode != 0:
+                tail = (proc.stderr or proc.stdout or "").strip()[-500:]
+                violations.append(f"helm {step} failed: {tail}")
+            elif step == "template":
+                rendered = proc.stdout
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        return None, [f"helm could not run: {exc}"]
+    return rendered, violations
+
+
+def _denylisted_constructs(rendered: str) -> set[tuple[str, str, str]]:
+    """``(kind, name, construct)`` for each denylisted construct in a rendered manifest."""
+    found: set[tuple[str, str, str]] = set()
+
+    def walk(node: Any, kind: str, name: str) -> None:
+        if isinstance(node, list):
+            for item in node:
+                walk(item, kind, name)
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if key in ("hostNetwork", "hostPID", "hostIPC") and value is True:
+                    found.add((kind, name, f"{key}: true"))
+                elif key == "volumes" and isinstance(value, list):
+                    found.update(
+                        (kind, name, "hostPath volume")
+                        for v in value
+                        if isinstance(v, dict) and "hostPath" in v
+                    )
+                elif (
+                    key == "securityContext"
+                    and isinstance(value, dict)
+                    and value.get("privileged") is True
+                ):
+                    found.add((kind, name, "securityContext.privileged: true"))
+                walk(value, kind, name)
+
+    for doc in yaml.safe_load_all(rendered):
+        if not isinstance(doc, dict):
+            continue
+        kind = str(doc.get("kind", ""))
+        meta = doc.get("metadata")
+        name = str(meta.get("name", "")) if isinstance(meta, dict) else ""
+        role_ref = doc.get("roleRef")
+        if (
+            kind in ("ClusterRoleBinding", "RoleBinding")
+            and isinstance(role_ref, dict)
+            and role_ref.get("name") == "cluster-admin"
+        ):
+            found.add((kind, name, "roleRef cluster-admin"))
+        walk(doc, kind, name)
+    return found
+
+
+def gate_staged_chart(staged: Path, baseline: Path) -> list[str]:
+    """Deterministic gates on the staged chart. Returns violations (empty = pass).
+
+    1. ``helm lint``; 2. offline ``helm template``; 3. no denylisted construct that
+    the *baseline* render does not already have (an already-privileged chart stays
+    fixable). A baseline that does not render skips gate 3.
+    """
+    rendered, violations = _helm_render(staged)
+    if violations or rendered is None:
+        return violations
+    base_rendered, base_violations = _helm_render(baseline)
+    try:
+        if base_violations or base_rendered is None:
+            print("[fix] note: baseline render failed; denylist comparison skipped")
+            return []
+        new = _denylisted_constructs(rendered) - _denylisted_constructs(base_rendered)
+    except yaml.YAMLError as exc:
+        return [f"rendered manifest is not valid YAML: {exc}"]
+    return [f"new denylisted construct: {c} in {k}/{n}" for k, n, c in sorted(new)]
+
+
+def promote_staged_chart(staged: Path, chart_dir: Path) -> None:
+    """Replace the live chart with the staged one (``rsync -ac --delete``, ``.git`` kept)."""
+    try:
+        subprocess.run(
+            ["rsync", "-ac", "--delete", "--exclude", ".git", f"{staged}/", f"{chart_dir}/"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError("rsync not found: cannot promote the staged chart") from exc
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"rsync failed: {(exc.stderr or '').strip()}") from exc
+
+
+@dataclass(frozen=True)
+class StagedFix:
+    """Outcome of ``apply_staged_fix``.
+
+    status: ``no_change`` (LLM wrote nothing), ``promoted``, ``gated`` (violations,
+    live chart untouched) or ``awaiting_approval`` (stage kept for the operator).
+    """
+
+    status: str
+    diff: str = ""
+    stage_root: Path | None = None
+    violations: tuple[str, ...] = ()
+
+
+def next_attempt_dir(reports_dir: Path, rec_id: str) -> Path:
+    """Next unused ``reports/fixes/<rec-id>/fix-stage/attempt-N`` directory."""
+    base = reports_dir / "fixes" / rec_id / "fix-stage"
+    used = [int(p.name[8:]) for p in base.glob("attempt-*") if p.name[8:].isdigit()]
+    return base / f"attempt-{max(used, default=0) + 1}"
+
+
+def apply_staged_fix(
+    chart_dir: Path,
+    llm_output: str,
+    stage_root: Path,
+    *,
+    gate: bool = True,
+    require_approval: bool = False,
+) -> StagedFix:
+    """Stage the LLM output, gate it, then promote it. The live chart changes only on promote.
+
+    Raises ``ValueError`` (nothing promoted) when any file path is rejected.
+    """
+    if not _parse_llm_files(llm_output):
+        return StagedFix("no_change")
+    staged, diff = stage_llm_suggestion(chart_dir, llm_output, stage_root)
+    (stage_root / "fix.diff").write_text(diff, encoding="utf-8")
+    violations = gate_staged_chart(staged, chart_dir) if gate else []
+    if violations:
+        return StagedFix("gated", diff, stage_root, tuple(violations))
+    if require_approval:
+        return StagedFix("awaiting_approval", diff, stage_root)
+    promote_staged_chart(staged, chart_dir)
+    return StagedFix("promoted", diff, stage_root)
+
+
+def apply_llm_suggestion(chart_dir: Path, llm_output: str) -> str:
+    """Stage and promote the LLM-suggested change WITHOUT gates; returns the diff.
+
+    Kept for callers without a real helm chart (VAL-FIX-005 tests). Production
+    paths call ``apply_staged_fix`` with gates.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        return apply_staged_fix(chart_dir, llm_output, Path(tmp), gate=False).diff
+
+
+def _write_chart_file(chart_dir: Path, relative_path: str, content: str) -> Path:
+    """Write *content* to *chart_dir* / *relative_path*; returns the resolved relative path.
 
     Raises ``ValueError`` if the resolved target path escapes *chart_dir*
     (path traversal protection) or if the path is outside the non-executable
-    chart template/values surface.
+    chart template/values surface. Callers pass a STAGED chart root, never the live chart.
     """
     chart_root = chart_dir.resolve()
     target = (chart_root / relative_path).resolve()
@@ -266,11 +458,13 @@ def _write_chart_file(chart_dir: Path, relative_path: str, content: str) -> None
             f"Refusing to write {relative_path}: resolved path "
             f"{target} escapes chart directory {chart_root}"
         )
-    _validate_chart_write_path(relative_path, target.relative_to(chart_root))
+    rel = target.relative_to(chart_root)
+    _validate_chart_write_path(relative_path, rel)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     os.chmod(target, 0o644)
     _debug(f"Wrote chart file: {target}")
+    return rel
 
 
 def _validate_chart_write_path(relative_path: str, rel_path: Path) -> None:
@@ -329,21 +523,6 @@ def _is_allowed_chart_surface(rel_path: Path) -> bool:
         return name.startswith("values") and suffix in _ALLOWED_SUFFIXES - {".tpl"}
 
     return parts[0] == "templates"
-
-
-def _git_diff(chart_dir: Path) -> str:
-    """Return a git diff for the chart directory, or empty string on error."""
-    try:
-        result = subprocess.run(
-            ["git", "diff", str(chart_dir)],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            cwd=chart_dir,
-        )
-        return result.stdout
-    except Exception:
-        return ""
 
 
 # ── Step 4: Re-run scenario ────────────────────────────────────────────────
@@ -551,6 +730,7 @@ def append_history_entry(
     diff: str,
     re_run_status: str,
     result: str,
+    violations: tuple[str, ...] = (),
 ) -> None:
     """Append a fix attempt entry to ``reports/fixes/<rec-id>/history.json``.
 
@@ -561,12 +741,13 @@ def append_history_entry(
     - ``diff``
     - ``re_run_status``
     - ``result``
+    - ``violations`` (only when the staged fix was gated out; the rerun was skipped)
     """
     fix_dir = reports_dir / "fixes" / rec_id
     fix_dir.mkdir(parents=True, exist_ok=True)
 
     history_file = fix_dir / "history.json"
-    existing: list[dict[str, str]] = []
+    existing: list[dict[str, Any]] = []
     if history_file.is_file():
         try:
             existing = json.loads(history_file.read_text(encoding="utf-8"))
@@ -575,7 +756,7 @@ def append_history_entry(
         except Exception:
             existing = []
 
-    entry: dict[str, str] = {
+    entry: dict[str, Any] = {
         "timestamp": datetime.now(UTC).isoformat(),
         "action": "fix_attempt",
         "prompt_used": prompt_used,
@@ -583,6 +764,9 @@ def append_history_entry(
         "re_run_status": re_run_status,
         "result": result,
     }
+
+    if violations:
+        entry["violations"] = list(violations)
 
     existing.append(entry)
     history_file.write_text(
@@ -733,6 +917,7 @@ def fix_cmd(
     project_dir: str | None = None,
     timeout: int = 120,
     run_timeout: int = 600,
+    require_approval: bool = False,
 ) -> None:
     """Execute the fix workflow for a recommendation.
 
@@ -740,8 +925,9 @@ def fix_cmd(
       1. Read ``reports/fixes/<rec-id>/.fix-prompt.json``
       2. Resolve scenario_id to file path via scenario catalog
       3. Invoke LLM with the fix prompt (validates CTS_LLM_CMD)
-      4. Apply suggested change to chart
-      5. Re-run scenario on kind
+      4. Stage the suggested change, gate it (helm lint/template, denylist), promote it
+         (``--require-approval`` / ``CTS_FIX_REQUIRE_APPROVAL=1`` stops before promotion, exit 30)
+      5. Re-run scenario on kind (skipped when the change was gated out)
       6. Update recommendation status
       7. Append history entry
       8. Rebuild dashboard
@@ -819,9 +1005,38 @@ def fix_cmd(
     llm_output = call_llm(fix_prompt, timeout=timeout)
     _debug(f"LLM output length: {len(llm_output)} chars")
 
-    # ── 5. Apply LLM suggestion ─────────────────────────────────────────
-    print("[fix] Applying LLM suggestion to chart...")
-    diff = apply_llm_suggestion(ctx.chart_dir, llm_output)
+    # ── 5. Stage, gate, then promote the LLM suggestion ─────────────────
+    print("[fix] Staging LLM suggestion...")
+    stage_root = next_attempt_dir(ctx.reports_dir, rec_id)
+    staged = apply_staged_fix(
+        ctx.chart_dir,
+        llm_output,
+        stage_root,
+        require_approval=require_approval or os.environ.get("CTS_FIX_REQUIRE_APPROVAL") == "1",
+    )
+    diff = staged.diff
+    if staged.status == "gated":
+        append_history_entry(
+            reports_dir=ctx.reports_dir,
+            rec_id=rec_id,
+            prompt_used=fix_prompt,
+            diff=diff,
+            re_run_status="NOT_RUN",
+            result="open",
+            violations=staged.violations,
+        )
+        _die(
+            "[fix] Gates rejected the staged fix; chart unchanged, re-run skipped:\n  "
+            + "\n  ".join(staged.violations)
+            + f"\n  Stage kept at: {stage_root}",
+        )
+    if staged.status == "awaiting_approval":
+        _die(
+            f"[fix] Approval required: chart unchanged, re-run skipped.\n"
+            f"  Stage: {stage_root / 'chart'}\n  Diff:  {stage_root / 'fix.diff'}\n"
+            f"  Inspect, then re-run without --require-approval.",
+            code=APPROVAL_EXIT_CODE,
+        )
     if not diff:
         _debug("No diff produced (LLM may not have changed any files)")
 

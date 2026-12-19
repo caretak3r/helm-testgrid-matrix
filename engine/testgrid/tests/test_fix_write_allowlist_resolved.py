@@ -46,7 +46,8 @@ def test_symlink_component_into_denied_dir_is_rejected(chart_dir: Path) -> None:
     (chart_dir / "templates" / "link").symlink_to(
         chart_dir / "chart-test" / "asserts", target_is_directory=True
     )
-    with pytest.raises(ValueError, match="chart-test dir"):
+    # The staged copy keeps the absolute link, which now leads out of the stage.
+    with pytest.raises(ValueError, match="chart-test dir|escapes chart directory"):
         _apply(chart_dir, "templates/link/x.yaml")
     assert not (chart_dir / "chart-test" / "asserts" / "x.yaml").exists()
 

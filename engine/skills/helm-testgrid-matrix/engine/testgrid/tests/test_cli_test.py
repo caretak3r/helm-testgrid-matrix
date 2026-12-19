@@ -2105,3 +2105,62 @@ class TestRunMetaProvider:
     def test_failed_verify_leaves_no_run_dir(self, tmp_path: Path) -> None:
         reports = self._run(tmp_path, ["kind"], verify_exit=1)
         assert not list(reports.glob("run-*"))
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Fix sub-loop routes through staging (bead u1u.5)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+
+class TestFixLoopStaging:
+    """The test loop stages fix writes and skips the re-run when the apply is rejected."""
+
+    def _run(self, tmp_path: Path, llm_output: str) -> tuple[Path, Path, list[str]]:
+        scripts = _setup_engine_stubs(tmp_path, result_status="AUTO")
+        _write_stub(
+            scripts,
+            "dispatch-swarm.sh",
+            f'#!/usr/bin/env bash\necho "dispatch-swarm.sh" >> {tmp_path}/invocation.log\nexit 1\n',
+        )
+        proj = _setup_stub_project(tmp_path, ["scenario-staged.yaml"])
+        reports = tmp_path / "reports"
+        (tmp_path / "llm-out.txt").write_text(llm_output)
+        llm = _write_stub(
+            tmp_path,
+            "llm-staged",
+            f"#!/usr/bin/env bash\ncat >/dev/null\ncat {tmp_path}/llm-out.txt\n",
+        )
+        runner.invoke(
+            app,
+            [
+                "test",
+                "--project-dir",
+                str(proj),
+                "--max-fix-attempts",
+                "2",
+                "--reports-dir",
+                str(reports),
+            ],
+            env=_build_env(scripts, llm),
+        )
+        dispatches = [x for x in _read_invocation_log(tmp_path) if x.startswith("dispatch")]
+        return proj, reports, dispatches
+
+    def test_rejected_edit_skips_the_rerun_and_is_recorded(self, tmp_path: Path) -> None:
+        proj, reports, dispatches = self._run(
+            tmp_path,
+            "CHANGED FILE: templates/ok.yaml\nkey: v\nCHANGED FILE: evil.sh\necho pwned",
+        )
+        assert len(dispatches) == 1  # the first run only: both fix attempts were rejected
+        assert not (proj / "chart" / "templates" / "ok.yaml").exists()
+        hist = json.loads((reports / "fixes" / "rec-scenario-staged" / "history.json").read_text())
+        assert [e["re_run_status"] for e in hist] == ["NOT_RUN", "NOT_RUN"]
+        assert "script-like" in hist[0]["violations"][0]
+
+    def test_applied_edit_is_staged_then_promoted_and_rerun(self, tmp_path: Path) -> None:
+        proj, reports, dispatches = self._run(tmp_path, "CHANGED FILE: templates/ok.yaml\nkey: v\n")
+        assert len(dispatches) == 3  # first run + one re-run per fix attempt
+        assert (proj / "chart" / "templates" / "ok.yaml").read_text() == "key: v\n"
+        stage = reports / "fixes" / "rec-scenario-staged" / "fix-stage"
+        assert (stage / "attempt-1" / "chart" / "templates" / "ok.yaml").is_file()
+        assert (stage / "attempt-2" / "fix.diff").is_file()

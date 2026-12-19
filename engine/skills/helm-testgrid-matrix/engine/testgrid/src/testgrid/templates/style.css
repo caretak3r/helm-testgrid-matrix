@@ -765,10 +765,14 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
 
 .versions-table {
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: var(--font-size-sm);
   width: 100%;
-  overflow-wrap: normal;
+  min-width: 22rem;
 }
+
+.versions-table th:first-child { width: 22%; }
+.versions-table th:nth-child(2) { width: 16%; }
 
 .versions-table th,
 .versions-table td {
@@ -785,6 +789,20 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   text-transform: uppercase;
   letter-spacing: 0.04em;
   background: var(--bg);
+}
+
+.ver-origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+}
+.ver-chart { flex-basis: 14rem; }
+
+@media (max-width: 720px) {
+  .versions-table th:first-child { width: 32%; }
+  .versions-table th:nth-child(2) { width: 24%; }
+  .versions-table :is(th, td) { padding-inline: 0.5rem; }
 }
 
 /* Rows with project overrides are visually distinct */

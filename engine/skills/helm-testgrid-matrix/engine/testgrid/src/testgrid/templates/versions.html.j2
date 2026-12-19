@@ -19,23 +19,18 @@
   </div>
   {% else %}
   <h2>Version configuration</h2>
-  {% if has_project_overrides %}
-    <p class="hint">
-      <span class="badge-source project-override">project-override</span> values are set in
-      <code>chart-test/versions.yaml</code> and take precedence over engine defaults.
-      <span class="badge-source engine-default">engine-default</span> values come from
-      <code>engine/defaults/versions.yaml</code>.
-    </p>
-  {% else %}
-    <p class="hint">
-      All values are <span class="badge-source engine-default">engine-default</span> from
-      <code>engine/defaults/versions.yaml</code>. Create
-      <code>chart-test/versions.yaml</code> to override specific values.
-    </p>
-  {% endif %}
+  <p class="hint">
+    {% if has_project_overrides %}
+    <span class="badge-source project-override">project-override</span> values take precedence over
+    {% else %}
+    All values are
+    {% endif %}
+    <span class="badge-source engine-default">engine-default</span> values from
+    <code>engine/defaults/versions.yaml</code>.
+  </p>
 
   <p class="hint" id="version-edit-hint">Static dashboards cannot save edits.
-    Update <code>chart-test/versions.yaml</code> and rebuild the dashboard.</p>
+    Set the version in <code>chart-test/versions.yaml</code> and rebuild the dashboard.</p>
 
   <div id="edit-result-panel" class="edit-result-panel" style="display:none"
        role="region" aria-label="Version update saved" tabindex="-1">
@@ -66,9 +61,8 @@
           <tr>
             <th>Component</th>
             <th>Version</th>
-            {% if section_key == "preinstalls" %}<th>Chart</th><th>Repository</th>{% endif %}
             <th>Source</th>
-            {% if editable %}<th>Actions</th>{% endif %}
+            {% if editable %}<th hidden>Actions</th>{% endif %}
           </tr>
         </thead>
         <tbody>
@@ -103,15 +97,17 @@
               </span>
               {% endif %}
             </td>
-            {% if section_key == "preinstalls" %}
-            <td class="ver-chart"><code>{{ row.extra.get('chart', '') }}</code></td>
-            <td class="ver-repo"><a href="{{ row.extra.get('repo', '#') }}" target="_blank" rel="noopener">{{ row.extra.get('repo', '') }}</a></td>
-            {% endif %}
             <td class="ver-source">
-              <span class="badge-source {{ row.source }}">{{ row.source }}</span>
+              <div class="ver-origin">
+                <span class="badge-source {{ row.source }}">{{ row.source }}</span>
+                {% if section_key == "preinstalls" %}
+                <span class="ver-chart">Chart <code>{{ row.extra.get('chart', '') }}</code></span>
+                <a class="ver-repo" href="{{ row.extra.get('repo', '#') }}" target="_blank" rel="noopener">{{ row.extra.get('repo', '') }}</a>
+                {% endif %}
+              </div>
             </td>
             {% if editable %}
-            <td class="ver-actions">
+            <td class="ver-actions" hidden>
               <button class="btn-edit-ver" disabled aria-describedby="version-edit-hint"
                       aria-label="Edit version for {{ component }}"
                       onclick="editVersionRow(this)">Edit</button>

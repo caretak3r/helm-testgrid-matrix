@@ -43,6 +43,30 @@ def test_static_version_edits_are_disabled_with_an_explanation(tmp_path: Path) -
     assert "cannot save edits" in hint and "chart-test/versions.yaml" in hint and "rebuild" in hint
 
 
+def test_static_tables_hide_actions_but_keep_edit_buttons(tmp_path: Path) -> None:
+    config = {
+        "kubernetes": {"kind": "1.31"},
+        "cni": {"cilium": {"version": "1.19.4"}},
+        "preinstalls": {
+            "mesh": {"version": "1.2", "chart": "gateway", "repo": "https://example.org/charts"}
+        },
+    }
+    html = render_versions(tmp_path, merged_config=config).read_text()
+    intro, *tables = html.split('<table class="versions-table">')
+    assert len(tables) == 3
+    for table in tables:
+        headers = re.findall(r"<th\b([^>]*)>(.*?)</th>", table)
+        visible = [name for attrs, name in headers if not re.search(r"\shidden\b", attrs)]
+        assert visible == ["Component", "Version", "Source"]
+    cells = re.findall(r"<td\b([^>]*)>(.*?)</td>", html, re.DOTALL)
+    edits = [attrs for attrs, body in cells if 'class="btn-edit-ver"' in body]
+    assert len(edits) == 2
+    assert all(re.search(r"\shidden\b", attrs) for attrs in edits)
+    assert intro.count('id="version-edit-hint"') == 1
+    assert intro.split('id="edit-result-panel"')[0].count("chart-test/versions.yaml") == 1
+    assert "gateway" in html and 'href="https://example.org/charts"' in html
+
+
 def test_versions_distinguishes_empty_sections_from_errors(tmp_path: Path) -> None:
     html = render_versions(tmp_path, merged_config={}).read_text()
     assert "No versions configured" in html

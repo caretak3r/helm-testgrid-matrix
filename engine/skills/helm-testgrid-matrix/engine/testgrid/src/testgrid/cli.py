@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -45,23 +46,27 @@ def cmd_build(args: argparse.Namespace) -> int:
     out = Path(args.out).resolve()
     scenarios_dir = Path(args.scenarios).resolve() if args.scenarios else None
 
-    run_ids = [args.run] if args.run else list_runs(reports)
-
-    for rid in run_ids:
+    collected: dict[str, Run] = {}
+    for rid in list_runs(reports):
         try:
-            run = collect_run(reports, rid)
+            collected[rid] = collect_run(reports, rid)
         except (FileNotFoundError, OrphanRunError):
             continue
+    all_runs = list(collected.values())
+
+    if not args.run:
+        selected = collected
+    elif args.run in collected:
+        selected = {args.run: collected[args.run]}
+    else:
+        selected = {}
+        with contextlib.suppress(FileNotFoundError, OrphanRunError):
+            selected[args.run] = collect_run(reports, args.run)
+
+    for rid, run in selected.items():
         path = render_run(run, out)
         passed = sum(1 for s in run.scenarios if s.status == "PASS")
         print(f"  {rid:30s}  {passed}/{len(run.scenarios)} scenarios PASS  →  {path}")
-
-    all_runs: list[Run] = []
-    for rid in list_runs(reports):
-        try:
-            all_runs.append(collect_run(reports, rid))
-        except (FileNotFoundError, OrphanRunError):
-            continue
 
     if all_runs:
         index_path = render_index(all_runs, out)

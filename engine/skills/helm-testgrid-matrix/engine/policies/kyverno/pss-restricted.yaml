@@ -1,0 +1,19 @@
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: pss-restricted
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: enforce-restricted
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: "The Pod must meet the Restricted Pod Security Standard."
+        podSecurity:
+          level: restricted
+          version: latest

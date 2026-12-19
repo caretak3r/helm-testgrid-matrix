@@ -10,6 +10,7 @@ my-chart-repo/
 ├── helm-testgrid-matrix.yaml     # project config (this file)
 ├── chart/                        # the chart (or Chart.yaml at the project root)
 └── chart-test/
+    ├── matrix.yaml               # optional matrix declaration
     ├── scenarios/                # scenario YAML files
     ├── fixtures/                 # values files, manifests
     ├── assertions/               # custom smoke scripts
@@ -115,6 +116,36 @@ suites:
   nightly-full:     { tag_filter: [nightly] }
   customer-replica: { tag_filter: [customer-replica] }
 ```
+
+## Matrix declaration
+
+Use `chart-test/matrix.yaml` to declare the combinations to test. The
+[matrix schema](../engine/templates/matrix.schema.json) defines the input.
+This file alone does not create or run scenarios.
+
+```yaml
+axes:
+  k8s_version: [v1.31.0, v1.32.0]
+  capabilities: [certificates/cert-manager, service-mesh/istio]
+  configurations: [security-context/restricted, network-policy/default-deny]
+strategy: pairwise
+exclude:
+  - capabilities: [service-mesh/istio]
+    k8s_version: v1.31.0
+```
+
+Supply all three axes. Each list must contain at least one value and no
+duplicates. Use each key only once per mapping. Use version strings such
+as `v1.31.0` or `"1.31"`. Use
+`category/name` strings for packs. Set `strategy` to `full`, `pairwise`
+(the default), or `curated`.
+
+Omit `exclude` to keep all combinations for the selected strategy. Each
+rule selects one or more axes. For `k8s_version`, supply one string.
+For `capabilities` or `configurations`, supply a list. Each value must
+occur on its axis. A rule matches when all its selected axes match.
+Any entry in a pack list can match. The example excludes Istio on
+Kubernetes v1.31.0 for both configurations.
 
 ## Reports directory
 

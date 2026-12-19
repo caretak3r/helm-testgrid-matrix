@@ -10,8 +10,9 @@ import dataclasses
 import json
 import re
 import shutil
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -1011,6 +1012,17 @@ class SupportMatrixEntry:
         return self.status
 
 
+def _matrix_run_order(run: Run) -> tuple[str, str]:
+    """Compare quoted ISO times and YAML datetime strings on the same UTC clock."""
+    try:
+        stamp = datetime.fromisoformat(run.timestamp_utc or "")
+    except ValueError:
+        return "", run.run_id
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    return stamp.astimezone(UTC).isoformat(timespec="microseconds"), run.run_id
+
+
 def _resolve_scenario_status(
     scenario_id: str,
     runs: list[Run],
@@ -1020,7 +1032,7 @@ def _resolve_scenario_status(
     Returns ``"UNTESTED"`` when no run contains the scenario.
     """
     latest_status = "UNTESTED"
-    for run in sorted(runs, key=lambda r: (r.timestamp_utc or "", r.run_id)):
+    for run in sorted(runs, key=_matrix_run_order):
         for s in run.scenarios:
             if s.id == scenario_id:
                 latest_status = s.status
@@ -1194,21 +1206,43 @@ def render_support_matrix(
     catalog_dist_dir = out_dir / "catalog"
     matrix = build_support_matrix(scenarios_dir, reports_dir, runs, catalog_dist_dir)
 
-    # Compute global counts (excluding authored-only).
-    all_entries: list[SupportMatrixEntry] = []
-    for entries in matrix.values():
-        all_entries.extend(entries)
-    global_counts = support_matrix_run_counts(all_entries)
+    # Keep the catalog order within each group. A failure in an older run
+    # must not move a recovered scenario into the current failures.
+    entries = [entry for group in matrix.values() for entry in group]
+    entries.sort(key=lambda entry: entry.display_status != "FAIL")
+    reported = {scenario.id for run in runs for scenario in run.scenarios}
+    rows = [
+        (
+            entry,
+            "NOT RUN"
+            if entry.scenario_id not in reported and not entry.is_authored_only
+            else entry.display_status,
+        )
+        for entry in entries
+    ]
+    # Bound the width of the comparison, never the search for the latest result.
+    history = []
+    for run in sorted(runs, key=_matrix_run_order, reverse=True)[:5]:
+        stamp, run_id = _matrix_run_order(run)
+        history.append(
+            {
+                "id": run_id,
+                "date": stamp[:10],
+                "time": stamp[11:16],
+                "results": {s.id: s.status for s in run.scenarios},
+                "linked": (out_dir / run_id / "index.html").is_file(),
+            }
+        )
 
     env = _make_env()
     tpl = env.get_template("support_matrix.html.j2")
     html = tpl.render(
-        matrix=matrix,
-        # A missing report and an explicit UNTESTED result have the same
-        # coverage count, but different meanings to a reader.
-        reported_ids={scenario.id for run in runs for scenario in run.scenarios},
-        global_counts=global_counts,
-        support_matrix_run_counts=support_matrix_run_counts,
+        rows=rows,
+        history=history,
+        run_count=len(runs),
+        tiers=sorted({entry.tier for entry in entries if entry.tier}),
+        statuses=Counter(status for _, status in rows),
+        global_counts=support_matrix_run_counts(entries),
         active_page="matrix",
         base_path="",
     )

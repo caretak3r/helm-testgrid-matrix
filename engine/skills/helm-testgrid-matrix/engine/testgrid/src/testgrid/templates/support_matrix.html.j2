@@ -1,73 +1,136 @@
 {% extends "_page.html.j2" %}
-{% from "_status.html.j2" import badge %}
+{% from "_status.html.j2" import badge, glyph %}
 {% set page_title = "Support Matrix" %}
 
 {% block content %}
-
-<section class="support-matrix-summary">
-  <h2>Run summary</h2>
-  <p class="hint">Counts exclude authored-only (cloud) scenarios.</p>
-  <div class="counts">
-    {{ badge("PASS", global_counts.PASS) }}
-    {{ badge("FAIL", global_counts.FAIL) }}
-    <span class="count-label">Run: {{ global_counts.run }}</span>
+{% if rows %}
+<section class="support-matrix" aria-label="Scenario coverage">
+  <div class="sm-toolbar">
+    <div class="support-matrix-summary">
+      <strong>{{ global_counts.run }} of {{ rows|length }} run</strong>
+      {{ badge("PASS", global_counts.PASS) }}
+      {{ badge("FAIL", global_counts.FAIL) }}
+      {% for status, count in statuses.items() if status not in ("PASS", "FAIL") %}
+      {{ badge(status, count) }}
+      {% endfor %}
+    </div>
+    <div class="sm-filters" role="search" aria-label="Filter scenarios" hidden>
+      <input id="sm-search" type="search" aria-label="Search scenarios" placeholder="Search scenarios">
+      <select id="sm-status" aria-label="Latest status">
+        <option value="">All statuses</option>
+        {% for status, count in statuses.items() %}
+        <option value="{{ status }}">{{ status }} ({{ count }})</option>
+        {% endfor %}
+      </select>
+      <select id="sm-tier" aria-label="Scenario tier">
+        <option value="">All tiers</option>
+        {% for tier in tiers %}<option value="{{ tier }}">{{ tier }}</option>{% endfor %}
+      </select>
+      <button type="button" id="sm-clear">Clear</button>
+      <output for="sm-search sm-status sm-tier"></output>
+    </div>
   </div>
-</section>
+  <p class="hint">
+    {% if history %}
+    Latest uses each scenario’s most recent report.
+    {% if run_count > history|length %}The grid shows the newest {{ history|length }} of {{ run_count }} runs.{% endif %}
+    A dash means the scenario was absent from that run.
+    {% else %}
+    No runs yet. <a href="getting-started.html">Run your first test</a> to see results here.
+    {% endif %}
+  </p>
 
-<section class="support-matrix">
-  <h2>Capabilities</h2>
-  <p class="hint">Each row shows the latest reported status. NOT RUN means the scenario is absent from these runs.
-  An unavailable overrides file does not change the result.</p>
-
-  {% for category, entries in matrix.items() %}
-  <div class="sm-category table-scroll" role="region" aria-label="{{ category }}" tabindex="0">
-    <h3>{{ category }}</h3>
+  <div class="sm-scroll table-scroll" role="region" aria-label="Scenario results by run" tabindex="0">
     <table class="sm-table">
       <thead>
         <tr>
-          <th class="row-head">Capability / Scenario</th>
-          <th>Tier</th>
-          <th>Status</th>
-          <th>Scenario YAML</th>
-          <th>Applied Overrides</th>
+          <th scope="col" class="row-head">Scenario</th>
+          <th scope="col">Latest</th>
+          {% for column in history %}
+          <th scope="col" data-run-id="{{ column.id }}" title="{{ column.id }}">
+            {% if column.linked %}<a href="{{ column.id|urlencode }}/index.html" aria-label="Run {{ column.id }}">{% endif %}
+            {% if column.date %}{{ column.date }}<small>{{ column.time }} UTC</small>{% else %}{{ column.id }}{% endif %}
+            {% if column.linked %}</a>{% endif %}
+          </th>
+          {% endfor %}
         </tr>
       </thead>
       <tbody>
-        {% for entry in entries %}
-        <tr class="sm-row{% if entry.is_authored_only %} authored-row{% endif %}" data-scenario-id="{{ entry.scenario_id }}" data-tier="{{ entry.tier or '' }}">
-          <th class="row-head">
-            <code>{{ entry.scenario_id }}</code>
-            {% if entry.name %}<div class="hint">{{ entry.name }}</div>{% endif %}
-            <div class="hint"><code>{{ entry.category }}/{{ entry.integration_key }}</code></div>
+        {% for entry, status in rows %}
+        <tr class="sm-row{% if entry.is_authored_only %} authored-row{% endif %}"
+            data-scenario-id="{{ entry.scenario_id }}" data-status="{{ status }}" data-tier="{{ entry.tier or '' }}">
+          <th scope="row" class="row-head">
+            <details>
+              <summary title="{{ entry.scenario_id }}">{{ entry.name or entry.scenario_id }}</summary>
+              <div class="sm-info">
+                <code>{{ entry.scenario_id }}</code>
+                <span>{{ entry.category }} / {{ entry.integration_key }}{% if entry.tier %} · {{ entry.tier }}{% endif %}</span>
+                <div>
+                  {% if entry.scenario_href %}<a href="{{ entry.scenario_href }}" data-artifact="scenario">scenario.yaml</a>{% endif %}
+                  {% if entry.overrides_href %}
+                  <a href="{{ entry.overrides_href }}" data-artifact="overrides">applied-overrides.yaml</a>
+                  {% else %}
+                  Overrides unavailable
+                  {% endif %}
+                </div>
+              </div>
+            </details>
           </th>
-          <td><code>{{ entry.tier or '—' }}</code></td>
-          <td>
-            {{ badge("NOT RUN" if entry.display_status == "UNTESTED" and entry.scenario_id not in reported_ids else entry.display_status) }}
+          <td>{{ badge(status) }}</td>
+          {% for column in history %}
+          {% set result = column.results.get(entry.scenario_id) %}
+          {% if result %}
+          {% set result = "AUTHORED" if entry.is_authored_only else result %}
+          <td class="sm-result {{ status_class(result) }}" title="{{ column.id }} · {{ result }}">
+            {{ glyph(result) }} {{ result }}
           </td>
-          <td>
-            {% if entry.scenario_href %}
-              <a href="{{ entry.scenario_href }}" data-artifact="scenario">scenario.yaml</a>
-            {% else %}
-              <span class="hint">—</span>
-            {% endif %}
-          </td>
-          <td>
-            {% if entry.overrides_href %}
-              <a href="{{ entry.overrides_href }}" data-artifact="overrides">applied-overrides.yaml</a>
-            {% else %}
-              <span class="hint">Unavailable</span>
-            {% endif %}
-          </td>
+          {% else %}
+          <td class="sm-absent"><span aria-hidden="true">—</span><span class="sr-only">Absent from run</span></td>
+          {% endif %}
+          {% endfor %}
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  {% endfor %}
-
-  {% if not matrix %}
-  <p class="empty-state">0 scenarios in the catalog.</p>
-  {% endif %}
+  <p id="sm-empty" hidden>No matching scenarios. Clear the filters or try another search.</p>
 </section>
-
+<script>
+(() => {
+  const filters = document.querySelector('.sm-filters');
+  const search = filters.querySelector('input');
+  const status = document.getElementById('sm-status');
+  const tier = document.getElementById('sm-tier');
+  const grid = document.querySelector('.sm-scroll');
+  const rows = Array.from(grid.querySelectorAll('.sm-row'), row => ({
+    row, text: [row.querySelector('summary').textContent, row.dataset.scenarioId,
+                row.querySelector('.sm-info span').textContent].join(' ').toLowerCase()
+  }));
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    let visible = 0;
+    for (const {row, text} of rows) {
+      row.hidden = (status.value && status.value !== row.dataset.status) ||
+                   (tier.value && tier.value !== row.dataset.tier) || !text.includes(query);
+      if (!row.hidden) visible++;
+    }
+    filters.querySelector('output').textContent = visible + ' of ' + rows.length;
+    document.getElementById('sm-empty').hidden = visible !== 0;
+    grid.scrollTop = 0;
+  }
+  search.addEventListener('input', filter);
+  status.addEventListener('change', filter);
+  tier.addEventListener('change', filter);
+  document.getElementById('sm-clear').addEventListener('click', () => {
+    search.value = status.value = tier.value = '';
+    filter();
+    search.focus();
+  });
+  filters.hidden = false;
+  filter();
+})();
+</script>
+{% else %}
+<p class="empty-state">0 scenarios in the catalog. Add a scenario and rebuild the dashboard.</p>
+{% endif %}
 {% endblock %}

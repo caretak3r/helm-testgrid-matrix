@@ -290,10 +290,10 @@ pages (Home, Matrix, Runs, Recommendations, Versions).
 Recommendations, and Versions, each showing summary metrics (total
 runs, pass/fail counts, open recommendations, version counts).
 
-**Support Matrix page** — capability-keyed coverage grid across cluster
-types. AUTHORIZED badges for cloud-authored entries
-(EKS/AKS/GKE tier=authored-only scenarios appear as AUTHORED, excluded
-from pass/fail totals; never applied to real cloud from this repo).
+**Support Matrix page** — compare the latest result for each scenario
+with the five most recent runs. The grid lists current failures first.
+Search by name or ID, or filter by latest status and tier. Cloud scenarios
+marked AUTHORED do not count toward pass or fail totals.
 
 **Run History page** — lists all test runs with links to detail pages.
 
@@ -416,8 +416,9 @@ The project override
 
 `engine/testgrid/` includes `catalog.py` (`generate_catalog`,
 `catalog_to_yaml`) for deterministic YAML catalog generation and renders
-`support-matrix.html` with a capability-keyed table showing integration
-coverage across cluster types. The catalog provides a single source of
+`support-matrix.html` with one row per catalog scenario. Expand a row
+to see its integration, scenario YAML and any applied overrides.
+The catalog provides a single source of
 truth for which scenarios exist and which integrations they exercise.
 
 ## CLI

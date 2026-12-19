@@ -265,60 +265,94 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
   text-decoration: none;
 }
 
-.support-matrix-summary {
+.sm-toolbar, .support-matrix-summary, .sm-filters:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.sm-toolbar { justify-content: space-between; font-size: 0.875rem; }
+.support-matrix-summary strong { margin-right: 0.25rem; }
+.sm-filters :is(input, select, button) {
+  font: inherit;
+  color: var(--text);
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  padding: 0 0.625rem;
+  min-width: 0;
+  min-height: 2.25rem;
+}
+.sm-filters input { width: 12rem; }
+.sm-filters input::placeholder, .sm-filters output { color: var(--text-muted); }
+.sm-filters button { color: var(--accent); cursor: pointer; }
+.sm-filters button:hover { border-color: currentColor; }
+.support-matrix .hint { margin: 0.5rem 0 0.75rem; }
+
+.sm-scroll {
+  max-height: max(22rem, calc(100dvh - 14rem));
+  scroll-padding-top: 3rem;
+  scroll-padding-left: calc(clamp(12rem, 36vw, 38rem) + 1rem);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  padding: 1rem 1.2rem;
-  margin-bottom: 1rem;
+  background: var(--surface);
 }
-
-.support-matrix-summary .count-label {
-  display: inline-block;
-  padding: 0.18rem 0.55rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.sm-category {
-  margin-bottom: 1.2rem;
-}
-
 .sm-table {
+  width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 0.78rem;
-  width: 100%;
-  background: var(--surface);
+  font-size: 0.8125rem;
+  line-height: 1.25;
 }
-
-.sm-table th,
-.sm-table td {
-  border: 1px solid var(--border);
-  padding: 0.35rem 0.7rem;
+.sm-table th, .sm-table td {
+  text-align: center;
+  padding: 0 0.5rem;
+  height: 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.sm-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-width: 8.5rem;
+  padding-block: 0.375rem;
+  background: #ebeff6;
+  border-color: var(--border-strong);
+  overflow-wrap: anywhere;
+}
+.sm-table thead a { display: block; }
+.sm-table small { display: block; color: var(--text-muted); font-size: 0.75rem; font-weight: 500; }
+.sm-table .row-head {
+  position: sticky;
+  left: 0;
   text-align: left;
+  border-right: 1px solid var(--border);
 }
-
-.sm-table th {
-  color: var(--text-muted);
-  font-weight: 600;
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  background: #f5f5f5;
+.sm-table thead .row-head { z-index: 3; }
+.sm-table tbody .row-head { z-index: 1; background: var(--surface); font-weight: 500; }
+.sm-table details { width: clamp(12rem, 36vw, 38rem); }
+.sm-table summary { cursor: pointer; line-height: 1.4375rem; overflow-wrap: anywhere; }
+@media (min-width: 721px) {
+  .sm-table details:not([open]) summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+.sm-table summary::marker { color: var(--text-muted); }
+.sm-info { padding: 0.25rem 0 0.5rem 1rem; color: var(--text-muted); line-height: 1.6; overflow-wrap: anywhere; }
+.sm-info code { display: block; font-size: 0.75rem; }
+.sm-info a { margin-right: 0.5rem; }
+.sm-table .badge { padding-block: 0.0625rem; min-width: 5rem; }
+.sm-result { color: var(--status-color); font-weight: 650; font-size: 0.75rem; white-space: nowrap; }
+.sm-absent { color: var(--text-muted); }
+.sm-row[data-status="FAIL"] .row-head { box-shadow: inset 3px 0 var(--fail); }
+.sm-row:is(:hover, :focus-within) > :is(th.row-head, td) { background: #edf4ff; }
 
-.sm-table th.row-head {
-  text-align: left;
-  min-width: 17rem;
-  font-weight: 500;
-  text-transform: none;
-  letter-spacing: normal;
-}
-
-.sm-table td a {
-  font-size: 0.75rem;
+@media (max-width: 720px) {
+  .sm-filters { width: 100%; }
+  .sm-filters input { flex: 1 1 100%; }
+  .sm-filters select { flex: 1 1 6rem; }
+  .sm-filters output { font-size: 0.8125rem; }
+  .sm-scroll { max-height: max(18rem, calc(100dvh - 24rem)); scroll-padding-left: calc(50vw + 1rem); }
+  .sm-table details { width: 50vw; }
+  .sm-table summary { padding-block: 0.5rem; line-height: 1.4; }
 }
 
 /* Shared page header */

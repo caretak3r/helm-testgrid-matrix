@@ -233,7 +233,7 @@ Drives the engine pipeline: `cluster-up.sh` (idempotent) → `apply-scenario.sh`
 and `--wait` → each `asserts[*]` via `engine/asserts/<type>.sh`.
 
 Results: `$project_dir/chart-test/reports/scenario-<id>-<ts>/result.yaml`
-plus `logs/`. On FAIL, do NOT delete the cluster (default `KEEP_CLUSTER=1`)
+plus `logs/`. By default, the runner removes the cluster on early failure or interruption. To retain it for diagnosis on FAIL, set `KEEP_ON_FAILURE=1` before the run and leave `KEEP_CLUSTER=1` (the default for success and failed assertions)
 — tell the user the `kubectl --context kind-helm-testgrid-matrix` context +
 namespace to triage.
 

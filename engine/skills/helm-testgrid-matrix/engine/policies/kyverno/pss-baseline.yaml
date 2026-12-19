@@ -1,0 +1,19 @@
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: pss-baseline
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: enforce-baseline
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: "The Pod must meet the Baseline Pod Security Standard."
+        podSecurity:
+          level: baseline
+          version: latest

@@ -1,0 +1,22 @@
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-default-namespace
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-non-default-namespace
+      match:
+        any:
+          - resources:
+              kinds: [Pod, Deployment, StatefulSet, DaemonSet, ReplicaSet, ReplicationController, Job, CronJob, Service]
+      validate:
+        message: "Deploy workloads and Services to a namespace other than default."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.metadata.namespace || request.namespace || 'default' }}"
+                operator: Equals
+                value: default

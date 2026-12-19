@@ -1,0 +1,7 @@
+---
+# Helm owns the HTTPRoute and its backend Service in each release namespace.
+gatewayRoute:
+  enabled: true
+  parentRef:
+    name: sample-gateway
+    sectionName: web

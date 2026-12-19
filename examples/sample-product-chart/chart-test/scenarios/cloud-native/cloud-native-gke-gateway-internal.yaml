@@ -1,0 +1,42 @@
+# AUTHORED ONLY — not run from this repo.
+# Reserve a proxy-only subnet in the cluster region. Test from the VPC.
+---
+id: cloud-native-gke-gateway-internal
+name: "GKE regional internal Gateway"
+description: >-
+  Route internal HTTP through gke-l7-rilb to a separate sample Service.
+  Set the backend timeout with GCPBackendPolicy and probe the Pod port with
+  HealthCheckPolicy. Check Gateway programming and NEG readiness.
+labels:
+  customer: any
+  profile: gke
+  helm-testgrid-matrix/target-k8s-version: gke-1.30
+cluster:
+  provider: gke
+  k8s_version: "1.30"
+  preinstall:
+    - kind: raw_manifest
+      path: chart-test/fixtures/cloud-native/gke/gateway-internal.yaml
+      namespace: sample-internal
+    - kind: raw_manifest
+      path: chart-test/fixtures/cloud-native/gke/gateway-healthcheck.yaml
+      namespace: sample-internal
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample-internal
+  values: chart-test/fixtures/cloud-native/gke/gateway-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample-internal
+  - type: pods-ready
+    namespace: sample-internal
+    selector: app=sample
+  - type: smoke-script
+    path: chart-test/assertions/cloud-native/gke/gateway-controller.sh
+tags: [cloud-native]
+mechanisms: ['cloud:gke', 'addon:gateway-controller', 'gateway-api:gke-l7-rilb']
+category: cloud-native
+tier: authored-only
+integration: gke-gateway-internal

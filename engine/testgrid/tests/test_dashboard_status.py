@@ -4,7 +4,13 @@ import re
 from pathlib import Path
 
 from testgrid.collect import KNOWN_STATUSES, Run, Scenario
-from testgrid.render import render_getting_started, render_run, render_runs, render_support_matrix
+from testgrid.render import (
+    INSTALL_HINTS,
+    render_getting_started,
+    render_run,
+    render_runs,
+    render_support_matrix,
+)
 
 
 def test_matrix_status_is_independent_of_override_availability(tmp_path: Path) -> None:
@@ -99,3 +105,25 @@ def test_provider_alternatives_share_one_build_host_check(tmp_path: Path) -> Non
     assert "Missing" not in providers
     assert "build host" in html and "Not detected" in html
     assert ">Not running<" not in html
+
+
+def test_getting_started_keeps_host_results_inside_closed_details(tmp_path: Path) -> None:
+    instructions = []
+    for installed, running, statuses in (
+        (dict.fromkeys(INSTALL_HINTS, True), True, ("Installed", "Running")),
+        ({"kind": True}, False, ("Installed", "Optional", "Missing", "Not detected")),
+    ):
+        html = render_getting_started(installed, running, out_dir=tmp_path).read_text()
+        checks = re.search(
+            r"<details\b([^>]*)>\s*(<summary\b[^>]*>.*?</summary>)(.*?)</details>", html, re.S
+        )
+        assert checks and not re.search(r"\bopen\b", checks[1])
+        assert "machine that built this page" in checks[2]
+        visible = html[: checks.start()] + checks[2] + html[checks.end() :]
+        for status in (*statuses, "Cluster Status"):
+            assert status in checks[3] and status not in visible
+        for hint in INSTALL_HINTS.values():
+            assert hint in visible
+        assert "Kubernetes (kind/k3d)" in visible and "make verify" in visible
+        instructions.append(visible)
+    assert instructions[0] == instructions[1]

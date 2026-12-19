@@ -898,52 +898,50 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
 }
 
 /* Prerequisites section */
-.prereq-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  max-width: 60rem;
-}
-
-.prereq-options, .prereq-item {
-  padding: 0.6rem 0.9rem;
+.install-guide, .build-checks {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: 6px;
   font-size: 0.9rem;
 }
 
-.prereq-item {
-  display: flex;
+.install-guide > div {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
+  overflow-wrap: anywhere;
 }
 
-.prereq-options .prereq-item {
-  border: 0;
-  padding: 0.6rem 0 0;
-}
-
-.prereq-status { min-width: 5.5rem; }
-
-.prereq-name {
-  font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  min-width: 6rem;
-}
+.install-guide > div + div { border-top: 1px solid var(--border); }
+.install-guide dt, .prereq-name { font-weight: 600; }
+.install-guide dd { margin: 0; }
 
 .prereq-hint {
-  position: relative;
-  margin-left: auto;
-  font-size: 0.78rem;
-  background: #f5f5f5;
+  display: inline-block;
+  max-width: 100%;
+  font-size: 0.85rem;
+  background: var(--bg);
   padding: 0.2rem 0.5rem;
   border-radius: 3px;
-  color: var(--text-muted);
-  max-width: 100%;
-  overflow-x: auto;
+  user-select: all;
 }
+
+@media (max-width: 720px) {
+  .install-guide > div { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
+}
+
+.build-checks { padding-inline: 1rem; }
+.build-checks > summary { padding-block: 0.75rem; cursor: pointer; font-weight: 600; }
+.prereq-list, .prereq-options, .prereq-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.prereq-item { gap: 0.5rem; }
+.prereq-status { min-width: 5.5rem; }
 
 /* Cluster status section */
 .cluster-status {
@@ -954,7 +952,7 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 5px;
-  max-width: 40rem;
+  margin-bottom: 1rem;
 }
 
 .cluster-status.cluster-running {
@@ -974,7 +972,6 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  max-width: 60rem;
 }
 
 .step-card {

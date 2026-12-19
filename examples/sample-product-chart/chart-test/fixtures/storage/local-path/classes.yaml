@@ -1,0 +1,15 @@
+# Use a separate CSI class. The default local-path provisioner cannot take snapshots.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: htm-hostpath
+provisioner: hostpath.csi.k8s.io
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+---
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: htm-hostpath
+driver: hostpath.csi.k8s.io
+deletionPolicy: Delete

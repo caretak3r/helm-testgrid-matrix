@@ -1,0 +1,4 @@
+replicaCount: 2
+storageClassName: standard
+# Set this to mount one shared claim instead of a claim per ordinal.
+existingClaim: ""

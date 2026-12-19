@@ -781,6 +781,7 @@ def render_run(run: Run, out_dir: Path) -> Path:
     totals = run.status_counts
     html = tpl.render(
         run=run,
+        start_time=run_order(run)[0],
         counts=sorted(totals.items(), key=lambda item: STATUS_RANK.get(item[0], 99)),
         run_versions=run_versions,
         mechanisms_by_category=mechanisms_by_category(run),
@@ -822,7 +823,7 @@ def _render_history(runs: list[Run], out_dir: Path, page: str) -> Path:
             {
                 "id": run_id,
                 "suite": run.suite or "Unspecified",
-                "time": stamp[:19].replace("T", " "),
+                "time": stamp,
                 "recency": recency,
                 "id_rank": id_ranks[run_id],
                 "counts": counts,
@@ -928,7 +929,7 @@ def render_home(
             {
                 "id": run_id,
                 "linked": (out_dir / run_id / "index.html").is_file(),
-                "time": stamp[:16].replace("T", " "),
+                "time": stamp,
                 "counts": counts,
                 "verdict": verdict,
                 "total": len(run.scenarios),
@@ -1410,8 +1411,7 @@ def render_matrix_page(matrix: MatrixView | None, runs: list[Run], out_dir: Path
         history.append(
             {
                 "id": run_id,
-                "date": stamp[:10],
-                "time": stamp[11:16],
+                "time": stamp,
                 "results": results,
                 "linked": (out_dir / run_id / "index.html").is_file(),
             }

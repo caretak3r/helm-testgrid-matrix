@@ -51,6 +51,28 @@ def test_dashboard_pages_share_navigation_and_breadcrumbs(tmp_path: Path) -> Non
             assert 'href="home.html"' in trail
 
 
+def test_dashboard_shows_the_same_utc_start_time_on_every_page(tmp_path: Path) -> None:
+    catalog = tmp_path / "scenarios"
+    (catalog / "network").mkdir(parents=True)
+    (catalog / "network/probe.yaml").write_text("id: probe\n")
+    for stamp, expected in [
+        ("2026-06-09 12:55:05+00:00", "2026-06-09 12:55:05 UTC"),
+        ("2026-06-10T00:30:42.123+05:30", "2026-06-09 19:00:42 UTC"),
+    ]:
+        run = Run("run-a", stamp, scenarios=[Scenario("probe", status="PASS")])
+        pages = [
+            (render_run(run, tmp_path), 2),  # Summary and expanded information.
+            (render_home(HomeSummary(run_count=1), tmp_path, runs=[run]), 2),
+            (render_runs([run], tmp_path), 1),
+            (render_index([run], tmp_path), 1),
+            (render_support_matrix(catalog, None, [run], tmp_path), 1),
+        ]
+        for page, count in pages:
+            text = re.sub(r"<[^>]+>", "", page.read_text())
+            assert "+00:00" not in text and "+05:30" not in text, page
+            assert text.count(expected) == count, page
+
+
 def test_run_omits_empty_scenario_columns_and_names_them_once(tmp_path: Path) -> None:
     run = Run(
         run_id="sample",

@@ -59,7 +59,7 @@
         </th>
         <td>
           {% if row.time %}
-          <time datetime="{{ row.time|replace(' ', 'T') }}Z">{{ row.time }} UTC</time>
+          {{ run_time(row.time) }}
           {% else %}Time unavailable{% endif %}
         </td>
         <td><span class="suite-label">Suite </span>{{ row.suite }}</td>

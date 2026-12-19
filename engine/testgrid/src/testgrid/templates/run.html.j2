@@ -25,9 +25,9 @@
 
 {% block content %}
 <details class="run-header">
-  <summary>Run information{% if run.suite %} · {{ run.suite }}{% endif %}{% if run.timestamp_utc %} · {{ run.timestamp_utc }}{% endif %}</summary>
+  <summary>Run information{% if run.suite %} · {{ run.suite }}{% endif %}{% if start_time %} · {{ run_time(start_time) }}{% endif %}</summary>
   <dl>
-    <dt>Time (UTC)</dt><dd>{{ run.timestamp_utc or '—' }}</dd>
+    <dt>Time (UTC)</dt><dd>{{ run_time(start_time) if start_time else '—' }}</dd>
     <dt>Project</dt><dd>{{ run.project_name or '—' }}</dd>
     <dt>Chart</dt><dd><code>{{ run.chart_name or '—' }}{% if run.chart_version %}:{{ run.chart_version }}{% endif %}</code></dd>
     <dt>Suite</dt><dd>{{ run.suite or '—' }}</dd>

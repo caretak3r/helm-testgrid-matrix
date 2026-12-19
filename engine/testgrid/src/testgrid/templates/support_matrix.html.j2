@@ -61,7 +61,7 @@
           {% for column in history %}
           <th scope="col" data-run-id="{{ column.id }}" title="{{ column.id }}">
             {% if column.linked %}<a href="{{ column.id|urlencode }}/index.html" aria-label="Run {{ column.id }}">{% endif %}
-            {% if column.date %}{{ column.date }}<small>{{ column.time }} UTC</small>{% else %}{{ column.id }}{% endif %}
+            {{ run_time(column.time, stacked=true) if column.time else column.id }}
             {% if column.linked %}</a>{% endif %}
           </th>
           {% endfor %}

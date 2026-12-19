@@ -39,7 +39,7 @@ def test_build_uses_one_catalog_summary_and_links_only_current_failures(tmp_path
     home = (out / "home.html").read_text()
     matrix = (out / "support-matrix.html").read_text()
     latest = home.split('class="home-card latest-run"')[1].split("</section>")[0]
-    assert "run-a/index.html" in latest and "13:00 UTC" in latest
+    assert "run-a/index.html" in latest and "2026-06-01 13:00:00 UTC" in latest
     assert "FAIL</span></h2>" in latest
     assert "PASS · 2" in latest and "FAIL · 1" in latest and "UNTESTED · 1" in latest
     assert re.findall(r'style="flex: (\d+)"', latest) == ["2", "1", "1"]

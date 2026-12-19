@@ -13,7 +13,7 @@
     {% set latest = history[0] %}
     <h2>Latest run {{ badge(latest.verdict) }}</h2>
     <strong>{{ run_link(latest) }}</strong>
-    <div class="hint">{% if latest.time %}{{ latest.time }} UTC · {% endif %}{{ latest.total }} scenario{{ 's' if latest.total != 1 }}</div>
+    <div class="hint">{% if latest.time %}{{ run_time(latest.time) }} · {% endif %}{{ latest.total }} scenario{{ 's' if latest.total != 1 }}</div>
     {{ result_bar(latest.counts) }}
     {% if latest.total %}
     <div class="counts">{{ count_badges(latest.counts, ("PASS", "FAIL", "UNTESTED")) }}</div>
@@ -71,7 +71,7 @@
     <ol>
       {% for item in history %}
       <li>
-        <div>{{ run_link(item) }}<div class="hint">{% if item.time %}{{ item.time }} UTC{% endif %}</div></div>
+        <div>{{ run_link(item) }}<div class="hint">{% if item.time %}{{ run_time(item.time) }}{% endif %}</div></div>
         <div>
           {{ result_bar(item.counts) }}
           <div class="counts">

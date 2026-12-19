@@ -1,3 +1,8 @@
+{# All pages use the normalized UTC timestamp from run_order. #}
+{% macro run_time(stamp, stacked=false) -%}
+  {%- set clock = stamp[11:19] ~ " UTC" -%}
+  <time datetime="{{ stamp[:19] }}Z">{{ stamp[:10] }} {% if stacked %}<small>{{ clock }}</small>{% else %}{{ clock }}{% endif %}</time>
+{%- endmacro -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>

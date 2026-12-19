@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+{# Underscores keep this fragment distinct from scenario IDs. #}
+<a class="skip-link" href="#main_content">Skip to content</a>
 <header class="site-header">
   <div class="brand">
     <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
@@ -25,7 +27,7 @@
   {% include "_nav.html.j2" %}
 </header>
 
-<main>
+<main id="main_content" tabindex="-1">
   <ol class="breadcrumb" aria-label="Breadcrumb">
     {% if active_page == "home" %}
     <li>Home</li>

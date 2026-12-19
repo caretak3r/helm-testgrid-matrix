@@ -294,7 +294,7 @@
     details.scrollIntoView();
   }
   window.addEventListener("hashchange", revealScenario);
-  document.querySelectorAll('a[href^="#"]').forEach(link => {
+  document.querySelectorAll('main a[href^="#"]').forEach(link => {
     link.addEventListener("click", event => {
       // Reopening the current fragment does not fire hashchange.
       if (link.hash !== location.hash || event.ctrlKey || event.metaKey ||

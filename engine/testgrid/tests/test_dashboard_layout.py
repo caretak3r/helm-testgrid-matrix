@@ -17,11 +17,10 @@ from testgrid.render import (
 )
 
 
-def test_dashboard_pages_share_navigation_and_breadcrumbs(tmp_path: Path) -> None:
-    run = Run(run_id="run-1", scenarios=[])
+def _dashboard_pages(tmp_path: Path, run: Run) -> list[tuple[Path, str]]:
     scenarios = tmp_path / "scenarios"
     scenarios.mkdir()
-    pages = [
+    return [
         (render_home(HomeSummary(run_count=1), tmp_path), "home.html"),
         (render_index([run], tmp_path), "runs.html"),
         (render_runs([run], tmp_path), "runs.html"),
@@ -32,7 +31,22 @@ def test_dashboard_pages_share_navigation_and_breadcrumbs(tmp_path: Path) -> Non
         (render_getting_started({}, False, out_dir=tmp_path), "getting-started.html"),
     ]
 
-    for page, active_href in pages:
+
+def test_first_tab_reaches_skip_link_to_focusable_main(tmp_path: Path) -> None:
+    run = Run(run_id="run-1", scenarios=[Scenario(id="main-content")])
+    for page, _ in _dashboard_pages(tmp_path, run):
+        body = page.read_text(encoding="utf-8").split("<body>", 1)[1].lstrip()
+        skip = re.match(r'<a class="skip-link" href="#([^"]+)">Skip to content</a>', body)
+        assert skip, page
+        assert not re.search(r'\btabindex="[1-9]', body), page
+        target = skip.group(1)
+        assert body.count(f'id="{target}"') == 1, page
+        assert f'<main id="{target}" tabindex="-1">' in body, page
+
+
+def test_dashboard_pages_share_navigation_and_breadcrumbs(tmp_path: Path) -> None:
+    run = Run(run_id="run-1", scenarios=[])
+    for page, active_href in _dashboard_pages(tmp_path, run):
         html = page.read_text(encoding="utf-8")
         assert html.count('name="viewport"') == 1
         assert "width=device-width" in html

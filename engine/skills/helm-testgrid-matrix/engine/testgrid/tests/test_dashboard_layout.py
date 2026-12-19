@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from xml.etree import ElementTree
 
 from testgrid.collect import Assertion, Run, Scenario
 from testgrid.render import (
@@ -87,6 +88,28 @@ def test_dashboard_shows_the_same_utc_start_time_on_every_page(tmp_path: Path) -
             assert text.count(expected) == count, page
 
 
+def test_run_tables_read_status_before_the_scenario_link(tmp_path: Path) -> None:
+    variants = [
+        Scenario(id=f"web-{i}", mechanisms=["addon:web"], status=status)
+        for i, status in enumerate(["PASS", "FAIL", "UNKNOWN"])
+    ]
+    run = Run("sample", scenarios=[Scenario(id="solo", status="PASS", tags=["smoke"]), *variants])
+    html = render_run(run, tmp_path).read_text()
+    tables = re.findall(r"<table\b.*?</table>", html, re.S)
+    assert len(tables) == 2
+    for markup, size in zip(tables, [1, 3], strict=True):
+        table = ElementTree.fromstring(markup)
+        header = table.find("thead/tr")
+        assert header is not None and header[0].text == "Status"
+        assert header[0].tag == "th" and header[0].get("scope") == "col"
+        assert header[1].text == "Scenario"
+        rows = table.findall("tbody/tr")
+        assert len(rows) == size
+        for row in rows:
+            assert row[0].tag == "td" and row.attrib["data-status"] in row[0].itertext()
+            assert row[1].get("scope") == "row" and row[1].find("a[@href]") is not None
+
+
 def test_run_omits_empty_scenario_columns_and_names_them_once(tmp_path: Path) -> None:
     run = Run(
         run_id="sample",
@@ -97,7 +120,7 @@ def test_run_omits_empty_scenario_columns_and_names_them_once(tmp_path: Path) ->
     )
     html = render_run(run, tmp_path).read_text()
     table = html.split('<table class="standalone-table">', 1)[1].split("</table>", 1)[0]
-    assert re.findall(r"<th\b[^>]*>([^<]+)</th>", table) == ["Scenario", "Status"]
+    assert re.findall(r"<th\b[^>]*>([^<]+)</th>", table) == ["Status", "Scenario"]
     assert table.count("</td>") == 2
     assert 'href="#probe"' in table and "PASS" in table
     assert html.count("Hidden empty columns — Cluster shape, Tags, Asserts, Agent.") == 1
@@ -117,7 +140,7 @@ def test_scenario_columns_use_data_across_standalones_and_variants(tmp_path: Pat
     assert len(tables) == 2
     for table, size in zip(tables, [1, 3], strict=True):
         headers = re.findall(r"<th\b[^>]*>([^<]+)</th>", table)
-        assert headers == ["Scenario", "Cluster shape", "Asserts", "Status", "Agent"]
+        assert headers == ["Status", "Scenario", "Cluster shape", "Asserts", "Agent"]
         rows = table.split("data-status=")[1:]
         assert len(rows) == size and all(row.count("</td>") == 4 for row in rows)
     assert "dns" in tables[0] and ">0/1<" in tables[1] and ">0<" in tables[1]

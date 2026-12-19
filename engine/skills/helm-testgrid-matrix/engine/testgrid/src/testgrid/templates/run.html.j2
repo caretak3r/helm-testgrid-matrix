@@ -112,15 +112,17 @@
   <table class="{{ 'variant-sub-table' if variant else 'standalone-table' }}">
     <thead>
       <tr>
+        <th scope="col" class="scenario-status">Status</th>
         <th class="row-head" scope="col">Scenario</th>
-        {% for label in ["Cluster shape", "Tags", "Asserts", "Status", "Agent"] if label not in hidden_columns %}
-        <th scope="col"{% if label == "Status" %} class="scenario-status"{% endif %}>{{ label }}</th>
+        {% for label in ["Cluster shape", "Tags", "Asserts", "Agent"] if label not in hidden_columns %}
+        <th scope="col">{{ label }}</th>
         {% endfor %}
       </tr>
     </thead>
     <tbody>
       {% for s in scenarios %}
       <tr data-status="{{ s.status }}"{% if variant %} class="variant-row"{% elif s.status == "UNTESTED" and not s.asserts_total %} class="untested-row"{% endif %}>
+        <td class="scenario-status">{{ badge(s.status) }}</td>
         <th class="row-head" scope="row">
           <a href="#{{ block_for(s).anchor|urlencode }}"><code>{{ s.id }}</code></a>
           {% if s.name %}<div class="hint">{{ s.name }}</div>{% endif %}
@@ -137,7 +139,6 @@
         {% if "Asserts" not in hidden_columns %}
         <td class="cell {{ status_class(s.status) }}">{{ s.asserts_passed }}/{{ s.asserts_total }}</td>
         {% endif %}
-        <td class="scenario-status">{{ badge(s.status) }}</td>
         {% if "Agent" not in hidden_columns %}
         <td>{{ s.agent if s.agent is not none else '—' }}</td>
         {% endif %}

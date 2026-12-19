@@ -233,7 +233,7 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
   text-align: center;
   background: var(--surface);
 }
-.matrix .scenario-status { order: -1; padding-inline: 0.25rem; }
+.matrix .scenario-status { padding-inline: 0.25rem; }
 .matrix thead th { white-space: nowrap; color: var(--text-muted); }
 .matrix th.row-head {
   text-align: left;

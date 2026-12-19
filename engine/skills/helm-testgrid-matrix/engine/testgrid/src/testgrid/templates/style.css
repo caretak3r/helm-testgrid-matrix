@@ -227,15 +227,18 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
 /* Run scenario tables */
 .scenario-results { padding-bottom: 1rem; }
 .matrix:has(> table[hidden]) { display: none; }
-.scenario-results table { width: 100%; font-size: var(--font-size-sm); }
+/* Let rows span all tracks so sticky cells can travel to the end of the scroll. */
+.scenario-results table { width: min-content; min-width: 100%; font-size: var(--font-size-sm); }
 .scenario-results table:not([hidden]), .scenario-results thead, .scenario-results tbody { display: block; }
-/* Keep the status and scenario together before any optional columns. */
 .scenario-results tr:not([hidden]) {
   --status-width: 9rem;
   display: grid;
-  grid-template-columns: var(--status-width) minmax(min(17rem, 100% - var(--status-width)), 2fr);
+  grid-template-columns: var(--status-width) minmax(0, 1fr);
   grid-auto-flow: column;
   grid-auto-columns: minmax(8rem, 1fr);
+}
+.scenario-results tr:has(> :nth-child(3)) {
+  grid-template-columns: var(--status-width) minmax(17rem, 2fr);
 }
 .scenario-results th, .scenario-results td {
   align-content: center;
@@ -245,14 +248,14 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
   text-align: center;
   background: var(--surface);
 }
-.scenario-results .scenario-status { padding-inline: 0.25rem; }
 .scenario-results thead th { white-space: nowrap; color: var(--text-muted); }
-.scenario-results th.row-head {
-  text-align: left;
+.scenario-results .scenario-status, .scenario-results th.row-head {
   position: sticky;
-  left: 0;
   z-index: 2;
 }
+.scenario-results .scenario-status { left: 0; padding-inline: 0.25rem; }
+.scenario-results th.row-head { left: var(--status-width); text-align: left; }
+.scenario-results .row-head:not(:last-child) { border-right-color: var(--text-muted); }
 .scenario-results tbody th.row-head { font-weight: 500; }
 .scenario-results th.col-head { height: 9.5rem; vertical-align: bottom; padding: 0.4rem 0.2rem; position: sticky; top: 0; z-index: 1; }
 .scenario-results th.col-head span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-weight: 500; font-size: var(--font-size-xs); }
@@ -730,18 +733,14 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   .breadcrumb li:nth-child(3) { flex-basis: 100%; min-width: 0; }
   h1 { font-size: var(--font-size-xl); }
   .run-failures a { grid-template-columns: minmax(0, 1fr); padding: 0.625rem 0.75rem; }
-  /* With extra columns, stack Status and Scenario in one pinned track.
-     Size the table to all tracks so sticky cells can travel to the far end. */
-  .scenario-results table:has(th:nth-child(3)) { width: min-content; min-width: 100%; }
+  /* With extra columns, stack Status and Scenario in one pinned track. */
   .scenario-results tr:has(> :nth-child(3)) {
     grid-template-columns: clamp(9rem, 50vw, 17rem);
     grid-template-rows: auto 1fr;
   }
   .scenario-results tr > :not(.scenario-status, .row-head) { grid-row: span 2; }
   .scenario-results tr:has(> :nth-child(3)) > :is(.scenario-status, .row-head) {
-    position: sticky;
     left: 0;
-    z-index: 2;
     border-right: 2px solid var(--text-muted);
     padding-inline: 0.5rem;
     text-align: left;

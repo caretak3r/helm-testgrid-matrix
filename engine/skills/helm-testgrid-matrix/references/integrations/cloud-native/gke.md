@@ -1,10 +1,9 @@
 # gke
 
-**AUTHORED ONLY — not run from this repo.** The scenarios referenced here are
-authored and validated via `kubectl --dry-run=client` and `kubeval` against a
-local kind cluster. No `kubectl apply`, `helm install`, or `gcloud` invocation
-targets a real GKE cluster from this repository. Apply them yourself to your
-own GKE cluster.
+**AUTHORED ONLY — not run from this repo.** The runner skips cluster operations
+for `cluster.provider: gke`. The dispatcher excludes these scenarios by default.
+With `--include-cloud-native`, it records `AUTHORED`. This status gives no
+evidence of a successful deployment.
 
 ## What
 
@@ -16,11 +15,11 @@ deployed to GKE — in particular how the chart can authenticate to GCP services
 secure ingress traffic, leverage the Gateway API, and operate across zones in a
 regional cluster.
 
-The four GCP features covered by this primer are:
-
-- **Workload Identity** — maps a Kubernetes ServiceAccount to a GCP IAM service
-  account so pods can call GCP APIs (Cloud Storage, Pub/Sub, Secret Manager)
-  without exporting service-account keys.
+- **Workload Identity Federation for GKE** lets Pods use Google APIs without
+  service account keys. This example uses IAM service account impersonation.
+- **Artifact Registry** lets nodes pull private images with their node identity.
+- **Private clusters** limit control-plane access and require explicit paths
+  for node traffic when the VPC firewall restricts egress.
 - **Identity-Aware Proxy (IAP)** — places GCP's managed authentication layer in
   front of a GKE-hosted application, enforcing Google Identity-based access
   before traffic reaches the cluster.
@@ -38,10 +37,10 @@ serve as reference implementations that a user ships to their own GKE cluster.
 
 ## Target Kubernetes version
 
-GKE 1.30+ (GKE release channel: Regular, 2024 H2).
+The fixtures target the GKE 1.30 API. Use a supported version for a live cluster.
 
-- Workload Identity for GKE is enabled by default on GKE 1.30 clusters
-  created with `--workload-pool` (GKE metadata server available at `169.254.169.254`).
+- For Workload Identity Federation, enable the workload pool on the cluster
+  and the GKE metadata server on the Standard node pool.
 - GKE Gateway Controller is GA in 1.29+ and supports all Gateway API resources
   (`GatewayClass`, `Gateway`, `HTTPRoute`, `GRPCRoute`, `ReferenceGrant`).
 - IAP for GKE requires GKE 1.24+ and is supported on all currently-available
@@ -49,7 +48,7 @@ GKE 1.30+ (GKE release channel: Regular, 2024 H2).
 - Regional clusters are available on all GKE versions; VPC-native networking
   is the default since 1.27.
 
-All scenario YAMLs authored under `cloud-native/` carry an annotation
+GKE scenarios carry the label
 `helm-testgrid-matrix/target-k8s-version: gke-1.30` to pin the expected Kubernetes
 API version.
 
@@ -69,9 +68,7 @@ Use GKE cloud-native scenarios when the Helm chart under test:
 - Runs on a regional GKE cluster and needs to verify that Pods are scheduled
   across multiple zones, that Services route to Pods in all zones, and that
   inter-zone network latency is within acceptable bounds.
-- Must prove that the chart's IAM binding annotations (`iam.gke.io/gcp-service-account`)
-  are correctly templated and that the GKE metadata server returns the expected
-  access token.
+- Needs an annotated ServiceAccount, a private image, or restricted egress.
 
 **Do not use** GKE scenarios if:
 
@@ -86,66 +83,39 @@ Use GKE cloud-native scenarios when the Helm chart under test:
 
 ## How
 
-This repo does **not** run GKE scenarios. They are authored as reference
-implementations that you take to your own GKE cluster.
+### Offline checks
 
-### Application pattern
+From the repository root, run the scenario schema sweep and the GKE tests.
 
-Every GKE cloud-native scenario follows this two-phase pattern:
+```bash
+bash engine/scripts/sweep-scenarios.sh
+bats engine/scripts/tests/gke-authored.bats
+```
 
-**Phase 1 (validation in this repo):**
-
-1. Write the scenario YAML with `cluster.provider: gke`.
-2. Validate against `engine/templates/scenario.schema.json`.
-3. Run `kubectl --dry-run=client -f` against every embedded manifest snippet.
-4. Run `kubeval --strict --kubernetes-version 1.30.0` against every
-   `raw_manifest` preinstall path.
-5. Run `helm lint` on the product chart and `helm template` on any
-   helm-values snippet.
-6. Run `yamllint` on the primer and all scenario YAMLs.
-
-**Phase 2 (you, on your own GKE cluster):**
-
-1. Authenticate to GCP: `gcloud auth login` and
-   `gcloud container clusters get-credentials <cluster> --region <region>`.
-2. Set up IAM prerequisites (Workload Identity binding, IAP OAuth consent).
-3. Run `bash engine/scripts/run-scenario.sh <scenario.yaml>` with the
-   environment variable `CLUSTER_NAME=helm-testgrid-matrix-gke-<id>` and
-   `PROVIDER=gke`.
-4. Review the emitted `reports/run-*/result.yaml` and artifact bundle.
+The tests render the sample chart with each variant's `product.values`.
+They use simulated Pod data for the token projection check. No cluster,
+credentials or image download is necessary.
 
 ### Consumer chart wiring
 
-The sample product chart (`examples/sample-product-chart/chart/`) exposes value
-blocks for GKE-specific features. Set these values for GKE scenarios:
+Paths in the scenarios start at the sample project root. The values files
+are in `chart-test/fixtures/cloud-native/gke/`. Apply them in the listed
+order. Replace the placeholders in a private copy for your environment.
+Keep credentials out of the values files.
 
-```yaml
-# Workload Identity — annotate the ServiceAccount
-gke:
-  workloadIdentity:
-    enabled: true
-    gcpServiceAccount: "<REPLACE_WITH_GCP_SA_EMAIL>"
+| Variant | Values files in order | Chart settings |
+|---|---|---|
+| Workload Identity | `workload-identity-values.yaml` | `serviceAccount.create`, `serviceAccount.name`, `serviceAccount.annotations` |
+| Artifact Registry | `artifact-registry-values.yaml` | `image.repository`, `image.tag`, `imagePullSecrets`, `serviceAccount.create` |
+| Private cluster | `artifact-registry-values.yaml`, `private-egress-values.yaml` | Same image settings plus `networkPolicy` |
 
-  # IAP — enable IAP-compatible BackendConfig
-  iap:
-    enabled: true
-    oauthClientId: "<REPLACE_WITH_OAUTH_CLIENT_ID>"
-    oauthClientSecret: "<REPLACE_WITH_OAUTH_CLIENT_SECRET>"
-
-  # Gateway API — delegate to GKE Gateway Controller
-  gatewayController:
-    enabled: true
-    gatewayClassName: "gke-l7-global-external-managed"
-```
-
-All values containing sensitive material carry `<REPLACE_WITH_...>` placeholders.
-No real project IDs, service-account emails, or OAuth secrets are stored in this
-repository.
+The sample chart ignores `gke.*` values. IAP and Gateway examples require
+consumer chart support for the corresponding provider resources.
 
 ## Credential prerequisites
 
-Before applying any GKE scenario to your cluster, you must have the following
-GCP credentials and IAM bindings in place.
+These prerequisites apply only to an operator's GKE environment. Select
+the IAM grants for the applicable variant.
 
 ### gcloud authentication
 
@@ -162,33 +132,17 @@ gcloud container clusters list
 
 ### Workload Identity IAM bindings
 
-The Kubernetes ServiceAccount that runs the product chart's pods must be bound
-to a GCP IAM service account. This binding is **not** created by the scenario —
-you must create it before applying:
+Enable the IAM Service Account Credentials API. Grant the following member
+`roles/iam.workloadIdentityUser` on the target IAM service account.
 
-```bash
-# Create the GCP service account (if it doesn't exist)
-gcloud iam service-accounts create helm-testgrid-matrix-gke-sa \
-  --display-name "helm-testgrid-matrix GKE Workload Identity"
-
-# Grant the GCP service account the necessary roles
-gcloud projects add-iam-policy-binding <YOUR_GCP_PROJECT_ID> \
-  --member "serviceAccount:helm-testgrid-matrix-gke-sa@<YOUR_GCP_PROJECT_ID>.iam.gserviceaccount.com" \
-  --role "roles/storage.objectViewer"
-
-# Bind the Kubernetes SA to the GCP SA
-gcloud iam service-accounts add-iam-policy-binding \
-  helm-testgrid-matrix-gke-sa@<YOUR_GCP_PROJECT_ID>.iam.gserviceaccount.com \
-  --role roles/iam.workloadIdentityUser \
-  --member "serviceAccount:<YOUR_GCP_PROJECT_ID>.svc.id.goog[<NAMESPACE>/<KSA_NAME>]"
+```text
+serviceAccount:<REPLACE_WITH_CLUSTER_PROJECT_ID>.svc.id.goog[sample/helm-testgrid-matrix-gke-sa]
 ```
 
-Confirm the binding is active:
-
-```bash
-gcloud iam service-accounts get-iam-policy \
-  helm-testgrid-matrix-gke-sa@<YOUR_GCP_PROJECT_ID>.iam.gserviceaccount.com
-```
+Use the cluster project ID for the workload pool. Use the target IAM
+service account email in the chart annotation and the expected assertion.
+Give that account only the permissions the application needs on each resource.
+Helm creates the Kubernetes ServiceAccount (KSA). The IAM binding is external.
 
 ### IAP OAuth consent screen
 
@@ -227,17 +181,16 @@ gcloud container clusters update <CLUSTER_NAME> \
 
 ## Cluster prerequisites
 
-Every GKE scenario in this primer expects the following cluster configuration.
+Select the settings for your variant. The regional example below uses
+the release channel default. For a private cluster, also review the
+[private endpoint and egress requirements](#private-cluster).
 
 ### GKE version
 
-**Minimum: GKE 1.30** (release channel: Regular).
-
 ```bash
-# Create a new GKE cluster matching scenario expectations
+# Example regional Standard cluster
 gcloud container clusters create helm-testgrid-matrix-gke \
   --region us-central1 \
-  --cluster-version "1.30" \
   --release-channel regular \
   --workload-pool "<YOUR_GCP_PROJECT_ID>.svc.id.goog" \
   --gateway-api standard \
@@ -253,7 +206,7 @@ gcloud container clusters create helm-testgrid-matrix-gke \
 | GKE Gateway Controller | Gateway API scenarios | Yes, on 1.27+ Standard clusters |
 | HTTP Load Balancing | IAP, Gateway scenarios | Yes |
 | Cloud Operations (logging + monitoring) | Observability (all scenarios) | Yes |
-| Network Policy | Regional networking scenarios | No — enable with `--enable-network-policy` |
+| Network policy enforcement | Private cluster Pod egress | Use a network plugin that enforces egress policies |
 
 ### VPC-native networking
 
@@ -288,56 +241,73 @@ a single regional GKE cluster.
 
 ## Variants
 
-Four scenario variants are authored under
-`examples/sample-product-chart/chart-test/scenarios/`. All use
-`cluster.provider: gke` and carry the `AUTHORED ONLY` banner.
+The scenario files are in
+`examples/sample-product-chart/chart-test/scenarios/cloud-native/`.
+Each file has `cluster.provider: gke` and `tier: authored-only`.
 
 | Variant | File | GCP feature | What it exercises |
 |---|---|---|---|
-| workload-identity | `cloud-native-gke-workload-identity.yaml` | Workload Identity | SA annotated with `iam.gke.io/gcp-service-account`; pod mounts projected token; smoke-script calls GCP Storage API |
+| workload-identity | `cloud-native-gke-workload-identity.yaml` | Workload Identity Federation | Annotated KSA and projected token mount |
+| artifact-registry | `cloud-native-gke-artifact-registry.yaml` | Artifact Registry | Private image with no pull secrets |
+| private-cluster | `cloud-native-gke-private-cluster.yaml` | Private networking | Private nodes, private endpoint and Pod egress isolation |
 | iap | `cloud-native-gke-iap.yaml` | IAP | BackendConfig with IAP enabled; Ingress references it; smoke-script verifies IAP redirect (HTTP 302) |
 | gateway-controller | `cloud-native-gke-gateway-controller.yaml` | GKE Gateway Controller | Gateway + HTTPRoute; smoke-script queries provisioned L7 LB; verifies healthy backend |
 | regional-networking | `cloud-native-gke-regional-networking.yaml` | Regional cluster networking | Pod spread across zones; smoke-script verifies ≥ 2 zones and inter-zone Service reachability |
 
-Each variant file carries the `AUTHORED ONLY` notice as a YAML comment at the
-top of the file. The full scenario paths are:
-
-- `examples/sample-product-chart/chart-test/scenarios/cloud-native-gke-workload-identity.yaml`
-- `examples/sample-product-chart/chart-test/scenarios/cloud-native-gke-iap.yaml`
-- `examples/sample-product-chart/chart-test/scenarios/cloud-native-gke-gateway-controller.yaml`
-- `examples/sample-product-chart/chart-test/scenarios/cloud-native-gke-regional-networking.yaml`
-
 ### workload-identity
 
-This variant verifies that a Kubernetes ServiceAccount annotated with
-`iam.gke.io/gcp-service-account` successfully obtains a GCP access token from
-the GKE metadata server and uses it to call a GCP API.
+The chart creates `helm-testgrid-matrix-gke-sa` in `sample`, sets
+`iam.gke.io/gcp-service-account` and selects the KSA in the Deployment.
+The standalone `workload-identity-binding.yaml` shows the equivalent KSA
+for external management. Do not preinstall it alongside the Helm release.
 
-**Key preinstall items:**
+Kubernetes admission normally adds a [projected token volume](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/#bound-service-account-token-volume-mechanism).
+The smoke script checks each selected Pod for the KSA and a read-only
+mount of the same volume that supplies `serviceAccountToken.path: token`.
+It inspects the Pod specification only. It never reads or prints a token.
 
-```yaml
-# GCP IAM policy binding (MUST be applied on the actual GKE cluster)
-kind: raw_manifest
-path: chart-test/fixtures/cloud-native/gke/workload-identity-binding.yaml
-```
+The projected token targets the Kubernetes API. For Google API requests,
+the [GKE metadata server](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity)
+requests a separate KSA token for exchange. The mount check cannot establish
+that exchange or the permissions of the IAM service account.
 
-The fixture contains:
+### artifact-registry
 
-```yaml
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: helm-testgrid-matrix-gke-sa
-  namespace: <REPLACE_WITH_NAMESPACE>
-  annotations:
-    iam.gke.io/gcp-service-account: "<REPLACE_WITH_GCP_SA_EMAIL>"
-```
+Mirror the sample nginx image and tag into a private Docker repository.
+Set the project, repository and location in the image path. Grant
+`roles/artifactregistry.reader` to the **node service account** on that
+repository, including when the repository is in a different project. Check
+that the node access scope permits storage reads. See [GKE image pulls](https://docs.cloud.google.com/artifact-registry/docs/integrate-gke).
 
-**Smoke-script behavior:** The assertion curl-calls the GKE metadata server
-at `http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token`
-with the header `Metadata-Flavor: Google`, extracts the access token, and uses
-it to list buckets in Cloud Storage (`curl -H "Authorization: Bearer $TOKEN"
-https://storage.googleapis.com/storage/v1/b?project=<PROJECT>`).
+The kubelet pulls the image before the application starts. Workload Identity
+permissions on the Pod cannot fix a denied pull. Check that both the Pod
+template and the chart KSA omit `imagePullSecrets`. A live check would also
+need an uncached image, a successful pull event and a Ready Pod.
+
+### private-cluster
+
+`cluster.config` points to a GKE 1.30 configuration excerpt for review.
+It selects private nodes and a private IP endpoint. Reserve a non-overlapping
+control-plane range. To use the [current GKE API](https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters),
+replace the two legacy booleans with `networkConfig.defaultEnablePrivateNodes: true`
+and `controlPlaneEndpointsConfig.ipEndpointsConfig.enablePublicEndpoint: false`.
+
+Review these paths before a deny-all VPC egress rule. Preserve the
+[GKE firewall rules](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/firewall-rules)
+for the cluster's network topology.
+
+| Source | Destination | Required access |
+|---|---|---|
+| Authorized admin host | Private API endpoint | Routed private access on TCP 443 from approved source ranges |
+| Nodes | Control plane | TCP 443 and, with Konnectivity, TCP 8132 |
+| Peered control plane | Nodes | TCP 443 and 10250. Check actual backend ports for webhooks. |
+| Nodes | DNS resolver and Google services | DNS resolution and TCP 443 to Google APIs and Artifact Registry via [Private Google Access](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/legacy/network-isolation) |
+
+Use Cloud NAT or an approved proxy for required public destinations.
+The sample serves static content. Its egress-only NetworkPolicy selects
+`app: sample` and grants no outbound connections, including DNS. Other
+policies can add permissions. Review their combined effect. The Pod policy
+does not configure VPC firewalls or control node image pulls.
 
 ### iap
 
@@ -445,27 +415,20 @@ configuration described in the Cluster prerequisites section.
 | Type | What it verifies |
 |---|---|
 | `helm-status-deployed` | Product chart installed successfully |
-| `pods-ready` | All product pods Ready (with zone spread verification for regional scenario) |
-| `smoke-script` | Per-variant behavior (see variant descriptions) |
+| `pods-ready` | Selected Pods report Ready |
+| `serviceaccount-annotations` | The rendered KSA carries the expected IAM email |
+| `imagepullsecrets-present` | Both the Pod template and KSA omit pull secrets |
+| `network-policy` | The chart renders a NetworkPolicy |
+| `smoke-script` | The Workload Identity example inspects Pod specs at L1 |
 
-Assertion scripts live under
-`examples/sample-product-chart/chart-test/assertions/cloud-native/gke/` and are
-referenced by relative path from the scenario YAML. Each smoke-script receives
-`RELEASE`, `NAMESPACE`, `KUBECONFIG`, `KUBE_CONTEXT`, `PROJECT_DIR`, and
-`GCP_PROJECT_ID` via the environment.
-
-**Important:** These assertions are NOT run from this repository. The
-smoke-scripts contain calls to `gcloud`, `curl` against `metadata.google.internal`,
-and other GCP-specific operations that ONLY work inside a GKE cluster. They are
-authored for reference and validated structurally (dry-run, kubeval, yamllint)
-but never executed in CI or local test runs.
+The projection script requires `KUBE_CONTEXT`, `NAMESPACE` and `RELEASE`.
+Only its stubbed test runs locally. The other cloud variants describe
+operator checks and provide no local evidence of cloud behavior.
 
 ## Known gotchas
 
-- **Workload Identity propagation delay**: After annotating a ServiceAccount
-  with `iam.gke.io/gcp-service-account`, the GKE metadata server may take
-  up to 30 seconds to reflect the binding. The smoke-script retries with
-  exponential backoff (1s, 2s, 4s, 8s) before declaring failure.
+- **Workload Identity propagation delay** — Allow time for IAM changes to
+  propagate. The projection check does not query IAM or retry API calls.
 
 - **IAP BackendConfig applies per-ServicePort**: The BackendConfig resource
   is referenced from the Service via the `cloud.google.com/backend-config`

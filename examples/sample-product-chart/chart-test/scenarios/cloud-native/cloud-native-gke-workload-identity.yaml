@@ -1,10 +1,11 @@
 # AUTHORED ONLY — not run from this repo.
-# Validate with: kubectl --dry-run=client, kubeval, yamllint.
-# Apply to your own GKE cluster per the GKE primer instructions.
+# Bind the sample KSA to the IAM service account as described in the GKE primer.
 ---
 id: cloud-native-gke-workload-identity
-name: "GKE Workload Identity"
-description: "ServiceAccount with iam.gke.io/gcp-service-account annotation; pod authenticates to GCP via the GKE metadata server."
+name: "Workload Identity Federation for GKE"
+description: >-
+  Link the chart ServiceAccount to an IAM service account via iam.gke.io/gcp-service-account.
+  Check the admitted Pod for a projected Kubernetes token. Google API access uses the GKE metadata server.
 labels:
   customer: any
   profile: gke
@@ -12,23 +13,24 @@ labels:
 cluster:
   provider: gke
   k8s_version: "1.30"
-  preinstall:
-    - kind: raw_manifest
-      path: chart-test/fixtures/cloud-native/gke/workload-identity-binding.yaml
-      namespace: sample
 product:
   chart: ./chart
   release: sample
   namespace: sample
-  set:
-    gke.workloadIdentity.enabled: true
-    gke.workloadIdentity.gcpServiceAccount: "<REPLACE_WITH_GCP_SA_EMAIL>"
+  values: chart-test/fixtures/cloud-native/gke/workload-identity-values.yaml
 asserts:
+  - type: serviceaccount-annotations
+    namespace: sample
+    source: rendered
+    expect_present: true
+    annotations:
+      iam.gke.io/gcp-service-account: "<REPLACE_WITH_GCP_SA_EMAIL>"
   - type: helm-status-deployed
     release: sample
     namespace: sample
   - type: pods-ready
     namespace: sample
+    selector: app=sample
   - type: smoke-script
     path: chart-test/assertions/cloud-native/gke/workload-identity.sh
 tags: [cloud-native]

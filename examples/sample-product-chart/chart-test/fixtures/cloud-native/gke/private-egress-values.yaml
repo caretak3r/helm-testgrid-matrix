@@ -1,0 +1,6 @@
+---
+# Static nginx needs no outbound connections. The kubelet pulls the image.
+networkPolicy:
+  enabled: true
+  policyTypes: [Egress]
+  egress: []

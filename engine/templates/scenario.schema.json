@@ -53,6 +53,17 @@
         "chart":     { "type": "string", "description": "Path or OCI ref (oci://...) to the chart. Local paths resolve against project root." },
         "release":   { "type": "string" },
         "namespace": { "type": "string" },
+        "namespace_labels": {
+          "description": "Labels to set on the product namespace before Helm installs the release. Existing labels with different values stop the install.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(?!.*[\\r\\n])((?=[^/]{1,253}/)[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[a-zA-Z0-9]([-a-zA-Z0-9_.]{0,61}[a-zA-Z0-9])?$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^(?!.*[\\r\\n])([a-zA-Z0-9]([-a-zA-Z0-9_.]{0,61}[a-zA-Z0-9])?)?$"
+          }
+        },
         "values":    {
           "oneOf": [
             { "type": "string" },

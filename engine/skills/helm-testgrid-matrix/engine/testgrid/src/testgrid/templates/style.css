@@ -37,6 +37,7 @@ html {
 }
 body { margin: 0 auto; font-size: var(--font-size-md); line-height: 1.5; max-width: 110rem; }
 main { padding: 0 var(--gutter) 2rem; }
+p { max-width: 75ch; overflow-wrap: anywhere; }
 code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 h1 { font-size: var(--font-size-2xl); line-height: 1.2; letter-spacing: -0.025em; margin: 0; }
 h2 { font-size: var(--font-size-lg); margin: 1.5rem 0 0.6rem; padding-bottom: 0.3rem; border-bottom: 1px solid var(--border); }
@@ -426,6 +427,9 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 .sm-filters button { color: var(--accent); cursor: pointer; }
 .sm-filters button:hover { border-color: currentColor; }
 .support-matrix .hint { margin: 0.25rem 0 0.375rem; }
+/* Keep short notes on one line when there is room above the grid. */
+.sm-notes { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+.sm-notes p { margin: 0; }
 main:has(> .support-matrix) .breadcrumb { margin-block: 0.75rem 0.5rem; }
 
 /* Let the grid shrink by the actual height of the header and wrapped controls. */

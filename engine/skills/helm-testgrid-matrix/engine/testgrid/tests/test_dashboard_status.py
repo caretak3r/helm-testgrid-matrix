@@ -37,6 +37,24 @@ def test_matrix_status_is_independent_of_override_availability(tmp_path: Path) -
         assert ("authored, not run locally" in row) == (name == "cloud")
 
 
+def test_matrix_legend_covers_all_statuses_but_counts_only_latest_results(tmp_path: Path) -> None:
+    category = tmp_path / "scenarios/network"
+    category.mkdir(parents=True)
+    for name in ("probe", "absent"):
+        (category / f"{name}.yaml").write_text(f"id: {name}\ntier: live\n")
+    older = Run(run_id="run-1", scenarios=[Scenario(id="probe", status="UNKNOWN")])
+    latest = Run(run_id="run-2", scenarios=[Scenario(id="probe", status="PASS")])
+
+    html = render_support_matrix(category.parent, None, [older, latest], tmp_path).read_text()
+    legend = html.split('class="sm-legend"', 1)[1].split("</div>", 1)[0]
+    counts = re.findall(r'<span aria-hidden="true">[^<]+</span>([A-Z ]+) · (\d+)', legend)
+    assert dict(counts) == {
+        status: "1" if status in ("PASS", "NOT RUN") else "0"
+        for status in KNOWN_STATUSES | {"NOT RUN"}
+    }
+    assert 'class="sm-result status-unknown"' in html
+
+
 def test_every_result_has_a_distinct_decorative_glyph_and_visible_label(tmp_path: Path) -> None:
     run = Run(
         run_id="sample",

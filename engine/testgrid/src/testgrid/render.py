@@ -1414,6 +1414,7 @@ def render_matrix_page(matrix: MatrixView | None, runs: list[Run], out_dir: Path
         matrix=matrix,
         rows=sorted(matrix.rows, key=failure_priority) if matrix else [],
         history=history,
+        legend_statuses=tuple(STATUS_CSS),
         latest_failures=latest_failures,
         run_count=len(runs),
         tiers=sorted({entry.tier for entry, _ in matrix.rows if entry.tier}) if matrix else [],

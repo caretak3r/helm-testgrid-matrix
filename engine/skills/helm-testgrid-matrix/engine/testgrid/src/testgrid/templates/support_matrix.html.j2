@@ -1,5 +1,5 @@
 {% extends "_page.html.j2" %}
-{% from "_status.html.j2" import badge, glyph, catalog_summary, empty_catalog %}
+{% from "_status.html.j2" import badge, glyph, catalog_summary, count_badges, empty_catalog %}
 {% set page_title = "Support Matrix" %}
 
 {% macro verdict(status, scenario_id, run_id, latest=false) %}
@@ -16,7 +16,7 @@
 {% if rows %}
 <section class="support-matrix" aria-label="Scenario coverage">
   <div class="sm-toolbar">
-    {{ catalog_summary(matrix) }}
+    {{ catalog_summary(matrix, show_counts=false) }}
     <div class="sm-filters" role="search" aria-label="Filter scenarios" hidden>
       <input id="sm-search" type="search" aria-label="Search scenarios" placeholder="Search scenarios">
       <select id="sm-status" aria-label="Latest status">
@@ -38,9 +38,13 @@
       <output for="sm-search sm-status sm-tier"></output>
     </div>
   </div>
+  <div class="sm-legend" role="group" aria-label="Status legend and latest counts">
+    <strong>Legend</strong>
+    {{ count_badges(matrix.statuses, legend_statuses) }}
+  </div>
   <p class="hint">
     {% if history %}
-    Latest uses each scenario’s most recent report.
+    Latest and the legend counts use each scenario’s most recent report.
     {% if run_count > history|length %}The grid shows the newest {{ history|length }} of {{ run_count }} runs.{% endif %}
     A dash means no report for that scenario. Select a linked FAIL to see why it failed.
     {% else %}

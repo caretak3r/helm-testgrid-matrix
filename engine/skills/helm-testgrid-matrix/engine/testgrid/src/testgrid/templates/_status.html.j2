@@ -48,10 +48,10 @@
   </p>
 {% endmacro %}
 
-{% macro catalog_summary(matrix) %}
+{% macro catalog_summary(matrix, show_counts=true) %}
   <div class="support-matrix-summary">
     <strong>{{ "%.1f"|format(matrix.pass_rate_pct) }}% passing ({{ matrix.statuses.PASS }} of {{ matrix.rows|length }})</strong>
     <span>{{ matrix.run_count }} of {{ matrix.rows|length }} run</span>
-    {{ count_badges(matrix.statuses) }}
+    {% if show_counts %}{{ count_badges(matrix.statuses) }}{% endif %}
   </div>
 {% endmacro %}

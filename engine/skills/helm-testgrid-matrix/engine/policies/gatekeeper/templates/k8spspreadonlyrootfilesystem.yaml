@@ -1,0 +1,32 @@
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8spspreadonlyrootfilesystem
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sPSPReadOnlyRootFilesystem
+      validation:
+        openAPIV3Schema:
+          type: object
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8spspreadonlyrootfilesystem
+
+        spec := input.review.object.spec
+        workload := object.get(spec, ["jobTemplate", "spec"], spec)
+        pod := object.get(workload, ["template", "spec"], workload)
+
+        containers[c] {
+          field := ["containers", "initContainers", "ephemeralContainers"][_]
+          c := pod[field][_]
+        }
+
+        violation[{"msg": msg}] {
+          c := containers[_]
+          not c.securityContext.readOnlyRootFilesystem == true
+          msg := sprintf("Container %v must use a read-only root filesystem", [c.name])
+        }

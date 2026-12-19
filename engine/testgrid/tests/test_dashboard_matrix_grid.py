@@ -40,6 +40,38 @@ def test_matrix_compares_runs_and_sorts_by_latest_failure(tmp_path: Path) -> Non
     assert 'type="search"' in html and 'value="NOT RUN"' in html and 'value="FAIL"' in html
 
 
+def test_matrix_prioritizes_latest_then_most_recent_visible_failures(tmp_path: Path) -> None:
+    category = tmp_path / "scenarios/network"
+    category.mkdir(parents=True)
+    for sid in ("absent", "ancient", "cloud", "older", "recent", "still-broken", "z-clean"):
+        tier = "authored-only" if sid == "cloud" else "live"
+        integration = "alpha" if sid == "z-clean" else "beta"
+        (category / f"{sid}.yaml").write_text(
+            f"id: {sid}\ntier: {tier}\nintegration: {integration}\n"
+        )
+
+    runs = [Run(run_id=f"run-{i}") for i in range(6)]
+    # The oldest run is outside the grid, but still supplies the latest result for one row.
+    runs[0].scenarios = [Scenario(sid, status="FAIL") for sid in ("ancient", "still-broken")]
+    runs[1].scenarios = [Scenario(sid, status="FAIL") for sid in ("older", "recent")]
+    runs[4].scenarios = [Scenario(sid, status="FAIL") for sid in ("recent", "cloud")]
+    runs[5].scenarios = [Scenario(sid, status="PASS") for sid in ("ancient", "older", "recent")]
+
+    html = render_support_matrix(category.parent, None, runs, tmp_path).read_text()
+    assert re.findall(r'data-scenario-id="([^"]+)"', html) == [
+        "still-broken",
+        "recent",
+        "older",
+        "z-clean",
+        "absent",
+        "ancient",
+        "cloud",
+    ]
+    sort = html.split('id="sm-sort"', 1)[1].split("</select>", 1)[0]
+    assert "selected>Failures first</option>" in sort
+    assert ">Integration</option>" in sort and ">Scenario id</option>" in sort
+
+
 def test_latest_includes_results_before_visible_runs(tmp_path: Path) -> None:
     catalog = tmp_path / "scenarios"
     (catalog / "network").mkdir(parents=True)

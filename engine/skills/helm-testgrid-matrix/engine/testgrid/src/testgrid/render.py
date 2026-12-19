@@ -1347,10 +1347,7 @@ class MatrixView:
 
 
 def matrix_view(matrix: dict[str, list[SupportMatrixEntry]], runs: list[Run]) -> MatrixView:
-    # Keep the catalog order within each group. A failure in an older run
-    # must not move a recovered scenario into the current failures.
     entries = [entry for group in matrix.values() for entry in group]
-    entries.sort(key=lambda entry: entry.display_status != "FAIL")
     reported = {scenario.id for run in runs for scenario in run.scenarios}
     rows = [
         (
@@ -1385,22 +1382,37 @@ def render_matrix_page(matrix: MatrixView | None, runs: list[Run], out_dir: Path
         sid: run_id for sid, run_id, linked in _catalog_failures(matrix, ordered, out_dir) if linked
     }
     history = []
-    for run in ordered[:5]:
+    recent_failures: dict[str, int] = {}
+    for index, run in enumerate(ordered[:5]):
         stamp, run_id = run_order(run)
+        results = {s.id: s.status for s in run.scenarios}
+        for sid, status in results.items():
+            if status == "FAIL":
+                recent_failures.setdefault(sid, index)
         history.append(
             {
                 "id": run_id,
                 "date": stamp[:10],
                 "time": stamp[11:16],
-                "results": {s.id: s.status for s in run.scenarios},
+                "results": results,
                 "linked": (out_dir / run_id / "index.html").is_file(),
             }
         )
+
+    def failure_priority(row: tuple[SupportMatrixEntry, str]) -> int:
+        # Keep catalog order for ties. Authored-only cells never display a stored FAIL.
+        entry, status = row
+        if status == "FAIL":
+            return -1
+        if entry.is_authored_only:
+            return len(history)
+        return recent_failures.get(entry.scenario_id, len(history))
 
     env = _make_env()
     tpl = env.get_template("support_matrix.html.j2")
     html = tpl.render(
         matrix=matrix,
+        rows=sorted(matrix.rows, key=failure_priority) if matrix else [],
         history=history,
         latest_failures=latest_failures,
         run_count=len(runs),

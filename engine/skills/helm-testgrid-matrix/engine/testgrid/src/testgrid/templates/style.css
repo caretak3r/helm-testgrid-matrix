@@ -484,7 +484,7 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
 @media (max-width: 720px) {
   .sm-filters { width: 100%; }
   .sm-filters input { flex: 1 1 100%; }
-  .sm-filters > select { flex: 1 1 6rem; }
+  .sm-filters > select { flex: 1 1 8.5rem; }
   .sm-filters output { font-size: 0.8125rem; }
   .sm-scroll { scroll-padding-left: calc(50vw + 1rem); }
   .sm-table details { width: 50vw; }

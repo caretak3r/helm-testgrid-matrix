@@ -13,7 +13,7 @@
 {% endmacro %}
 
 {% block content %}
-{% if matrix and matrix.rows %}
+{% if rows %}
 <section class="support-matrix" aria-label="Scenario coverage">
   <div class="sm-toolbar">
     {{ catalog_summary(matrix) }}
@@ -28,6 +28,11 @@
       <select id="sm-tier" aria-label="Scenario tier">
         <option value="">All tiers</option>
         {% for tier in tiers %}<option value="{{ tier }}">{{ tier }}</option>{% endfor %}
+      </select>
+      <select id="sm-sort" aria-label="Sort scenarios by">
+        <option value="failures" selected>Failures first</option>
+        <option value="integration">Integration</option>
+        <option value="id">Scenario id</option>
       </select>
       <button type="button" id="sm-clear">Clear</button>
       <output for="sm-search sm-status sm-tier"></output>
@@ -59,8 +64,9 @@
         </tr>
       </thead>
       <tbody>
-        {% for entry, status in matrix.rows %}
+        {% for entry, status in rows %}
         <tr class="sm-row{% if entry.is_authored_only %} authored-row{% endif %}"
+            data-integration="{{ entry.integration_key }}"
             data-scenario-id="{{ entry.scenario_id }}" data-status="{{ status }}" data-tier="{{ entry.tier or '' }}">
           <th scope="row" class="row-head">
             <details>
@@ -104,11 +110,25 @@
   const search = filters.querySelector('input');
   const status = document.getElementById('sm-status');
   const tier = document.getElementById('sm-tier');
+  const sort = document.getElementById('sm-sort');
   const grid = document.querySelector('.sm-scroll');
-  const rows = Array.from(grid.querySelectorAll('.sm-row'), row => ({
+  const body = grid.querySelector('tbody');
+  const rows = Array.from(body.rows, row => ({
     row, text: [row.querySelector('summary').textContent, row.dataset.scenarioId,
                 row.querySelector('.sm-info span').textContent].join(' ').toLowerCase()
   }));
+  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const byId = (a, b) => compare(a.dataset.scenarioId, b.dataset.scenarioId);
+  function sortRows() {
+    const ordered = rows.map(item => item.row);
+    if (sort.value === 'integration') {
+      ordered.sort((a, b) => compare(a.dataset.integration, b.dataset.integration) || byId(a, b));
+    } else if (sort.value === 'id') {
+      ordered.sort(byId);
+    }
+    body.append(...ordered);
+    grid.scrollTop = 0;
+  }
   function filter() {
     const query = search.value.trim().toLowerCase();
     let visible = 0;
@@ -124,12 +144,16 @@
   search.addEventListener('input', filter);
   status.addEventListener('change', filter);
   tier.addEventListener('change', filter);
+  sort.addEventListener('change', sortRows);
   document.getElementById('sm-clear').addEventListener('click', () => {
     search.value = status.value = tier.value = '';
+    sort.value = 'failures';
+    sortRows();
     filter();
     search.focus();
   });
   filters.hidden = false;
+  if (sort.value !== 'failures') sortRows();
   filter();
 })();
 </script>

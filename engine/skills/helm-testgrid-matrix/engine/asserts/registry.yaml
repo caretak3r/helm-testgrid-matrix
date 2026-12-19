@@ -45,6 +45,7 @@ volume-mounts-present: L1
 
 # --- L2: readiness / exec ---
 pods-ready: L2
+qos-class-enforced: L2
 service-reachable: L2
 
 # --- L3: behavioral / traffic / enforcement ---

@@ -6,8 +6,11 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=./lib/gateway-protocol.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/gateway-protocol.sh"
 
+[[ -n ${KUBE_CONTEXT:-} ]] || route_fail "set KUBE_CONTEXT to the test cluster"
+
 route_probe() {
   local proxy=$1 port=$2 sni=$3 backend_dns=$5 backend_port=$6 result
+  # shellcheck disable=SC2016  # The pod's sh expands the positional parameters.
   result=$(route_client quay.io/curl/curl:8.20.0 --command -- sh -ec '
     fetch() {
       curl -ksS --noproxy "*" --max-time 8 --connect-to "::$1:$2" \

@@ -225,6 +225,17 @@ expect_fail() {
   [ "$(wc -l < "$D/probes")" -eq 1 ]
 }
 
+@test "all three route assertions reject an unset KUBE_CONTEXT before calling kubectl" {
+  local kind
+  unset KUBE_CONTEXT
+  for kind in grpcroute tlsroute tcproute; do
+    load_route "$kind"
+    expect_fail
+    [[ "$output" == *"set KUBE_CONTEXT to the test cluster"* ]]
+    [ ! -s "$D/log" ]
+  done
+}
+
 @test "no cluster call without an explicit context and valid route settings" {
   load_route grpcroute
   expect_fail KUBE_CONTEXT=

@@ -362,7 +362,7 @@ timestamps).
   generate a starter matrix.yaml from detected chart features → report
   which capabilities/configurations the chart can/cannot support
   (feasibility verdicts per pack, reusing the existing
-  POSSIBLE/WITH-CAVEATS/IMPOSSIBLE machinery).
+  POSSIBLE/POSSIBLE-WITH-CAVEATS/IMPOSSIBLE machinery).
 - **Skill non-interactive mode**: `--yes`/`CTS_NON_INTERACTIVE=1`
   replaces the diff-confirm phase so any headless agent can drive the
   full flow; SKILL.md documents both modes (helm-swarm-test already does

@@ -1,0 +1,7 @@
+---
+# Keep HTTP health checks inside the Pod. Only the TLS port faces the Gateway.
+scheme: https-only
+tls:
+  enabled: true
+  servicePort: 443
+  secretName: sample-tls

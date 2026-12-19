@@ -1,0 +1,17 @@
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: product
+  namespace: sample
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: sample
+  validation:
+    hostname: sample.sample.svc.cluster.local
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: backend-ca

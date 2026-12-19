@@ -10,6 +10,7 @@ import dataclasses
 import json
 import logging
 import re
+import shlex
 import shutil
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -983,8 +984,7 @@ def render_recommendations(
 ) -> Path:
     """Render the recommendations page as ``recommendations.html``.
 
-    Each recommendation is rendered as a card with status badge, category
-    and severity tags, expandable detail section, and action buttons.
+    Group recommendations by status, with urgent items first in each group.
     For open/in_progress recommendations, a ``.fix-prompt.json`` file
     is written to ``reports_dir/fixes/<rec-id>/`` (or ``out_dir/fixes/``
     when *reports_dir* is ``None``) for CLI consumption.
@@ -1005,15 +1005,18 @@ def render_recommendations(
     tpl = env.get_template("recommendations.html.j2")
     out_dir.mkdir(parents=True, exist_ok=True)
     recs = recommendations or []
-    status_counts: dict[str, int] = {}
-    for r in recs:
-        st = r.get("status", "open")
-        status_counts[st] = status_counts.get(st, 0) + 1
+    groups: dict[str, list[dict[str, Any]]] = {
+        state: [] for state in ("open", "in_progress", "fixed", "dismissed")
+    }
+    severity = {"high": 0, "medium": 1, "low": 2}
+    for rec in sorted(recs, key=lambda r: severity.get(r.get("severity", ""), 3)):
+        groups.setdefault(rec.get("status", "open"), []).append(rec)
     html = tpl.render(
         active_page="recommendations",
         base_path="",
-        recommendations=recs,
-        status_counts=status_counts,
+        total=len(recs),
+        groups=groups,
+        shell_quote=shlex.quote,
     )
     out_path = out_dir / "recommendations.html"
     _write_public_text(out_path, html)

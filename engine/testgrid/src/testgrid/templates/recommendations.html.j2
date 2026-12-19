@@ -3,165 +3,166 @@
 {% set page_title = "Recommendations" %}
 
 {% block content %}
-
 <section class="recommendations">
-
-{% if recommendations %}
-{# Summary bar #}
-<div class="rec-summary-bar">
-  {% for state, label in [("open", "Open"), ("in_progress", "In Progress"), ("fixed", "Fixed"), ("dismissed", "Dismissed")] %}
-    <span class="rec-summary-item rec-status-{{ state }}">{{ glyph(state) }}{{ status_counts.get(state, 0) }} {{ label }}</span>
+{% if total %}
+<div class="rec-summary-bar rec-tabs" role="group" aria-label="Filter by report status" hidden>
+  <button class="rec-tab" data-tab="all" aria-pressed="true">All ({{ total }})</button>
+  {% for state, items in groups.items() %}
+  <button class="rec-tab" data-tab="{{ state }}" aria-pressed="false">
+    <span class="rec-summary-item rec-status-{{ state }}">{{ glyph(state) }}{{ items|length }} {{ state|replace("_", " ")|title }}</span>
+  </button>
   {% endfor %}
 </div>
-
-{# Tab bar — filters cards by status #}
-<div class="rec-tabs">
-  <button class="rec-tab rec-tab-active" data-tab="all" onclick="switchTab('all')">All</button>
-  <button class="rec-tab" data-tab="open" onclick="switchTab('open')">Open</button>
-  <button class="rec-tab" data-tab="in_progress" onclick="switchTab('in_progress')">In Progress</button>
-  <button class="rec-tab" data-tab="fixed" onclick="switchTab('fixed')">Fixed</button>
-  <button class="rec-tab" data-tab="dismissed" onclick="switchTab('dismissed')">Dismissed</button>
+<div class="sm-filters history-controls rec-filters" hidden>
+  <label>Category
+    <select id="rec-filter-category">
+      <option value="">All categories</option>
+      {% for category in ("chart-fix", "infrastructure", "gap-probe", "unclassified") %}
+      <option value="{{ category }}">{{ category }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Severity
+    <select id="rec-filter-severity">
+      <option value="">All severities</option>
+      {% for severity in ("high", "medium", "low") %}
+      <option value="{{ severity }}">{{ severity }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button id="rec-clear">Clear filters</button>
+  <button id="rec-restore" hidden>Restore hidden (<span>0</span>)</button>
+  <output for="rec-filter-category rec-filter-severity"></output>
 </div>
+<p id="rec-empty" hidden>No recommendations match this view. Clear filters or restore hidden items.</p>
 
-{# Filter controls #}
-<div class="rec-filters">
-  <label for="rec-filter-category">Category:</label>
-  <select id="rec-filter-category" onchange="filterRecommendations()">
-    <option value="all">All</option>
-    <option value="chart-fix">chart-fix</option>
-    <option value="infrastructure">infrastructure</option>
-    <option value="gap-probe">gap-probe</option>
-    <option value="unclassified">unclassified (no rule matched)</option>
-  </select>
-  <label for="rec-filter-severity">Severity:</label>
-  <select id="rec-filter-severity" onchange="filterRecommendations()">
-    <option value="all">All</option>
-    <option value="high">high</option>
-    <option value="medium">medium</option>
-    <option value="low">low</option>
-  </select>
-</div>
-
-{# Recommendation cards #}
-{% for rec in recommendations %}
-<div class="rec-card" data-category="{{ rec.category }}" data-severity="{{ rec.severity }}" data-status="{{ rec.status }}">
-  <div class="rec-card-header">
-    <span class="rec-badge rec-badge-{{ rec.status }}">{{ glyph(rec.status) }}{{ rec.status | replace("_", " ") }}</span>
-    <span class="rec-tag rec-tag-category">{{ rec.category }}</span>
-    <span class="rec-tag rec-tag-severity rec-severity-{{ rec.severity }}">{{ rec.severity }}</span>
-    <span class="rec-title">{{ rec.title }}</span>
-  </div>
-  <details class="rec-detail-section">
-    <summary class="rec-detail-toggle">Show details</summary>
+{% for state, items in groups.items() if items %}
+{% set active = state in ("open", "in_progress") %}
+<details class="rec-group" data-group="{{ state }}"{% if active %} open{% endif %}>
+  <summary>
+    <span class="rec-badge rec-badge-{{ state }}">{{ glyph(state) }}{{ state|replace("_", " ")|title }}</span>
+    <span class="rec-count">{{ items|length }}</span>
+  </summary>
+  {% for rec in items %}
+  {% set unmatched = rec.title and rec.title.startswith("No rule matched this failure") %}
+  <details class="rec-card rec-detail-section" data-status="{{ state }}" data-category="{{ rec.category }}" data-severity="{{ rec.severity }}">
+    <summary>
+      <span class="rec-title">{{ rec.scenario_id if unmatched else rec.title }}</span>
+      <span class="rec-tag rec-tag-category">{{ rec.category }}</span>
+      <span class="rec-tag rec-tag-severity rec-severity-{{ rec.severity }}">{{ rec.severity }}</span>
+    </summary>
     <div class="rec-detail-content">
-      <p><strong>Scenario:</strong> {{ rec.scenario_id }}</p>
-      <p><strong>Detail:</strong></p>
-      <pre class="rec-detail-text">{{ rec.detail }}</pre>
-      {% if rec.affected_objects %}
-      <p><strong>Affected objects:</strong> {{ rec.affected_objects | join(', ') }}</p>
+      {% if unmatched %}
+      <p>Check the assertion log to identify the cause.</p>
+      {% else %}
+      <p><strong>Scenario</strong> {{ rec.scenario_id }}</p>
       {% endif %}
-      <p><strong>Run history:</strong>
+      {% if rec.affected_objects %}
+      <p><strong>Affected objects</strong> {{ rec.affected_objects | join(', ') }}</p>
+      {% endif %}
+      <p><strong>Run history</strong>
         {% for ref in rec.run_refs %}
-        <a href="{{ ref }}/index.html" class="rec-run-link">{{ ref }}</a>{% if not loop.last %}, {% endif %}
-        {% endfor %}
+        <a href="{{ ref|urlencode }}/index.html" class="rec-run-link">{{ ref }}</a>{% if not loop.last %}, {% endif %}
+        {% else %}No linked runs.{% endfor %}
       </p>
       {% if rec.dismissed_reason %}
-      <p><strong>Dismissed reason:</strong> {{ rec.dismissed_reason }}</p>
+      <p><strong>Reason for dismissal</strong> {{ rec.dismissed_reason }}</p>
+      {% endif %}
+      <pre class="rec-detail-text">{{ rec.detail }}</pre>
+      {% if active and rec.id %}
+      <p>Run this command in your local project with the same reports. It can change the chart and rerun the scenario.</p>
+      <div class="rec-actions">
+        <code class="fix-cmd">helm-testgrid-matrix fix {{ shell_quote(rec.id) }}</code>
+        <button class="rec-btn rec-btn-fix" hidden>Copy fix command</button>
+        <button class="rec-btn rec-btn-dismiss" hidden>Dismiss until reload</button>
+        <span class="hint" role="status"></span>
+      </div>
       {% endif %}
     </div>
   </details>
-  {% if rec.status == 'open' or rec.status == 'in_progress' %}
-  <div class="rec-actions">
-    <button class="rec-btn rec-btn-fix" onclick="handleFix('{{ rec.id }}')">FIX</button>
-    <button class="rec-btn rec-btn-dismiss" onclick="handleDismiss('{{ rec.id }}')">Dismiss</button>
-  </div>
-  {# FIX result panel — shown after clicking FIX #}
-  <div id="fix-result-{{ rec.id }}" class="fix-result-panel" style="display:none">
-    <div class="fix-result-inner">
-      <strong>Fix command</strong>
-      <p class="hint">Run the following command to apply the fix:</p>
-      <code class="fix-cmd">helm-testgrid-matrix fix {{ rec.id }}</code>
-      <button class="btn-copy" onclick="copyFixCmd('{{ rec.id }}')">Copy</button>
-    </div>
-  </div>
-  {% endif %}
-</div>
+  {% endfor %}
+</details>
 {% endfor %}
 
 <script>
-/* ---- Tab switching ---- */
-var currentTab = 'all';
+(() => {
+  const tabs = document.querySelectorAll('.rec-tab');
+  const filters = document.querySelector('.rec-filters');
+  const category = document.getElementById('rec-filter-category');
+  const severity = document.getElementById('rec-filter-severity');
+  const restore = document.getElementById('rec-restore');
+  const hidden = new Set();
+  let status = 'all';
 
-function switchTab(tab) {
-  currentTab = tab;
-  // Update tab button active state
-  document.querySelectorAll('.rec-tab').forEach(function(btn) {
-    btn.classList.toggle('rec-tab-active', btn.dataset.tab === tab);
-  });
-  // Also sync the status dropdown (removed but still filter)
-  filterRecommendations();
-}
-
-/* ---- Category / severity / tab filter ---- */
-function filterRecommendations() {
-  var catFilter = document.getElementById('rec-filter-category').value;
-  var sevFilter = document.getElementById('rec-filter-severity').value;
-  var statFilter = currentTab;  // tab acts as status filter
-  var cards = document.querySelectorAll('.rec-card');
-  cards.forEach(function(card) {
-    var show = true;
-    if (catFilter !== 'all' && card.dataset.category !== catFilter) show = false;
-    if (sevFilter !== 'all' && card.dataset.severity !== sevFilter) show = false;
-    if (statFilter !== 'all' && card.dataset.status !== statFilter) show = false;
-    card.style.display = show ? '' : 'none';
-  });
-}
-
-/* ---- FIX button handler ---- */
-function handleFix(recId) {
-  var panel = document.getElementById('fix-result-' + recId);
-  if (panel) {
-    panel.style.display = '';
-    panel.scrollIntoView({behavior: 'smooth', block: 'nearest'});
-  }
-}
-
-function copyFixCmd(recId) {
-  var cmd = 'helm-testgrid-matrix fix ' + recId;
-  navigator.clipboard.writeText(cmd).then(function() {
-    var btns = document.querySelectorAll('#fix-result-' + recId + ' .btn-copy');
-    btns.forEach(function(btn) {
-      var orig = btn.textContent;
-      btn.textContent = 'Copied!';
-      setTimeout(function() { btn.textContent = orig; }, 1500);
-    });
-  });
-}
-
-/* ---- Dismiss button handler ---- */
-function handleDismiss(recId) {
-  var reason = prompt('Dismiss reason:');
-  if (reason === null) return;
-  // Display a CLI command for the user to run
-  var card = document.querySelector('.rec-card[data-status] button.rec-btn-dismiss[onclick*="' + recId + '"]');
-  if (card) {
-    var actionsDiv = card.closest('.rec-actions');
-    if (actionsDiv && !actionsDiv.querySelector('.dismiss-result')) {
-      var resultDiv = document.createElement('div');
-      resultDiv.className = 'dismiss-result';
-      resultDiv.innerHTML = '<strong>Dismiss command</strong>' +
-        '<p class="hint">Run the following command to dismiss:</p>' +
-        '<code class="fix-cmd">helm-testgrid-matrix dismiss ' + recId + ' --reason "' + reason.replace(/"/g, '\\"') + '"</code>';
-      actionsDiv.appendChild(resultDiv);
+  function update(resetGroups = true) {
+    for (const tab of tabs) tab.setAttribute('aria-pressed', tab.dataset.tab === status);
+    let matches = 0;
+    for (const group of document.querySelectorAll('.rec-group')) {
+      let count = 0;
+      for (const card of group.querySelectorAll('.rec-card')) {
+        card.hidden = hidden.has(card) ||
+          (status !== 'all' && status !== card.dataset.status) ||
+          (category.value && category.value !== card.dataset.category) ||
+          (severity.value && severity.value !== card.dataset.severity);
+        if (!card.hidden) count++;
+      }
+      group.hidden = !count;
+      group.querySelector('.rec-count').textContent = count;
+      if (resetGroups) {
+        group.open = status !== 'all' || category.value || severity.value ||
+          ['open', 'in_progress'].includes(group.dataset.group);
+      }
+      matches += count;
     }
+    restore.hidden = !hidden.size;
+    restore.querySelector('span').textContent = hidden.size;
+    filters.querySelector('output').textContent = matches + ' of {{ total }} match';
+    document.getElementById('rec-empty').hidden = matches !== 0;
   }
-}
+
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => {
+      status = tab.dataset.tab;
+      update();
+    });
+  }
+  filters.addEventListener('change', () => update());
+  document.getElementById('rec-clear').addEventListener('click', () => {
+    category.value = severity.value = '';
+    status = 'all';
+    update();
+    tabs[0].focus();
+  });
+  restore.addEventListener('click', () => {
+    hidden.clear();
+    update();
+    category.focus();
+  });
+  for (const actions of document.querySelectorAll('.rec-actions')) {
+    const dismiss = actions.querySelector('.rec-btn-dismiss');
+    const copy = actions.querySelector('.rec-btn-fix');
+    dismiss.addEventListener('click', () => {
+      hidden.add(actions.closest('.rec-card'));
+      update(false);
+      restore.focus();
+    });
+    copy.addEventListener('click', async () => {
+      const message = actions.querySelector('[role="status"]');
+      try {
+        await navigator.clipboard.writeText(actions.querySelector('code').textContent);
+        message.textContent = 'Command copied.';
+      } catch {
+        message.textContent = 'Select the command and copy it manually.';
+      }
+    });
+    copy.hidden = dismiss.hidden = false;
+  }
+  document.querySelector('.rec-tabs').hidden = filters.hidden = false;
+  update();
+})();
 </script>
-
 {% else %}
-  <p class="hint">No recommendations available yet. Run scenarios to generate recommendations.</p>
+<p class="empty-state">No recommendations in this report. <a href="getting-started.html">Run a test</a> to check for failures.</p>
 {% endif %}
-
 </section>
-
 {% endblock %}

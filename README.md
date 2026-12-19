@@ -301,9 +301,11 @@ marked AUTHORED do not count toward pass or fail totals.
 **Run Detail pages** — per-run view with scenario results and version
 info.
 
-**Recommendations page** — tabbed view (All / Open / In Progress /
-Fixed / Dismissed) with cards showing status badges, category and
-severity tags, FIX and Dismiss buttons, and category/severity filters.
+**Recommendations page** — shows Open and In Progress items first.
+Expand Fixed or Dismissed to review past items. Filter by status,
+category or severity. Copy a fix command to run it in your local project.
+Dismiss hides an item until you restore it or reload the page. It does
+not change the saved report.
 
 **Versions page** — shows engine defaults, project overrides and any
 read-only CNI version pins. If the build cannot load the configuration,

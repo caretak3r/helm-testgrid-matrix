@@ -756,7 +756,8 @@ def fix_cmd(
         _die(
             f"ERROR: Fix prompt not found for rec-id '{rec_id}'.\n"
             f"  Expected: {resolved_reports / 'fixes' / rec_id / '.fix-prompt.json'}\n"
-            f"  Click the FIX button on the recommendations page to create it.",
+            "  Run 'helm-testgrid-matrix dashboard' with the same reports to rebuild "
+            "prompts for open and in-progress recommendations.",
             code=20,
         )
 

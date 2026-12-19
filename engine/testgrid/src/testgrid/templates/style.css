@@ -534,8 +534,11 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   .sm-table details:not([open]) summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 .sm-table summary::marker { color: var(--text-muted); }
+/* Show the ID on the open toggle so the full name appears only once. */
+.sm-table details:not([open]) summary code, .sm-table details[open] summary span { display: none; }
+.sm-table summary code { font-size: var(--font-size-xs); }
 .sm-info { padding: 0.25rem 0 0.5rem 1rem; color: var(--text-muted); line-height: 1.6; overflow-wrap: anywhere; }
-.sm-info code { display: block; font-size: var(--font-size-xs); }
+.sm-info strong { display: block; color: var(--text); }
 .sm-info a { margin-right: 0.5rem; }
 .sm-table .badge { padding-block: 0.0625rem; min-width: 5rem; }
 .sm-result { color: var(--status-color); font-weight: 650; font-size: var(--font-size-xs); white-space: nowrap; }

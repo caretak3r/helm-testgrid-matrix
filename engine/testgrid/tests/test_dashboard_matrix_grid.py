@@ -2,9 +2,34 @@
 
 import re
 from pathlib import Path
+from xml.etree import ElementTree
 
 from testgrid.collect import Run, Scenario
 from testgrid.render import render_support_matrix
+
+
+def test_matrix_exposes_full_names_in_titles_and_expanded_rows(tmp_path: Path) -> None:
+    category = tmp_path / "scenarios/network"
+    category.mkdir(parents=True)
+    names = {
+        "policy": 'NetworkPolicy for "frontend" & <backend> when enabled (ON)',
+        "mesh": "Istio Service Mesh — PeerAuthentication lifecycle",
+        "unnamed": "",
+    }
+    for sid, name in names.items():
+        (category / f"{sid}.yaml").write_text(f"id: {sid}\nname: '{name}'\n")
+
+    html = render_support_matrix(category.parent, None, [], tmp_path).read_text()
+    body = ElementTree.fromstring(html[html.index("<tbody>") : html.index("</table>")])
+    assert {row.attrib["data-scenario-id"] for row in body} == names.keys()
+    for row in body:
+        sid = row.attrib["data-scenario-id"]
+        expected = names[sid] or sid
+        label = row.find("th/details/summary/span")
+        assert label is not None and label.text == expected
+        assert label.get("title") == expected
+        info = row.find("th/details/div[@class='sm-info']")
+        assert info is not None and expected in (text.strip() for text in info.itertext())
 
 
 def test_matrix_compares_runs_and_sorts_by_latest_failure(tmp_path: Path) -> None:

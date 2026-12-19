@@ -86,10 +86,13 @@
             {% if loop.first and (groups.current or groups.historical) %}
             <strong class="sm-group">{{ labels[group] }}</strong>
             {% endif %}
+            {% set name = entry.name or entry.scenario_id %}
             <details>
-              <summary title="{{ entry.scenario_id }}"><span>{{ entry.name or entry.scenario_id }}</span></summary>
+              <summary title="{{ name }}"><span title="{{ name }}">{{ name }}</span>
+                <code>{{ entry.scenario_id if name != entry.scenario_id else "Scenario ID" }}</code>
+              </summary>
               <div class="sm-info">
-                <code>{{ entry.scenario_id }}</code>
+                <strong>{{ name }}</strong>
                 <span>{{ entry.category }} / {{ entry.integration_key }}{% if entry.tier %} · {{ entry.tier }}{% endif %}</span>
                 <div>
                   {% if entry.scenario_href %}<a href="{{ entry.scenario_href }}" data-artifact="scenario">scenario.yaml</a>{% endif %}
@@ -132,7 +135,7 @@
   const grid = document.querySelector('.sm-scroll');
   const body = grid.querySelector('tbody');
   const rows = Array.from(body.rows, row => ({
-    row, text: [row.querySelector('summary').textContent, row.dataset.scenarioId,
+    row, text: [row.querySelector('summary span').textContent, row.dataset.scenarioId,
                 row.querySelector('.sm-info span').textContent].join(' ').toLowerCase()
   }));
   const headings = Array.from(body.querySelectorAll('.sm-group'), label => ({

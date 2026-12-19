@@ -192,7 +192,7 @@ K8S_OBJECT_TYPES: tuple[str, ...] = (
 
 @dataclass
 class Recommendation:
-    """A single actionable recommendation derived from one or more FAIL scenarios.
+    """An actionable recommendation from a failing scenario or policy scan.
 
     Attributes
     ----------
@@ -203,7 +203,7 @@ class Recommendation:
         The scenario that failed, e.g. ``"labels-on"``.
     category:
         One of ``chart-fix``, ``infrastructure``, ``gap-probe``,
-        ``unclassified``.
+        ``unclassified``, ``policy-violation``.
     severity:
         One of ``high``, ``medium``, ``low``.
     title:
@@ -766,6 +766,10 @@ def generate_recommendations(
     # present in the new runs.
     for rec_id, existing_rec in existing_by_id.items():
         if rec_id not in new_recs:
+            # Only a new scan of the same chart and inputs can resolve a policy finding.
+            if existing_rec.category == "policy-violation":
+                new_recs[rec_id] = existing_rec
+                continue
             d = asdict(existing_rec)
             d["updated_at"] = now
             if existing_rec.status in ("open", "in_progress") and latest.get(
@@ -790,10 +794,11 @@ def generate_recommendations(
 _LEGACY_CATEGORIES = {"schema-missing": "unclassified"}
 
 
-def load_recommendations(reports_dir: Path) -> list[Recommendation]:
+def load_recommendations(reports_dir: Path, *, strict: bool = False) -> list[Recommendation]:
     """Load recommendations from ``<reports_dir>/recommendations.json``.
 
-    Returns an empty list when the file does not exist or cannot be parsed.
+    Return an empty list for a missing file. With strict=True, reject unreadable
+    state so a scan cannot overwrite existing recommendations on a parse error.
 
     Parameters
     ----------
@@ -805,6 +810,8 @@ def load_recommendations(reports_dir: Path) -> list[Recommendation]:
         return []
     try:
         data = json.loads(rec_json.read_text(encoding="utf-8"))
+        if strict and not isinstance(data.get("recommendations"), list):
+            raise ValueError("missing recommendations list")
         recs: list[Recommendation] = []
         for r in data.get("recommendations", []):
             recs.append(
@@ -828,7 +835,9 @@ def load_recommendations(reports_dir: Path) -> list[Recommendation]:
                 )
             )
         return recs
-    except Exception:
+    except Exception as exc:
+        if strict:
+            raise ValueError(f"cannot read recommendations from {rec_json}") from exc
         return []
 
 

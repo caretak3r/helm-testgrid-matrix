@@ -50,6 +50,7 @@ service-reachable: L2
 
 # --- L3: behavioral / traffic / enforcement ---
 gateway-routes-traffic: L3
+grpc-routes-traffic: L3
 ingress-routes-traffic: L3
 mesh-mtls-enforced: L3
 network-policy-enforced: L3
@@ -57,4 +58,6 @@ pdb-disruption: L3
 policy-denies-violation: L3
 rbac-effective: L3
 scheduled-on-target: L3
+tcp-routes-traffic: L3
 tls-cert-valid: L3
+tls-passthrough-routes-traffic: L3

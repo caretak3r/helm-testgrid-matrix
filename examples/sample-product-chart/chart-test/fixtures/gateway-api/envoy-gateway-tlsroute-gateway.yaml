@@ -1,0 +1,39 @@
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: sample-gw
+  namespace: sample
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: tls
+      protocol: TLS
+      port: 443
+      tls:
+        mode: Passthrough
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds: [{kind: TLSRoute}]
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
+metadata:
+  name: sample-tls-route
+  namespace: sample
+spec:
+  parentRefs:
+    - name: sample-gw
+      sectionName: tls
+  hostnames: [sample.sample.svc]
+  rules:
+    - backendRefs:
+        - name: sample
+          port: 443

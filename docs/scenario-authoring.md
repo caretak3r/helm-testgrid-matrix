@@ -60,6 +60,21 @@ with `--set-json`. Write `true`, not `"true"`, for a boolean, and `3`, not
 `"3"`, for a number. Quote a value only when the chart needs a string, for
 example an annotation, a label, or a version tag such as `"1.20"`.
 
+## Product values validation
+
+If the local chart directory contains `values.schema.json`, the scenario
+runner checks the values with `helm template` before it accesses the cluster.
+Helm applies chart defaults, then `product.values` files in order, then
+resolved `product.intents`, then `product.set`. The install uses the same
+values arguments. Charts without a local schema skip this check.
+
+If Helm rejects the values, the runner stops with `status: FAIL` and
+`fail_stage: schema-mismatch`. Read `artifacts/logs/schema-mismatch.log`
+in the scenario report for the field and constraint. If Helm cannot check
+the values, for example because a values file contains invalid YAML, the
+stage is `values-preflight`. A template that needs a live cluster for
+`lookup` can still run at install time after the schema check passes.
+
 ## Path resolution
 
 Every path field — `cluster.config`, `cluster.preinstall[].values` (if a

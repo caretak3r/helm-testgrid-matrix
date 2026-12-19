@@ -974,6 +974,54 @@ validate_fixture_paths() {
 validate_fixture_paths
 _resolve_intents
 
+# Build the values arguments once. Let Helm merge defaults, ordered files,
+# resolved intents and typed overrides identically for preflight and install.
+PCHART="$(resolve_path "$PRODUCT_CHART")"
+helm_args=()
+for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
+  vpath="$(resolve_path "$vfile")"
+  helm_args+=(-f "$vpath")
+done
+helm_args+=("${_INTENT_SET_ARGS[@]}")
+
+# --set-json preserves escaped-dot paths, tabs, commas and YAML types.
+set_count=$(yq '.product.set // {} | length' "$SCENARIO")
+if [ "$set_count" -gt 0 ]; then
+  while IFS= read -r _entry; do
+    _k=$(jq -r '.key' <<<"$_entry")
+    _vjson=$(jq -c '.value' <<<"$_entry")
+    helm_args+=(--set-json "${_k}=${_vjson}")
+  done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
+fi
+
+validate_product_schema() {
+  [[ -f "$PCHART/values.schema.json" ]] || return 0
+  local stage=values-preflight msg="Helm could not check product values" diagnostic
+  local args=(template "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+  [[ -z "$K8S_VER" ]] || args+=(--kube-version "$K8S_VER")
+  # Discard rendered manifests. Only Helm's schema diagnostic identifies a
+  # mismatch: a bad values file can fail before Helm reaches validation.
+  if diagnostic=$(helm "${args[@]}" "${helm_args[@]}" 2>&1 >/dev/null); then
+    return 0
+  fi
+  if grep -q "^Error: values don't meet the specifications of the schema" <<<"$diagnostic"; then
+    stage=schema-mismatch
+    msg="Product values failed validation against values.schema.json"
+  elif grep -Eq '^Error: (execution error at |template: |chart requires kubeVersion:)' <<<"$diagnostic"; then
+    # Helm checks the schema before rendering. A lookup or capability check
+    # can require the real cluster, so leave that verdict to the install.
+    echo "WARN: client-side render failed after values validation. Deferring rendering to Helm install." >&2
+    return 0
+  fi
+  printf '%s\n' "$diagnostic" > "$LOG_DIR/$stage.log"
+  msg="$msg. See $LOG_DIR/$stage.log"
+  # fail() tears down clusters. This runner does not own one yet.
+  result_mark_failed "$RESULT" "$stage" "$msg"
+  echo "FAIL ($stage): $msg" >&2
+  exit 1
+}
+validate_product_schema
+
 # Both context capture and the initial server version probe need kubectl.
 ORIGINAL_KUBE_CONTEXT="$(kubectl config current-context 2>/dev/null || echo "")"
 trap 'restore_original_context' EXIT
@@ -1024,37 +1072,19 @@ echo "==> Install product chart: $PRODUCT_RELEASE ($PRODUCT_CHART)"
 ensure_product_namespace "$PRODUCT_NS" "$PRODUCT_NS_LABELS" \
   || fail product-install "failed to prepare product namespace '$PRODUCT_NS'"
 
-PCHART="$(resolve_path "$PRODUCT_CHART")"
 [ -e "$PCHART" ] || [[ "$PRODUCT_CHART" == oci://* ]] || [[ "$PRODUCT_CHART" == *://* ]] \
   || fail product-install "chart not found at $PCHART (and not an OCI/URL ref)"
 
 HELM_TIMEOUT=$(yq '.cluster.helm_timeout // "5m"' "$SCENARIO")
-helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+helm_install_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
 # Do not let Helm recreate a labeled namespace without its policy.
-[ -n "$PRODUCT_NS_LABELS" ] || helm_args+=(--create-namespace)
-helm_args+=(--wait --timeout "$HELM_TIMEOUT")
+[ -n "$PRODUCT_NS_LABELS" ] || helm_install_args+=(--create-namespace)
+helm_install_args+=(--wait --timeout "$HELM_TIMEOUT")
 if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
   for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
     vpath="$(resolve_path "$vfile")"
     [ -f "$vpath" ] || fail product-install "product values file missing: $vpath"
-    helm_args+=(-f "$vpath")
   done
-fi
-
-# Apply resolved intents after all values files and before explicit overrides.
-if [ "${#_INTENT_SET_ARGS[@]}" -gt 0 ]; then
-  helm_args+=("${_INTENT_SET_ARGS[@]}")
-fi
-
-# --set-json overrides (keys pass through as-is, preserving escaped-dot paths;
-# values are JSON so tabs, commas and YAML types survive)
-set_count=$(yq '.product.set // {} | length' "$SCENARIO")
-if [ "$set_count" -gt 0 ]; then
-  while IFS= read -r _entry; do
-    _k=$(jq -r '.key' <<<"$_entry")
-    _vjson=$(jq -c '.value' <<<"$_entry")
-    helm_args+=(--set-json "${_k}=${_vjson}")
-  done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
 fi
 
 # Best-effort: save pod/event listings and echo one cause line (reason strings
@@ -1075,7 +1105,7 @@ product_install_cause() {
     // empty' 2>/dev/null | head -1 || true
 }
 
-if ! helm_ctx "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/product-install.log"; then
+if ! helm_ctx "${helm_install_args[@]}" "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/product-install.log"; then
   install_msg="helm install failed; see $LOG_DIR/product-install.log"
   install_cause="$(product_install_cause || true)"
   [ -z "$install_cause" ] || install_msg="$install_msg (cause: $install_cause; events: $LOG_DIR/product-events.txt)"

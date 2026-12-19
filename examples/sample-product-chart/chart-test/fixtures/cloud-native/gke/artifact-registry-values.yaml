@@ -1,0 +1,8 @@
+---
+# Mirror the sample nginx image to this private repository before using the scenario.
+image:
+  repository: "us-central1-docker.pkg.dev/<REPLACE_WITH_PROJECT_ID>/<REPLACE_WITH_REPOSITORY>/nginx"
+  tag: "1.29-alpine"
+imagePullSecrets: []
+serviceAccount:
+  create: true

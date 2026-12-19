@@ -257,6 +257,7 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
 .scenario-results th.row-head { left: var(--status-width); text-align: left; }
 .scenario-results .row-head:not(:last-child) { border-right-color: var(--text-muted); }
 .scenario-results tbody th.row-head { font-weight: 500; }
+.scenario-results .row-head a, .scenario-results .row-head .hint { display: block; }
 .scenario-results th.col-head { height: 9.5rem; vertical-align: bottom; padding: 0.4rem 0.2rem; position: sticky; top: 0; z-index: 1; }
 .scenario-results th.col-head span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-weight: 500; font-size: var(--font-size-xs); }
 .scenario-results td.cell {
@@ -733,20 +734,41 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
   .breadcrumb li:nth-child(3) { flex-basis: 100%; min-width: 0; }
   h1 { font-size: var(--font-size-xl); }
   .run-failures a { grid-template-columns: minmax(0, 1fr); padding: 0.625rem 0.75rem; }
-  /* With extra columns, stack Status and Scenario in one pinned track. */
+  /* Share 12.5rem between the pinned cells when the table overflows.
+     Reserve extra badge space across the whole table for long statuses. */
+  .scenario-results table:has(.status-inconclusive, .status-interrupted) {
+    --mobile-status-width: 7.875rem;
+  }
   .scenario-results tr:has(> :nth-child(3)) {
-    grid-template-columns: clamp(9rem, 50vw, 17rem);
-    grid-template-rows: auto 1fr;
+    --status-width: var(--mobile-status-width, 6.375rem);
+    grid-template-columns: var(--status-width) minmax(calc(12.5rem - var(--status-width)), 2fr);
   }
-  .scenario-results tr > :not(.scenario-status, .row-head) { grid-row: span 2; }
-  .scenario-results tr:has(> :nth-child(3)) > :is(.scenario-status, .row-head) {
-    left: 0;
+  .scenario-results tr:has(> :nth-child(3)) .badge {
+    max-width: 100%;
+    padding-inline: 0.1875rem;
+    gap: 0.1875rem;
+    letter-spacing: normal;
+    white-space: normal;
+  }
+  .scenario-results .row-head:not(:last-child) {
     border-right: 2px solid var(--text-muted);
-    padding-inline: 0.5rem;
-    text-align: left;
+    padding-inline: 0.375rem;
+    line-height: 1.25;
   }
-  .scenario-results tr:has(> :nth-child(3)) > .scenario-status { border-bottom: 0; padding-bottom: 0; }
-  .scenario-results tr:has(> :nth-child(3)) > .row-head { border-top: 0; }
+  /* The link opens the full ID and name in Scenario details. */
+  .scenario-results .row-head:not(:last-child) code:not(:only-child) {
+    display: block;
+    font-size: var(--font-size-xs);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .scenario-results .row-head:not(:last-child) :is(.hint, code:only-child) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
   .mechanism-rollup li {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.25rem 0.75rem;

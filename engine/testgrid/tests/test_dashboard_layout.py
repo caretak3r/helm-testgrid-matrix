@@ -110,6 +110,30 @@ def test_run_tables_read_status_before_the_scenario_link(tmp_path: Path) -> None
             assert row[1].get("scope") == "row" and row[1].find("a[@href]") is not None
 
 
+def test_run_scenario_links_expose_full_names_and_open_matching_details(tmp_path: Path) -> None:
+    scenarios = [
+        Scenario(id="solo", name='Check "frontend" & <backend> in every namespace', tags=["smoke"]),
+        Scenario(id="web-a", name="Ingress with a default backend", mechanisms=["addon:web"]),
+        Scenario(id="web-b", name="Ingress with custom routing", mechanisms=["addon:web"]),
+        Scenario(id="web-without-a-display-name", mechanisms=["addon:web"]),
+    ]
+    html = render_run(Run("sample", scenarios=scenarios), tmp_path).read_text()
+    tables = re.findall(r"<table\b.*?</table>", html, re.S)
+    assert len(tables) == 2
+    start = html.index('<details class="cap-details">')
+    details = ElementTree.fromstring(html[start : html.index("<script>", start)])
+    names = {s.id: s.name or s.id for s in scenarios}
+    for table in tables:
+        for link in ElementTree.fromstring(table).findall("tbody/tr/th/a"):
+            sid = link.attrib["href"].removeprefix("#")
+            expected = names.pop(sid)
+            label = link.find("span") if expected != sid else link.find("code")
+            assert label is not None and label.text == label.get("title") == expected
+            summary = details.find(f"details[@id='{sid}']/summary")
+            assert summary is not None and expected in summary.itertext()
+    assert not names
+
+
 def test_run_scroll_cues_have_independent_frames(tmp_path: Path) -> None:
     variants = [Scenario(id=f"web-{i}", mechanisms=["addon:web"]) for i in range(3)]
     run = Run("sample", scenarios=[Scenario(id="solo", tags=["smoke"]), *variants])

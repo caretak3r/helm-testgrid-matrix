@@ -126,8 +126,10 @@
       <tr data-status="{{ s.status }}"{% if variant %} class="variant-row"{% elif s.status == "UNTESTED" and not s.asserts_total %} class="untested-row"{% endif %}>
         <td class="scenario-status">{{ badge(s.status) }}</td>
         <th class="row-head" scope="row">
-          <a href="#{{ block_for(s).anchor|urlencode }}"><code>{{ s.id }}</code></a>
-          {% if s.name %}<div class="hint">{{ s.name }}</div>{% endif %}
+          <a href="#{{ block_for(s).anchor|urlencode }}">
+            <code title="{{ s.id }}">{{ s.id }}</code>
+            {% if s.name %}<span class="hint" title="{{ s.name }}">{{ s.name }}</span>{% endif %}
+          </a>
         </th>
         {% if "Cluster shape" not in hidden_columns %}
         <td>

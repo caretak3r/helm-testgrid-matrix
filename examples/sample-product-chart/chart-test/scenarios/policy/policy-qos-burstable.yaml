@@ -1,0 +1,31 @@
+---
+id: policy-qos-burstable
+name: "Burstable Pod QoS under namespace admission controls"
+description: >-
+  Install the chart without resources. The LimitRange supplies smaller
+  requests than limits. Verify the live class and both admission boundaries.
+category: policy
+integration: resource-quota
+tier: live
+tags: [nightly]
+mechanisms: ["qos:Burstable", "admission:ResourceQuota", "admission:LimitRange"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: raw_manifest
+      path: chart-test/fixtures/policy/qos-compute.yaml
+      namespace: sample-burstable
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample-burstable
+asserts:
+  - type: pods-ready
+    namespace: sample-burstable
+  - type: qos-class-enforced
+    namespace: sample-burstable
+    qos_class: Burstable
+  - type: smoke-script
+    name: compute-admission
+    path: chart-test/assertions/qos-admission.sh

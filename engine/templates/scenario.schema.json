@@ -307,6 +307,15 @@
           "required": ["namespace", "expect_present"]
         },
         {
+          "description": "Check the live QoS class of each active release Pod. Guaranteed requires equal positive CPU and memory requests and limits for every app and init container.",
+          "properties": {
+            "type":      { "const": "qos-class-enforced" },
+            "namespace": { "type": "string", "minLength": 1 },
+            "qos_class": { "enum": ["Guaranteed", "Burstable", "BestEffort"] }
+          },
+          "required": ["namespace", "qos_class"]
+        },
+        {
           "description": "Addon-less capability assert: imagePullSecrets propagate to every workload pod spec and optionally to the chart ServiceAccount (expect_present=true) or are absent (expect_present=false).",
           "properties": {
             "type":             { "const": "imagepullsecrets-present" },
@@ -588,7 +597,7 @@
         {
           "description": "Consumer-custom or unknown assert type — structural validation deferred to depth enforcement and the consumer assert script. Accepts any properties via additionalProperties.",
           "properties": {
-            "type": { "not": { "enum": ["pods-ready", "service-reachable", "helm-status-deployed", "smoke-script", "labels-present", "annotations-present", "scheme-enforced", "rbac-objects", "security-context", "network-policy", "resources-present", "imagepullsecrets-present", "serviceaccount-annotations", "scheduling-present", "priority-class-present", "probes-present", "volume-mounts-present", "pdb-present", "hpa-present", "init-containers", "host-network", "lifecycle-hooks", "dns-config", "network-policy-enforced", "mesh-mtls-enforced", "tls-cert-valid", "ingress-routes-traffic", "gateway-routes-traffic", "policy-denies-violation", "rbac-effective", "scheduled-on-target"] } }
+            "type": { "not": { "enum": ["pods-ready", "service-reachable", "helm-status-deployed", "smoke-script", "labels-present", "annotations-present", "scheme-enforced", "rbac-objects", "security-context", "network-policy", "resources-present", "qos-class-enforced", "imagepullsecrets-present", "serviceaccount-annotations", "scheduling-present", "priority-class-present", "probes-present", "volume-mounts-present", "pdb-present", "hpa-present", "init-containers", "host-network", "lifecycle-hooks", "dns-config", "network-policy-enforced", "mesh-mtls-enforced", "tls-cert-valid", "ingress-routes-traffic", "gateway-routes-traffic", "policy-denies-violation", "rbac-effective", "scheduled-on-target"] } }
           },
           "required": ["type"],
           "additionalProperties": true

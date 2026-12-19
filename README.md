@@ -324,6 +324,38 @@ General dashboard features:
 - `--serve` flag for HTTP serving
 - Curated-live suite support
 
+## Scan chart policies before cluster startup
+
+Run this optional gate from a chart project. Install Helm,
+[Kyverno CLI v1.13.x](engine/policies/kyverno/README.md) and
+[Gator v3.17.x](engine/policies/gatekeeper/README.md).
+Only the second command needs a cluster provider.
+
+```bash
+htm scan-policies --profile restricted && htm test --suite pr-subset --no-fix
+```
+
+`scan-policies` renders the local chart once with `helm template`. Both
+tools check the same objects against the selected Pod Security profile
+(`baseline` by default) and the bundled best practices. The scan excludes
+admission-only policies. It does not test live enforcement. Use `--chart`
+to override the project chart, `--namespace` to set the Helm namespace
+and repeated `-f` options to apply local values files in order. The scan
+checks only this render. It does not read scenario overrides.
+If a template omits the object's namespace, the Kyverno namespace check
+can report `default` even when you set `--namespace`.
+
+Exit 0 means no violations. Exit 1 means a policy violation. Exit 2 means
+the scan could not finish. A completed scan prints JSON and updates the
+Recommendations page under `chart-test/reports/dist`. Use `--reports-dir`
+to select another reports root. For a chart at the project root, keep
+reports outside the chart or exclude them from the Helm package.
+
+Correct policy findings in the chart and repeat the scan with the same
+chart, profile, namespace and values file paths. The dashboard's scenario
+FIX command cannot rerun a policy scan. Dismissing a recommendation does
+not change the gate result.
+
 ## Recommendations Engine
 
 `engine/testgrid/src/testgrid/recommendations.py` scans FAIL results
@@ -432,6 +464,7 @@ truth for which scenarios exist and which integrations they exercise.
 
 | Command | Description |
 |---------|-------------|
+| `scan-policies` | [Check a local Helm render with Kyverno and Gator](#scan-chart-policies-before-cluster-startup). No cluster required. |
 | `check` | Run a chart with your values and test scripts, then report pass or fail. Needs `--success FILE`. Flags: `-f/--values`, `--release`, `--namespace`, `--k8s-version`, `--keep-cluster`, `--reports-dir`. See [`docs/byo-chart-check.md`](docs/byo-chart-check.md) |
 | `init` | Create `helm-testgrid-matrix.yaml` and a `chart-test/` skeleton in a chart project. Flags: `--project-dir`, `--chart`. Never overwrites files |
 | `run` | Dispatch scenarios with `--scenario`, `--integration`, `--backend`, `--parallelism`, `--cluster-name`, `--reports-dir`, `--include-cloud-native` |

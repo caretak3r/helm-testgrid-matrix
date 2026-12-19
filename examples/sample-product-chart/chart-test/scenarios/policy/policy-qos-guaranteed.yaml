@@ -1,0 +1,36 @@
+---
+id: policy-qos-guaranteed
+name: "Guaranteed Pod QoS under namespace admission controls"
+description: >-
+  Install one Pod with equal CPU and memory requests and limits.
+  Verify its live class, the namespace defaults and both admission boundaries.
+category: policy
+integration: resource-quota
+tier: live
+tags: [nightly]
+mechanisms: ["qos:Guaranteed", "admission:ResourceQuota", "admission:LimitRange"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: raw_manifest
+      path: chart-test/fixtures/policy/qos-compute.yaml
+      namespace: sample-guaranteed
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample-guaranteed
+  set:
+    resources.requests.cpu: 100m
+    resources.requests.memory: 128Mi
+    resources.limits.cpu: 100m
+    resources.limits.memory: 128Mi
+asserts:
+  - type: pods-ready
+    namespace: sample-guaranteed
+  - type: qos-class-enforced
+    namespace: sample-guaranteed
+    qos_class: Guaranteed
+  - type: smoke-script
+    name: compute-admission
+    path: chart-test/assertions/qos-admission.sh

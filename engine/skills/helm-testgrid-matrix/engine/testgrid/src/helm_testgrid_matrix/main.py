@@ -738,6 +738,22 @@ def fix_cmd_wrapper(
     )
 
 
+@app.command(name="scan-policies", help="Check a local Helm render with Kyverno and Gator.")
+def scan_policies_cmd(
+    project_dir: str | None = typer.Option(None, help="Chart project (default: discover or cwd)."),
+    chart: str | None = typer.Option(None, help="Local chart directory relative to the project."),
+    profile: str = typer.Option("baseline", help="Pod Security profile: baseline or restricted."),
+    namespace: str = typer.Option("policy-scan", help="Namespace for helm template."),
+    values: list[str] | None = typer.Option(  # noqa: B008
+        None, "-f", "--values", help="Local Helm values file (repeatable, in order)."
+    ),
+    reports_dir: str | None = typer.Option(None, help="Override the dashboard reports directory."),
+) -> None:
+    from helm_testgrid_matrix.commands.scan_policies_cmd import scan_policies
+
+    raise typer.Exit(scan_policies(project_dir, chart, profile, namespace, values, reports_dir))
+
+
 # -- check (BYO chart check workflow) ----------------------------------------
 
 

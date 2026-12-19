@@ -1,4 +1,5 @@
 {% extends "_page.html.j2" %}
+{% from "_status.html.j2" import badge %}
 {% set page_title = "Run History" %}
 
 {% block content %}
@@ -28,7 +29,7 @@
         <td>{{ run.scenarios | length }}</td>
         <td class="status-cell">
           {% for s, n in run.status_counts.items() %}
-            <span class="badge {{ status_class(s) }}">{{ s }} · {{ n }}</span>
+            {{ badge(s, n) }}
           {% endfor %}
         </td>
       </tr>

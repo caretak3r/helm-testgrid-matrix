@@ -32,7 +32,9 @@ STATUS_CSS = {
     "PARTIAL": "status-partial",
     "INCONCLUSIVE": "status-inconclusive",
     "INTERRUPTED": "status-interrupted",
+    "SKIP": "status-skip",
     "UNTESTED": "status-untested",
+    "NOT RUN": "status-not-run",
     "AUTHORED": "status-authored",
     "UNKNOWN": "status-unknown",
 }
@@ -206,11 +208,6 @@ def rollup_status(scenarios: list[Scenario]) -> str:
 CLOUD_TOOLTIP = "authored, not run locally"
 
 
-def _is_cloud_provider(provider: str) -> bool:
-    """Return True if *provider* is a cloud platform (gke, eks, aks)."""
-    return provider in CLOUD_PROVIDERS
-
-
 def _make_env() -> Environment:
     env = Environment(
         loader=PackageLoader("testgrid", "templates"),
@@ -221,9 +218,7 @@ def _make_env() -> Environment:
     env.globals.update(
         status_class=status_class,
         rollup_status=rollup_status,
-        is_cloud_provider=_is_cloud_provider,
         cloud_tooltip=CLOUD_TOOLTIP,
-        cloud_providers=CLOUD_PROVIDERS,
     )
     env.filters["basename"] = lambda p: Path(str(p)).name if p else ""
     return env
@@ -239,7 +234,8 @@ def _write_if_changed(path: Path, text: str) -> None:
 # Match a path root, not a component of e.g. reports/home/demo or /tmp/Users/demo.
 # Serialized run notes may start a new line with a JSON escape before the path.
 _HOME_DIR = re.compile(
-    r"(?:(?<![\w./~-])|(?<=\\[nrt]))(?:file://)?/(?:Users|home)/(?:[\w.@+-]|\\u[0-9a-f]{4})+"
+    r"(?:(?<![\w./~-])|(?<=\\[nrt]))(?:(?:file|unix)://)?"
+    r"/(?:Users|home)/(?:[\w.@+-]|\\u[0-9a-f]{4})+"
 )
 
 
@@ -1208,6 +1204,9 @@ def render_support_matrix(
     tpl = env.get_template("support_matrix.html.j2")
     html = tpl.render(
         matrix=matrix,
+        # A missing report and an explicit UNTESTED result have the same
+        # coverage count, but different meanings to a reader.
+        reported_ids={scenario.id for run in runs for scenario in run.scenarios},
         global_counts=global_counts,
         support_matrix_run_counts=support_matrix_run_counts,
         active_page="matrix",
@@ -1384,20 +1383,22 @@ def render_getting_started(
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Build PrereqStatus list with hints and display names
+    # Keep both provider checks, but show them under one Kubernetes requirement.
     hints = hints or INSTALL_HINTS
-    prereq_statuses = [
-        PrereqStatus(
-            name=tool,
-            installed=prereqs.get(tool, False),
-            install_hint=hints.get(tool, ""),
-            display_name=TOOL_DISPLAY_NAMES.get(tool, tool),
+    groups: dict[str, list[PrereqStatus]] = {}
+    for tool in REQUIRED_TOOLS:
+        label = TOOL_DISPLAY_NAMES.get(tool, tool)
+        groups.setdefault(label, []).append(
+            PrereqStatus(
+                name=tool,
+                installed=prereqs.get(tool, False),
+                install_hint=hints.get(tool, ""),
+                display_name=label,
+            )
         )
-        for tool in REQUIRED_TOOLS
-    ]
 
     html = tpl.render(
-        prereqs=prereq_statuses,
+        prereq_groups=groups,
         cluster_running=cluster_running,
         active_page="getting-started",
         base_path="",

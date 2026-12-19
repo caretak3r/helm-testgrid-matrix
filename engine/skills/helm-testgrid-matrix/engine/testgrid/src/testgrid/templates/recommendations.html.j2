@@ -1,4 +1,5 @@
 {% extends "_page.html.j2" %}
+{% from "_status.html.j2" import glyph %}
 {% set page_title = "Recommendations" %}
 
 {% block content %}
@@ -8,10 +9,9 @@
 {% if recommendations %}
 {# Summary bar #}
 <div class="rec-summary-bar">
-  <span class="rec-summary-item rec-status-open">{{ status_counts.get('open', 0) }} Open</span>
-  <span class="rec-summary-item rec-status-in_progress">{{ status_counts.get('in_progress', 0) }} In Progress</span>
-  <span class="rec-summary-item rec-status-fixed">{{ status_counts.get('fixed', 0) }} Fixed</span>
-  <span class="rec-summary-item rec-status-dismissed">{{ status_counts.get('dismissed', 0) }} Dismissed</span>
+  {% for state, label in [("open", "Open"), ("in_progress", "In Progress"), ("fixed", "Fixed"), ("dismissed", "Dismissed")] %}
+    <span class="rec-summary-item rec-status-{{ state }}">{{ glyph(state) }}{{ status_counts.get(state, 0) }} {{ label }}</span>
+  {% endfor %}
 </div>
 
 {# Tab bar — filters cards by status #}
@@ -46,7 +46,7 @@
 {% for rec in recommendations %}
 <div class="rec-card" data-category="{{ rec.category }}" data-severity="{{ rec.severity }}" data-status="{{ rec.status }}">
   <div class="rec-card-header">
-    <span class="rec-badge rec-badge-{{ rec.status }}">{{ rec.status }}</span>
+    <span class="rec-badge rec-badge-{{ rec.status }}">{{ glyph(rec.status) }}{{ rec.status | replace("_", " ") }}</span>
     <span class="rec-tag rec-tag-category">{{ rec.category }}</span>
     <span class="rec-tag rec-tag-severity rec-severity-{{ rec.severity }}">{{ rec.severity }}</span>
     <span class="rec-title">{{ rec.title }}</span>
@@ -78,7 +78,7 @@
   {# FIX result panel — shown after clicking FIX #}
   <div id="fix-result-{{ rec.id }}" class="fix-result-panel" style="display:none">
     <div class="fix-result-inner">
-      <strong>✅ Fix prompt written</strong>
+      <strong>Fix command</strong>
       <p class="hint">Run the following command to apply the fix:</p>
       <code class="fix-cmd">helm-testgrid-matrix fix {{ rec.id }}</code>
       <button class="btn-copy" onclick="copyFixCmd('{{ rec.id }}')">Copy</button>
@@ -149,7 +149,7 @@ function handleDismiss(recId) {
     if (actionsDiv && !actionsDiv.querySelector('.dismiss-result')) {
       var resultDiv = document.createElement('div');
       resultDiv.className = 'dismiss-result';
-      resultDiv.innerHTML = '<strong>⚠️ Dismiss requested</strong>' +
+      resultDiv.innerHTML = '<strong>Dismiss command</strong>' +
         '<p class="hint">Run the following command to dismiss:</p>' +
         '<code class="fix-cmd">helm-testgrid-matrix dismiss ' + recId + ' --reason "' + reason.replace(/"/g, '\\"') + '"</code>';
       actionsDiv.appendChild(resultDiv);

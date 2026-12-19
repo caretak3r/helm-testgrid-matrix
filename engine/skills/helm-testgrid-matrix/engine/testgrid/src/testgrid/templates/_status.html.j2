@@ -1,0 +1,18 @@
+{# The visible label also names the status for assistive technology. #}
+{% set marks = {
+  "PASS": "✓", "FAIL": "✕", "PARTIAL": "◐", "INCONCLUSIVE": "≈",
+  "INTERRUPTED": "Ⅱ", "SKIP": "↷", "UNTESTED": "○", "NOT RUN": "–",
+  "AUTHORED": "◇", "UNKNOWN": "?",
+  "open": "!", "in_progress": "◐", "fixed": "✓", "dismissed": "–"
+} %}
+{% macro glyph(status) -%}
+  <span aria-hidden="true">{{ marks.get(status, "?") }}</span>
+{%- endmacro %}
+
+{% macro badge(status, count=none, label=none, extra="") -%}
+  {% set cloud = status == "AUTHORED" %}
+  {% set classes = ("cloud " if cloud else "") ~ status_class(status) ~ (" " ~ extra if extra else "") %}
+  <span class="badge {{ classes }}"{% if cloud %} title="{{ cloud_tooltip }}"{% endif %}>
+    {{- glyph(status) }}{{ label or status }}{% if count is not none %} · {{ count }}{% endif -%}
+  </span>
+{%- endmacro %}

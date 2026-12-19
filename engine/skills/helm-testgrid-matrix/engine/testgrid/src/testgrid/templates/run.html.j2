@@ -1,4 +1,5 @@
 {% extends "_page.html.j2" %}
+{% from "_status.html.j2" import badge %}
 {% set page_title = run.run_id %}
 
 {% macro codeblock(cb, kind="artifact", error=false, open=false) %}
@@ -47,7 +48,7 @@
   </dl>
   <div class="counts">
     {% for s, n in run.status_counts.items() %}
-      <span class="badge {{ status_class(s) }}">{{ s }} · {{ n }}</span>
+      {{ badge(s, n) }}
     {% endfor %}
   </div>
 </section>
@@ -63,7 +64,7 @@
           {% set st = rollup_status(ss) %}
           <li>
             <span class="mech-name"><code>{{ m }}</code></span>
-            <span class="mech-status {{ status_class(st) }}">{{ st }}</span>
+            {{ badge(st, extra="mech-status") }}
             <span class="mech-caps">
               {% for s in ss %}<a href="#{{ s.id }}">{{ s.id }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
             </span>
@@ -100,14 +101,11 @@
         </th>
         <td>
           <code>{{ s.cluster_provider or '—' }}</code>
-          {% if is_cloud_provider(s.cluster_provider) %}
-            <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED ONLY</span>
-          {% endif %}
           {% if s.cluster_addons %}<div class="hint">+ {{ s.cluster_addons | join(', ') }}</div>{% endif %}
         </td>
         <td>{% for t in s.tags %}<code class="mech-tag">{{ t }}</code>{% endfor %}</td>
         <td class="cell {{ status_class(s.status) }}">{{ s.asserts_passed }}/{{ s.asserts_total }}</td>
-        <td><span class="badge {{ status_class(s.status) }}">{{ s.status }}</span></td>
+        <td>{{ badge(s.status) }}</td>
         <td>{{ s.agent if s.agent is not none else '—' }}</td>
       </tr>
       {% endfor %}
@@ -119,7 +117,7 @@
   {% for group in variant_groups %}
   <details class="integration-group matrix-details" id="{{ group.anchor }}" open>
     <summary class="integration-header">
-      <span class="badge {{ status_class(group.rolled_status) }}">{{ group.rolled_status }}</span>
+      {{ badge(group.rolled_status) }}
       <span class="variant-summary">{{ group.variant_count }} variants: {{ group.status_breakdown }}</span>
       <span class="group-label"><code>{{ group.category }}/{{ group.integration }}</code></span>
     </summary>
@@ -143,14 +141,11 @@
           </th>
           <td>
             <code>{{ s.cluster_provider or '—' }}</code>
-            {% if is_cloud_provider(s.cluster_provider) %}
-              <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED ONLY</span>
-            {% endif %}
             {% if s.cluster_addons %}<div class="hint">+ {{ s.cluster_addons | join(', ') }}</div>{% endif %}
           </td>
           <td>{% for t in s.tags %}<code class="mech-tag">{{ t }}</code>{% endfor %}</td>
           <td class="cell {{ status_class(s.status) }}">{{ s.asserts_passed }}/{{ s.asserts_total }}</td>
-          <td><span class="badge {{ status_class(s.status) }}">{{ s.status }}</span></td>
+          <td>{{ badge(s.status) }}</td>
           <td>{{ s.agent if s.agent is not none else '—' }}</td>
         </tr>
         {% endfor %}
@@ -172,18 +167,11 @@
     <summary>
       <span class="cap-id"><code>{{ s.id }}</code></span>
       <span class="cap-name">{{ s.name }}</span>
-      {% if is_cloud_provider(s.cluster_provider) %}
-        <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED ONLY</span>
-      {% endif %}
-      <span class="badge {{ status_class(s.status) }}">{{ s.status }}</span>
+      {{ badge(s.status) }}
     </summary>
     <dl>
       {% if s.description %}<dt>Description</dt><dd>{{ s.description }}</dd>{% endif %}
-      <dt>Cluster</dt><dd><code>{{ s.cluster_provider or '—' }}</code>
-      {% if is_cloud_provider(s.cluster_provider) %}
-        <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED ONLY</span>
-      {% endif %}
-      </dd>
+      <dt>Cluster</dt><dd><code>{{ s.cluster_provider or '—' }}</code></dd>
       {% if s.cluster_addons %}
       <dt>Preinstalled</dt><dd>{% for a in s.cluster_addons %}<code>{{ a }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
       {% endif %}
@@ -254,7 +242,7 @@
       <ul class="asserts">
       {% for a in s.asserts %}
         <li class="{{ status_class(a.status) }}">
-          <span class="badge {{ status_class(a.status) }}">{{ a.status }}</span>
+          {{ badge(a.status) }}
           <code>{{ a.name if a.name else a.type }}</code>
           {% if a.notes %}<details class="notes"><summary>notes</summary><pre>{{ a.notes }}</pre></details>{% endif %}
         </li>
@@ -263,7 +251,7 @@
       {% if s.log_dir %}<p class="log-path">Logs: <code>{{ s.log_dir }}</code></p>{% endif %}
     </div>
     {% else %}
-    <p class="no-results">⚠ {% if s.status == 'AUTHORED' %}authored only — not run locally{% else %}no agent reported on this scenario — UNTESTED{% endif %}</p>
+    <p class="no-results">{% if s.status == 'AUTHORED' %}Authored only. No local run.{% else %}No assertion results were recorded.{% endif %}</p>
     {% endif %}
   </details>
   {% endfor %}

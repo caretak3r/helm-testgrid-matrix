@@ -1,0 +1,83 @@
+"""Status labels must describe results independently of captured artifacts."""
+
+import re
+from pathlib import Path
+
+from testgrid.collect import KNOWN_STATUSES, Run, Scenario
+from testgrid.render import render_getting_started, render_run, render_runs, render_support_matrix
+
+
+def test_matrix_status_is_independent_of_override_availability(tmp_path: Path) -> None:
+    scenarios = tmp_path / "scenarios"
+    category = scenarios / "network"
+    category.mkdir(parents=True)
+    for name in ("passes", "fails", "untested", "absent", "cloud"):
+        tier = "authored-only" if name == "cloud" else "live"
+        (category / f"{name}.yaml").write_text(f"id: {name}\ntier: {tier}\n")
+    run = Run(
+        run_id="sample",
+        scenarios=[
+            Scenario(id="passes", status="PASS"),
+            Scenario(id="fails", status="FAIL"),
+            Scenario(id="untested", status="UNTESTED"),
+        ],
+    )
+    html = render_support_matrix(scenarios, None, [run], tmp_path).read_text()
+    for name, status in {
+        "passes": "PASS",
+        "fails": "FAIL",
+        "untested": "UNTESTED",
+        "absent": "NOT RUN",
+        "cloud": "AUTHORED",
+    }.items():
+        row = html.split(f'data-scenario-id="{name}"', 1)[1].split("</tr>", 1)[0]
+        assert "not yet run" not in row.lower()
+        assert row.count('class="badge ') == 1
+        assert f"</span>{status}</span>" in row
+        assert ("authored, not run locally" in row) == (name == "cloud")
+
+
+def test_every_result_has_a_distinct_decorative_glyph_and_visible_label(tmp_path: Path) -> None:
+    run = Run(
+        run_id="sample",
+        scenarios=[
+            Scenario(id=status.lower(), status=status, mechanisms=[f"addon:{status}"])
+            for status in sorted(KNOWN_STATUSES)
+        ],
+    )
+    history = render_runs([run], tmp_path).read_text()
+    detail = render_run(run, tmp_path).read_text()
+    glyphs = set()
+    for status in KNOWN_STATUSES:
+        match = re.search(r'<span aria-hidden="true">([^<]+)</span>' + status + " · 1", history)
+        assert match, status
+        glyphs.add(match[1])
+        # Header, mechanism, scenario table and detail summary all agree.
+        assert detail.count(f'<span aria-hidden="true">{match[1]}</span>{status}') >= 4
+    assert len(glyphs) == len(KNOWN_STATUSES)
+
+
+def test_setup_failure_preserves_verdict_and_redacts_docker_socket(tmp_path: Path) -> None:
+    scenario = Scenario(
+        id="failed",
+        status="FAIL",
+        fail_msg="Cannot connect to Docker at unix:///Users/ci/.docker/run/docker.sock",
+    )
+    html = render_run(Run(run_id="sample", scenarios=[scenario]), tmp_path).read_text()
+    assert "FAIL" in html
+    assert "UNTESTED" not in html
+    assert "No assertion results" in html
+    assert "/Users/" not in html
+    assert "~/.docker/run/docker.sock" in html
+
+
+def test_provider_alternatives_share_one_build_host_check(tmp_path: Path) -> None:
+    page = render_getting_started({"kind": True, "k3d": False}, False, out_dir=tmp_path)
+    html = page.read_text()
+    assert html.count(">Kubernetes (kind/k3d)<") == 1
+    providers = html.split('role="group"', 1)[1].split(">kubectl<", 1)[0]
+    assert ">kind<" in providers and ">k3d<" in providers
+    assert "Installed" in providers and "Optional" in providers
+    assert "Missing" not in providers
+    assert "build host" in html and "Not detected" in html
+    assert ">Not running<" not in html

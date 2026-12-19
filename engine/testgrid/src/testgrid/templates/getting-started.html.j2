@@ -1,4 +1,5 @@
 {% extends "_page.html.j2" %}
+{% from "_status.html.j2" import badge %}
 {% set page_title = "Getting Started" %}
 
 {% block content %}
@@ -6,45 +7,49 @@
 <!-- Prerequisites Section -->
 <section class="gs-section">
   <h2>Prerequisites</h2>
-  <p class="hint">The following tools must be installed before you begin:</p>
+  <p class="hint">These checks describe the build host when it generated this page.
+  Run <code>make verify</code> to check your own machine.</p>
 
   <div class="prereq-list">
-    {% for prereq in prereqs %}
-    <div class="prereq-item {% if prereq.installed %}prereq-installed{% else %}prereq-missing{% endif %}">
-      <span class="prereq-status">
-        {% if prereq.installed %}
-          <span class="status-icon status-pass" title="Installed">✓</span>
-        {% else %}
-          <span class="status-icon status-fail" title="Not installed">✗</span>
-        {% endif %}
-      </span>
-      <span class="prereq-name">{{ prereq.display_name or prereq.name }}</span>
-      {% if not prereq.installed and prereq.install_hint %}
-        <code class="prereq-hint">{{ prereq.install_hint }}</code>
+    {% for label, tools in prereq_groups.items() %}
+    {% set alternatives = tools|length > 1 %}
+    {% if alternatives %}
+    <div class="prereq-options" role="group" aria-label="{{ label }}">
+      <strong>{{ label }}</strong> <span class="hint">Install either provider.</span>
+    {% endif %}
+    {% for tool in tools %}
+    <div class="prereq-item {{ 'prereq-installed' if tool.installed else 'prereq-missing' }}">
+      <span class="prereq-name">{{ tool.name }}</span>
+      {% if tool.installed %}
+        {{ badge("PASS", label="Installed", extra="prereq-status") }}
+      {% elif alternatives and tools|selectattr("installed")|list %}
+        {{ badge("SKIP", label="Optional", extra="prereq-status") }}
+      {% else %}
+        {{ badge("FAIL", label="Missing", extra="prereq-status") }}
+      {% endif %}
+      {% if not tool.installed and tool.install_hint %}
+        <code class="prereq-hint">{{ tool.install_hint }}</code>
       {% endif %}
     </div>
+    {% endfor %}
+    {% if alternatives %}
+    </div>
+    {% endif %}
     {% endfor %}
   </div>
 </section>
 
 <!-- Cluster Status Section -->
 <section class="gs-section">
-  <h2>Cluster Status</h2>
+  <h2>Cluster Status on the build host</h2>
   <div class="cluster-status {% if cluster_running %}cluster-running{% else %}cluster-stopped{% endif %}">
-    <span class="status-badge">
-      {% if cluster_running %}
-        <span class="status-icon status-pass">●</span> Running
-      {% else %}
-        <span class="status-icon status-fail">●</span> Not running
-      {% endif %}
-    </span>
-    <p class="hint">
-      {% if cluster_running %}
-        A helm-testgrid-matrix kind cluster is active. You can run scenarios now.
-      {% else %}
-        No helm-testgrid-matrix kind cluster detected. Run Step 2 to create one.
-      {% endif %}
-    </p>
+    {% if cluster_running %}
+      {{ badge("PASS", label="Running") }}
+    {% else %}
+      {{ badge("NOT RUN", label="Not detected") }}
+    {% endif %}
+    <p class="hint">This check only looks for a testgrid kind cluster on the build host.
+    If your local cluster is not running, use <code>make up</code> to start one.</p>
   </div>
 </section>
 

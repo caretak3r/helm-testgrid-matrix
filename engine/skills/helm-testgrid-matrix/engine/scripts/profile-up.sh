@@ -51,8 +51,10 @@ export CLUSTER_NAME="${CLUSTER_NAME:-helm-testgrid-matrix-default}"
 . "$dir/lib/profile-validate.sh"
 . "$dir/../asserts/lib/assert-helpers.sh"
 plan=$(cts_validate_profile "$profile" "$addons")
-context="kind-$CLUSTER_NAME"
-kctl() { kubectl --context "$context" "$@"; }
+# Match the runner. Never inherit a caller's context for profile operations.
+export KUBE_CONTEXT="kind-$CLUSTER_NAME"
+export HELM_KUBECONTEXT="$KUBE_CONTEXT"
+kubectl_ctx() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 
 stage="profile versions"
 files=("$dir/../defaults/versions.yaml")
@@ -106,27 +108,27 @@ stage="kind startup ($CLUSTER_NAME)"
 PROVIDER=kind CTS_REQUIRE_FRESH=1 CTS_NO_CONTEXT_RESTORE=0 bash "$dir/cluster-up.sh" >&2
 created=1
 stage="nodes Ready"
-kctl wait --for=condition=Ready nodes --all --timeout=5m >&2
+kubectl_ctx wait --for=condition=Ready nodes --all --timeout=5m >&2
 for release in "${releases[@]}"; do
   stage="install $release"
-  install_chart "$release" "$mode" "$context" "$work" >&2
+  install_chart "$release" "$mode" "$KUBE_CONTEXT" "$work" >&2
 done
 
 # Include Pending and failed Pods. Completed Helm jobs cannot become Ready.
 for ns in "${namespaces[@]}"; do
   stage="pods Ready in $ns"
-  kctl -n "$ns" wait --for=condition=Ready pods --field-selector='status.phase!=Succeeded' --timeout=5m >&2
+  kubectl_ctx -n "$ns" wait --for=condition=Ready pods --field-selector='status.phase!=Succeeded' --timeout=5m >&2
 done
 
 stage="CRD discovery"
-crds=$(kctl get crd -o name | cut -d/ -f2)
+crds=$(kubectl_ctx get crd -o name | cut -d/ -f2)
 for name in "${required_crds[@]}"; do
   stage="missing CRD $name"
   grep -Fxq "$name" <<<"$crds"
 done
 if [[ -n $crds ]]; then
   stage="CRDs Established"
-  kctl wait --for=condition=Established crd --all --timeout=5m >&2
+  kubectl_ctx wait --for=condition=Established crd --all --timeout=5m >&2
 fi
 
 # Controller registration and endpoints can lag Pod readiness. Keep the
@@ -137,7 +139,7 @@ await_probe() { wait_with_backoff 4 60 -- log_probe "$@" >&2; }
 check_webhooks() {
   local hooks ns
   stage="admission webhook discovery"
-  hooks=$(kctl --request-timeout=15s get validatingwebhookconfigurations,mutatingwebhookconfigurations -o json) || return 1
+  hooks=$(kubectl_ctx --request-timeout=15s get validatingwebhookconfigurations,mutatingwebhookconfigurations -o json) || return 1
   for ns in "${webhooks[@]}"; do
     stage="admission webhook in $ns"
     jq -e --arg ns "$ns" 'any(.items[].webhooks[]?; .clientConfig.service.namespace == $ns)' <<<"$hooks" >/dev/null || return 1
@@ -149,7 +151,7 @@ if (( ${#webhooks[@]} )); then
   await_probe check_webhooks
 fi
 stage="Pod admission"
-await_probe kctl --request-timeout=15s -n default run profile-probe --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server
+await_probe kubectl_ctx --request-timeout=15s -n default run profile-probe --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server
 for ns in "${webhooks[@]}"; do
   stage="$ns admission"
   await_probe probe_webhook "$ns" "$dir/../policies"

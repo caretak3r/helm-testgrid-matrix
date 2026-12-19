@@ -114,7 +114,7 @@ install_chart() {
 probe_webhook() {
   case "$1" in
     cert-manager)
-      kctl --request-timeout=15s -n default create --dry-run=server -f - <<'YAML'
+      kubectl_ctx --request-timeout=15s -n default create --dry-run=server -f - <<'YAML'
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata: {name: profile-probe}
@@ -122,14 +122,14 @@ spec: {selfSigned: {}}
 YAML
       ;;
     ingress-nginx)
-      kctl --request-timeout=15s -n default create ingress profile-probe --class=nginx \
+      kubectl_ctx --request-timeout=15s -n default create ingress profile-probe --class=nginx \
         --rule='profile.test/*=profile-probe:80' --dry-run=server ;;
     gatekeeper-system)
-      kctl --request-timeout=15s create --dry-run=server -f "$2/gatekeeper/templates/k8spspprivilegedcontainer.yaml" ;;
+      kubectl_ctx --request-timeout=15s create --dry-run=server -f "$2/gatekeeper/templates/k8spspprivilegedcontainer.yaml" ;;
     kyverno)
-      kctl --request-timeout=15s create --dry-run=server -f "$2/kyverno/pss-baseline.yaml" ;;
+      kubectl_ctx --request-timeout=15s create --dry-run=server -f "$2/kyverno/pss-baseline.yaml" ;;
     metallb-system)
-      kctl --request-timeout=15s -n metallb-system create --dry-run=server -f - <<'YAML'
+      kubectl_ctx --request-timeout=15s -n metallb-system create --dry-run=server -f - <<'YAML'
 apiVersion: metallb.io/v1beta1
 kind: IPAddressPool
 metadata: {name: profile-probe}
@@ -137,7 +137,7 @@ spec: {addresses: ["192.0.2.240-192.0.2.250"]}
 YAML
       ;;
     istio-system)
-      kctl --request-timeout=15s -n default create --dry-run=server -f - <<'YAML'
+      kubectl_ctx --request-timeout=15s -n default create --dry-run=server -f - <<'YAML'
 apiVersion: networking.istio.io/v1
 kind: DestinationRule
 metadata: {name: profile-probe}
@@ -145,7 +145,7 @@ spec: {host: profile-probe.default.svc.cluster.local}
 YAML
       ;;
     linkerd)
-      kctl --request-timeout=15s -n default run profile-linkerd --image=registry.k8s.io/pause:3.10 \
+      kubectl_ctx --request-timeout=15s -n default run profile-linkerd --image=registry.k8s.io/pause:3.10 \
         --annotations=linkerd.io/inject=enabled --restart=Never --dry-run=server ;;
     *) echo "No admission probe for $1" >&2; return 1 ;;
   esac

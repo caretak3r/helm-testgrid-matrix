@@ -1,10 +1,12 @@
 # AUTHORED ONLY — not run from this repo.
-# Validate with: kubectl --dry-run=client, kubeval, yamllint.
-# Apply to your own GKE cluster per the GKE primer instructions.
+# See the GKE primer for the certificate, Cloud Armor policy and IAP prerequisites.
 ---
 id: cloud-native-gke-gateway-controller
-name: "GKE Gateway Controller"
-description: "Gateway + HTTPRoute provisioned through the GKE managed Gateway Controller (gke-l7-global-external-managed)."
+name: "GKE global external Gateway with Cloud Armor and IAP"
+description: >-
+  Route HTTPS through gke-l7-global-external-managed to the sample Service.
+  Configure Cloud Armor, IAP, timeout and client IP affinity with GCPBackendPolicy.
+  Check Gateway programming and NEG readiness with an explicit HealthCheckPolicy.
 labels:
   customer: any
   profile: gke
@@ -14,26 +16,27 @@ cluster:
   k8s_version: "1.30"
   preinstall:
     - kind: raw_manifest
-      path: chart-test/fixtures/cloud-native/gke/gateway-httproute.yaml
+      path: chart-test/fixtures/cloud-native/gke/gateway-external.yaml
+      namespace: sample
+    - kind: raw_manifest
+      path: chart-test/fixtures/cloud-native/gke/gateway-healthcheck.yaml
       namespace: sample
 product:
   chart: ./chart
   release: sample
   namespace: sample
-  set:
-    gke.gatewayController.enabled: true
-    gke.gatewayController.gatewayClassName: "gke-l7-global-external-managed"
-    gatewayRoute.enabled: true
+  values: chart-test/fixtures/cloud-native/gke/gateway-values.yaml
 asserts:
   - type: helm-status-deployed
     release: sample
     namespace: sample
   - type: pods-ready
     namespace: sample
+    selector: app=sample
   - type: smoke-script
     path: chart-test/assertions/cloud-native/gke/gateway-controller.sh
 tags: [cloud-native]
-mechanisms: ['cloud:gke', 'addon:gateway-controller']
+mechanisms: ['cloud:gke', 'addon:gateway-controller', 'gateway-api:gke-l7-global-external-managed', 'addon:cloud-armor', 'addon:iap']
 category: cloud-native
 tier: authored-only
 integration: gke-gateway-controller

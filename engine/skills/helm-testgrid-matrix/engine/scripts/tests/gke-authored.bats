@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Render the sample chart locally. Only the projection check needs Pod data.
+# Render the sample chart locally and simulate Kubernetes status for smoke checks.
 
 setup() {
   set -o pipefail
@@ -98,4 +98,105 @@ EOF
     .NetworkPolicy.spec as $policy |
     $policy.podSelector.matchLabels == {"app": .Deployment.spec.template.metadata.labels.app} and
     $policy.policyTypes == ["Egress"] and ($policy.egress | length == 0)'
+}
+
+gateway_bundle() {
+  local scenario="$GKE-$1.yaml" manifest
+  local files=()
+  while IFS= read -r manifest; do
+    files+=("$PROJECT_DIR/$manifest")
+  done < <(yq '.cluster.preinstall[].path' "$scenario")
+  yq -o=json '.' "${files[@]}" | jq -se '
+    select((map(.kind) | sort) == ["GCPBackendPolicy", "Gateway", "HealthCheckPolicy"]) |
+    map({key: .kind, value: .}) | from_entries'
+}
+
+@test "GKE: each authored Gateway and both policies bind to the chart route and Service" {
+  local variant scenario chart
+  for variant in gateway-controller gateway-internal; do
+    scenario="$GKE-$variant.yaml"
+    yq -o=json '.' "$scenario" | jq -e --arg variant "$variant" '
+      .product.namespace as $ns |
+      .id == ("cloud-native-gke-" + $variant) and .tier == "authored-only" and
+      .cluster.provider == "gke" and .category == "cloud-native" and .product.set == null and
+      all(.cluster.preinstall[]; .kind == "raw_manifest" and .namespace == $ns) and
+      any(.asserts[]; .type == "smoke-script" and .path == "chart-test/assertions/cloud-native/gke/gateway-controller.sh")'
+    chart=$(render_variant "$variant")
+    gateway_bundle "$variant" | jq -e --argjson chart "$chart" '
+      $chart.Service as $svc | $chart.HTTPRoute.spec as $route |
+      .Gateway as $gw | .HealthCheckPolicy.spec.default.config as $check |
+      all(.[]; .metadata.namespace == null) and
+      $gw.apiVersion == "gateway.networking.k8s.io/v1" and
+      $gw.metadata.name == "sample-gateway" and $svc.spec.ports[0].port == 80 and
+      $gw.spec.listeners[0].allowedRoutes.namespaces.from == "Same" and
+      $route.parentRefs == [{name:$gw.metadata.name, sectionName:$gw.spec.listeners[0].name}] and
+      $route.rules[0].backendRefs == [{name:$svc.metadata.name, port:$svc.spec.ports[0].port}] and
+      $svc.metadata.annotations["cloud.google.com/neg"] == null and
+      all(.GCPBackendPolicy, .HealthCheckPolicy;
+        .apiVersion == "networking.gke.io/v1" and
+        .spec.targetRef == {group:"", kind:"Service", name:$svc.metadata.name}) and
+      $check.type == "HTTP" and $check.httpHealthCheck.portSpecification == "USE_FIXED_PORT" and
+      $check.httpHealthCheck.port == $svc.spec.ports[0].targetPort and
+      $check.httpHealthCheck.requestPath == $chart.Deployment.spec.template.spec.containers[0].readinessProbe.httpGet.path'
+  done
+}
+
+@test "GKE: global HTTPS uses Cloud Armor and IAP with an external client secret reference" {
+  gateway_bundle gateway-controller | jq -e '
+    .Gateway.spec.gatewayClassName == "gke-l7-global-external-managed" and
+    (.Gateway.spec.listeners[0] | .protocol == "HTTPS" and .port == 443 and
+      .tls.mode == "Terminate" and (.tls.options["networking.gke.io/pre-shared-certs"] | length > 0)) and
+    (.GCPBackendPolicy.spec.default | .securityPolicy == "sample-gateway-armor" and
+      .timeoutSec == 40 and .sessionAffinity.type == "CLIENT_IP" and
+      .iap == {enabled:true, clientID:"<REPLACE_WITH_OAUTH_CLIENT_ID>", oauth2ClientSecret:{name:"sample-gateway-iap"}})'
+}
+
+@test "GKE: regional internal Gateway uses a separate namespace and backend policy" {
+  [ "$(yq '.product.namespace' "$GKE-gateway-controller.yaml")" != "$(yq '.product.namespace' "$GKE-gateway-internal.yaml")" ]
+  gateway_bundle gateway-internal | jq -e '
+    .Gateway.spec.gatewayClassName == "gke-l7-rilb" and
+    (.Gateway.spec.listeners[0] | .protocol == "HTTP" and .port == 80) and
+    (.GCPBackendPolicy.spec.default | .timeoutSec == 40 and .iap == null and .securityPolicy == null)'
+}
+
+@test "GKE: require a programmed Gateway and positive health feedback for every Pod in the Service NEG" {
+  local scenario="$GKE-gateway-controller.yaml" idx mutation
+  idx=$(yq '.asserts[] | select(.type == "smoke-script") | key' "$scenario")
+  export RELEASE=sample NAMESPACE=sample KUBE_CONTEXT=stub STATE="$BATS_TEST_TMPDIR/state.json"
+  cat > "$BATS_TEST_TMPDIR/kubectl" <<'EOF'
+#!/bin/sh
+case "$*" in
+  "--context stub -n sample get gateway sample-gateway -o json") jq .gateway "$STATE" ;;
+  "--context stub -n sample get service sample -o json") jq .service "$STATE" ;;
+  "--context stub -n sample get pods -l app=sample -o json") jq .pods "$STATE" ;;
+  *) exit 98 ;;
+esac
+EOF
+  cat > "$STATE" <<'EOF'
+{
+  "gateway":{"status":{"addresses":[{"value":"192.0.2.1"}],"conditions":[{"type":"Programmed","status":"True"}]}},
+  "service":{"metadata":{"annotations":{"cloud.google.com/neg-status":"{\"network_endpoint_groups\":{\"80\":\"sample-neg\"},\"zones\":[\"zone-a\"]}"}}},
+  "pods":{"items":[{
+    "spec":{"readinessGates":[{"conditionType":"cloud.google.com/load-balancer-neg-ready"}]},
+    "status":{"conditions":[{"type":"Ready","status":"True"},
+      {"type":"cloud.google.com/load-balancer-neg-ready","status":"True","reason":"LoadBalancerNegReady","message":"Healthy in NEG sample-neg"}]}
+  }]}
+}
+EOF
+  run bash "$ENGINE/asserts/smoke-script.sh" "$scenario" "$idx"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ASSERTION_DEPTH: L1"* ]]
+  for mutation in '.gateway.status.conditions[0].status = "False"' '.gateway.status.addresses = []' \
+    '.service.metadata.annotations = {}' '.service.metadata.annotations["cloud.google.com/neg-status"] = "invalid"' \
+    '.service.metadata.annotations["cloud.google.com/neg-status"] |= (fromjson | .network_endpoint_groups = {"81":"sample-neg"} | tojson)' \
+    '.pods.items = []' '.pods.items[0].spec.readinessGates = []' '.pods.items[0].status.conditions[0].status = "False"' \
+    '.pods.items[0].status.conditions[1].reason = "LoadBalancerNegWithoutHealthCheck"' \
+    '.pods.items[0].status.conditions[1].reason = "LoadBalancerNegTimeout"' \
+    '.pods.items[0].status.conditions[1].message = "Pod does not belong to any NEG."' \
+    '.pods.items[0].status.conditions[1].message = "Healthy in NEG sample-neg-old"' \
+    '.pods.items += .pods.items | .pods.items[1].status.conditions[1].status = "False"'; do
+    jq "$mutation" "$STATE" > "$STATE.bad"
+    run env STATE="$STATE.bad" bash "$ENGINE/asserts/smoke-script.sh" "$scenario" "$idx"
+    [ "$status" -ne 0 ]
+  done
 }

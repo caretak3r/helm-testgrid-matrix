@@ -1,0 +1,26 @@
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: sample-gateway
+spec:
+  gatewayClassName: gke-l7-rilb
+  listeners:
+    - name: web
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: sample-backend
+spec:
+  default:
+    timeoutSec: 40
+  targetRef:
+    group: ""
+    kind: Service
+    name: sample

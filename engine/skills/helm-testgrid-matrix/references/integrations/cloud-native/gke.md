@@ -23,9 +23,8 @@ regional cluster.
 - **Identity-Aware Proxy (IAP)** — places GCP's managed authentication layer in
   front of a GKE-hosted application, enforcing Google Identity-based access
   before traffic reaches the cluster.
-- **GKE Gateway Controller** — a managed implementation of the Kubernetes
-  Gateway API that provisions Google Cloud Load Balancers (HTTP(S) + TCP/UDP)
-  from Gateway and HTTPRoute resources defined inside the cluster.
+- **GKE Gateway Controller** uses Gateway and HTTPRoute resources to
+  configure Google Cloud Application Load Balancers for HTTP and HTTPS.
 - **Regional cluster networking** — spreads the control plane and (optionally)
   node pools across multiple zones within a GCP region, using VPC-native alias
   IP ranges for Pod and Service networking.
@@ -41,10 +40,8 @@ The fixtures target the GKE 1.30 API. Use a supported version for a live cluster
 
 - For Workload Identity Federation, enable the workload pool on the cluster
   and the GKE metadata server on the Standard node pool.
-- GKE Gateway Controller is GA in 1.29+ and supports all Gateway API resources
-  (`GatewayClass`, `Gateway`, `HTTPRoute`, `GRPCRoute`, `ReferenceGrant`).
-- IAP for GKE requires GKE 1.24+ and is supported on all currently-available
-  release channels.
+- For Gateway, verify support for the selected [GatewayClass](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/gateway-api)
+  and the `networking.gke.io/v1` policies on the target cluster.
 - Regional clusters are available on all GKE versions; VPC-native networking
   is the default since 1.27.
 
@@ -93,8 +90,10 @@ bats engine/scripts/tests/gke-authored.bats
 ```
 
 The tests render the sample chart with each variant's `product.values`.
-They use simulated Pod data for the token projection check. No cluster,
-credentials or image download is necessary.
+They compare the rendered HTTPRoute, Service and Pod port with the Gateway
+and policy fixtures. They use simulated Kubernetes responses for the token
+projection and network endpoint group (NEG) checks. These tests require
+no cluster, credentials or image download.
 
 ### Consumer chart wiring
 
@@ -108,9 +107,11 @@ Keep credentials out of the values files.
 | Workload Identity | `workload-identity-values.yaml` | `serviceAccount.create`, `serviceAccount.name`, `serviceAccount.annotations` |
 | Artifact Registry | `artifact-registry-values.yaml` | `image.repository`, `image.tag`, `imagePullSecrets`, `serviceAccount.create` |
 | Private cluster | `artifact-registry-values.yaml`, `private-egress-values.yaml` | Same image settings plus `networkPolicy` |
+| Both Gateways | `gateway-values.yaml` | `gatewayRoute.enabled`, `gatewayRoute.parentRef.name`, `gatewayRoute.parentRef.sectionName` |
 
-The sample chart ignores `gke.*` values. IAP and Gateway examples require
-consumer chart support for the corresponding provider resources.
+The sample chart ignores `gke.*` values. The Gateway scenarios supply the
+provider resources through `cluster.preinstall`. Helm creates the HTTPRoute
+and Service. The separate IAP Ingress example requires consumer chart support.
 
 ## Credential prerequisites
 
@@ -146,38 +147,31 @@ Helm creates the Kubernetes ServiceAccount (KSA). The IAM binding is external.
 
 ### IAP OAuth consent screen
 
-IAP requires an OAuth 2.0 client ID configured in the GCP project:
+The external Gateway example uses a custom OAuth 2.0 client.
 
 1. Go to **APIs & Services** → **OAuth consent screen** in the GCP Console.
 2. Configure the consent screen (Internal for Google Workspace orgs, External
    for consumer identities).
 3. Go to **APIs & Services** → **Credentials** and create an OAuth 2.0 Client ID
    of type **Web application**.
-4. Note the Client ID and Client Secret — provide these as values in the
-   scenario YAML (using `<REPLACE_WITH_...>` placeholders).
+4. Store the client secret outside the repository. For the external Gateway,
+   supply the client ID in the policy and reference the existing Kubernetes
+   Secret by name. Keep the secret value out of Helm values and scenario YAML.
 
 ### GKE Gateway Controller prerequisites
 
-The GKE Gateway Controller is enabled by default on GKE 1.27+ clusters using
-the Standard creation mode. Verify it is available:
+Use a VPC-native cluster with HTTP Load Balancing and the Standard Gateway
+API channel enabled. Check the installed classes and policy resources.
 
 ```bash
-kubectl get gatewayclasses.gateway.networking.k8s.io
-# Should list: gke-l7-global-external-managed, gke-l7-regional-external-managed,
-#              gke-l7-gxlb, gke-l7-rilb
-
-# Verify the controller is running
-kubectl -n gke-gmp-system get pods -l app=gke-gateway-controller
+kubectl get gatewayclass gke-l7-global-external-managed gke-l7-rilb
+kubectl api-resources --api-group=networking.gke.io
 ```
 
-If your cluster was created before GKE 1.27 or with gateway controller disabled,
-enable it via:
-
-```bash
-gcloud container clusters update <CLUSTER_NAME> \
-  --region <REGION> \
-  --gateway-api=standard
-```
+Check that the selected class reports `Accepted=True`. For the regional
+internal Gateway, reserve a [proxy-only subnet](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/deploying-gateways)
+in the cluster VPC and region. Permit proxy and health check traffic to
+the Pod port. Use a client with a route to the private address.
 
 ## Cluster prerequisites
 
@@ -203,7 +197,7 @@ gcloud container clusters create helm-testgrid-matrix-gke \
 | Add-on | Required for | Enabled by default? |
 |---|---|---|
 | Workload Identity (GKE metadata server) | Workload Identity scenarios | Yes, when `--workload-pool` is set |
-| GKE Gateway Controller | Gateway API scenarios | Yes, on 1.27+ Standard clusters |
+| GKE Gateway Controller | Gateway API scenarios | Verify the Standard Gateway API channel |
 | HTTP Load Balancing | IAP, Gateway scenarios | Yes |
 | Cloud Operations (logging + monitoring) | Observability (all scenarios) | Yes |
 | Network policy enforcement | Private cluster Pod egress | Use a network plugin that enforces egress policies |
@@ -251,7 +245,8 @@ Each file has `cluster.provider: gke` and `tier: authored-only`.
 | artifact-registry | `cloud-native-gke-artifact-registry.yaml` | Artifact Registry | Private image with no pull secrets |
 | private-cluster | `cloud-native-gke-private-cluster.yaml` | Private networking | Private nodes, private endpoint and Pod egress isolation |
 | iap | `cloud-native-gke-iap.yaml` | IAP | BackendConfig with IAP enabled; Ingress references it; smoke-script verifies IAP redirect (HTTP 302) |
-| gateway-controller | `cloud-native-gke-gateway-controller.yaml` | GKE Gateway Controller | Gateway + HTTPRoute; smoke-script queries provisioned L7 LB; verifies healthy backend |
+| gateway-controller | `cloud-native-gke-gateway-controller.yaml` | Global external HTTPS | Cloud Armor, IAP, client IP affinity, backend timeout and NEG readiness |
+| gateway-internal | `cloud-native-gke-gateway-internal.yaml` | Regional internal HTTP | Private listener, backend timeout and NEG readiness |
 | regional-networking | `cloud-native-gke-regional-networking.yaml` | Regional cluster networking | Pod spread across zones; smoke-script verifies ≥ 2 zones and inter-zone Service reachability |
 
 ### workload-identity
@@ -341,57 +336,54 @@ redirect to `accounts.google.com` (the IAP authentication flow). Then follows
 the redirect chain to confirm the IAP cookie is set. Does **not** attempt to
 complete a full OAuth login — that requires a real browser session.
 
-### gateway-controller
+### gateway-controller and gateway-internal
 
-This variant verifies that the GKE Gateway Controller provisions a Google Cloud
-Load Balancer from a `Gateway` + `HTTPRoute` pair.
+Select one row for each release. Separate namespaces keep the two Services
+and their [backend policies](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/configure-gateway-resources)
+independent. Create the namespace before you apply the scenario manifests.
 
-**Key preinstall items:**
+| GatewayClass | Namespace | Gateway and GCPBackendPolicy | Frontend |
+|---|---|---|---|
+| `gke-l7-global-external-managed` | `sample` | `gateway-external.yaml` | Public HTTPS on 443 |
+| `gke-l7-rilb` | `sample-internal` | `gateway-internal.yaml` | Private HTTP on 80 |
 
-```yaml
-# GKE Gateway + HTTPRoute
-kind: raw_manifest
-path: chart-test/fixtures/cloud-native/gke/gateway-httproute.yaml
-```
+For external HTTPS, replace `gateway.example.com` with your DNS name and
+use a matching [global certificate](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/secure-gateway)
+in `networking.gke.io/pre-shared-certs`. Provide an existing global Cloud
+Armor policy named `sample-gateway-armor` or change `securityPolicy` to its
+name. Set `iap.clientID` and supply the referenced `sample-gateway-iap`
+Secret in `sample`. Grant IAP access to the test identity. The external
+policy sets `sessionAffinity.type` to `CLIENT_IP`. Both policies set
+`timeoutSec` to 40 seconds.
 
-The fixture contains:
+In each namespace, apply the selected manifest and `gateway-healthcheck.yaml`.
+Install release `sample` with `gateway-values.yaml`. The HTTPRoute selects
+listener `web` on `sample-gateway` and sends traffic to Service `sample` on
+port 80. Both policies target this Service in the same namespace. The
+HealthCheckPolicy sends HTTP `GET /` to Pod port 80 every 10 seconds with
+a 5-second timeout. Expect HTTP 200. Gateway does not infer the probe from
+the Deployment. Keep the health check path and port aligned with the app.
 
-```yaml
-apiVersion: gateway.networking.k8s.io/v1
-kind: Gateway
-metadata:
-  name: helm-testgrid-matrix-gke-gateway
-spec:
-  gatewayClassName: gke-l7-global-external-managed
-  listeners:
-    - name: http
-      protocol: HTTP
-      port: 80
-      allowedRoutes:
-        namespaces:
-          from: Same
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: helm-testgrid-matrix-gke-httproute
-spec:
-  parentRefs:
-    - name: helm-testgrid-matrix-gke-gateway
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      backendRefs:
-        - name: <REPLACE_WITH_SERVICE_NAME>
-          port: 80
-```
+#### Check Gateway and NEG readiness
 
-**Smoke-script behavior:** Waits for the Gateway to have an assigned IP
-(`kubectl get gateway -o jsonpath='{.status.addresses[0].value}'`), then
-performs an HTTP GET against `http://<GATEWAY_IP>/`. Expects HTTP 200 and
-the product chart's known response body.
+1. Wait for the HTTPRoute to report `Accepted=True` for `sample-gateway`.
+   Check both policies for `Attached=True` and examine any rejection events.
+2. Let GKE manage the Service's `cloud.google.com/neg` annotation. Check
+   `cloud.google.com/neg-status` for the NEG name at port 80 and its zones.
+   Pods created before NEG registration can lack the readiness gate. Check
+   new Pods after registration if the gate is absent.
+3. After reconciliation, use the scenario smoke script to inspect the
+   Gateway address and `Programmed=True`. Every selected Pod must be Ready
+   and have the `cloud.google.com/load-balancer-neg-ready` gate set to true.
+   The [NEG controller](https://github.com/kubernetes/ingress-gce/blob/master/pkg/neg/readiness/reflector.go)
+   can also set this gate on timeout or [without a health check](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/standalone-neg).
+   The script requires reason `LoadBalancerNegReady` and the Service NEG name
+   in the condition message. It fails if the controller omits that evidence.
+4. For live verification, compare backend health with Pod IPs and ports in
+   each zone. From the VPC, check that the internal address serves the app.
+   For external HTTPS, test an allowed request with IAP access, a request
+   without access and a request blocked by a known Cloud Armor rule. Confirm
+   each outcome in the load balancer logs. These checks require an operator.
 
 ### regional-networking
 
@@ -419,11 +411,10 @@ configuration described in the Cluster prerequisites section.
 | `serviceaccount-annotations` | The rendered KSA carries the expected IAM email |
 | `imagepullsecrets-present` | Both the Pod template and KSA omit pull secrets |
 | `network-policy` | The chart renders a NetworkPolicy |
-| `smoke-script` | The Workload Identity example inspects Pod specs at L1 |
+| `smoke-script` | Workload Identity inspects Pod specs. Both Gateways inspect controller status at L1. |
 
-The projection script requires `KUBE_CONTEXT`, `NAMESPACE` and `RELEASE`.
-Only its stubbed test runs locally. The other cloud variants describe
-operator checks and provide no local evidence of cloud behavior.
+The projection and Gateway scripts require `KUBE_CONTEXT`, `NAMESPACE` and
+`RELEASE`. Local tests use stubs. They provide no live traffic evidence.
 
 ## Known gotchas
 
@@ -445,16 +436,9 @@ metadata:
     cloud.google.com/backend-config: '{"http": "helm-testgrid-matrix-iap-config"}'
 ```
 
-- **Gateway provisioning latency**: A GKE Gateway creates a Google Cloud
-  HTTP(S) Load Balancer, which takes 3–7 minutes to provision on first
-  creation. The smoke-script polls `status.addresses` with a timeout of
-  10 minutes. Subsequent updates (e.g., adding an HTTPRoute) are faster
-  (~60 seconds) because the LB already exists.
-
-- **Gateway `allowedRoutes.namespaces.from: Same`**: This restricts routes
-  to the same namespace as the Gateway. If your HTTPRoute is in a different
-  namespace, use `from: All` and add a `ReferenceGrant` in the HTTPRoute's
-  namespace.
+- **Gateway provisioning** can take several minutes. The smoke script
+  checks one snapshot. Both listeners restrict routes to the same namespace
+  with `allowedRoutes.namespaces.from: Same`.
 
 - **Regional cluster zone skew**: In a regional GKE cluster, the control
   plane runs in all three zones, but node pools may be zonal (one zone) or
@@ -480,10 +464,9 @@ metadata:
   `hostNetwork` bypasses the GKE-managed IP tables rules. The product chart's
   pods must NOT use `hostNetwork: true` for Workload Identity scenarios.
 
-- **IAP and GKE Gateway Controller are mutually exclusive for the same host**:
-  IAP attaches to a BackendConfig referenced by an Ingress. The GKE Gateway
-  Controller creates a different type of load balancer. Do not attempt to
-  layer IAP on top of a Gateway — use one or the other per hostname.
+- **IAP attachment** depends on the controller. Use `BackendConfig` for
+  Ingress and `GCPBackendPolicy` for the external Gateway. Keep these
+  examples on separate Services.
 
 - **IAM bindings use workload identity federation, not service account keys**:
   The smoke-scripts explicitly do NOT use JSON key files. If your GCP project

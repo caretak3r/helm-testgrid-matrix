@@ -1,0 +1,48 @@
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: gke-autopilot-bounds
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: check-general-purpose-pod
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [sample-autopilot]
+      context:
+        - name: cpu
+          variable:
+            jmesPath: >-
+              sum(map(&to_string(resources.requests.cpu || '0'), request.object.spec.containers))
+        - name: memory
+          variable:
+            jmesPath: >-
+              sum(map(&to_string(resources.requests.memory || '0'), request.object.spec.containers))
+        - name: storage
+          variable:
+            jmesPath: >-
+              sum(map(&to_string(resources.requests."ephemeral-storage" || '0'), request.object.spec.[containers, initContainers][]))
+      validate:
+        message: >-
+          Request 1 to 6.5 GiB of application memory per vCPU and 10 MiB to
+          10 GiB of ephemeral storage per Pod, including init container storage.
+        deny:
+          conditions:
+            any:
+              # Multiply vCPUs by bytes per GiB at each bound. Avoid division by zero.
+              - key: "{{ memory }}"
+                operator: LessThan
+                value: "{{ multiply(cpu, `1073741824`) }}"
+              - key: "{{ memory }}"
+                operator: GreaterThan
+                value: "{{ multiply(cpu, `6979321856`) }}"
+              - key: "{{ storage }}"
+                operator: LessThan
+                value: 10Mi
+              - key: "{{ storage }}"
+                operator: GreaterThan
+                value: 10Gi

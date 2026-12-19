@@ -44,7 +44,11 @@ a:hover { text-decoration: underline; }
 
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { outline-offset: -3px; }
-.table-scroll { overflow-x: auto; }
+/* Keep absolutely positioned content, including .sr-only labels, inside its scroller. */
+.table-scroll, .matrix, .integration-group.matrix-details {
+  position: relative;
+  overflow-x: auto;
+}
 
 /* Run summary */
 .up { font-size: 0.85rem; }
@@ -166,7 +170,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 .mech-caps a { font-size: 0.75rem; margin-right: 0.4rem; }
 
 /* matrix */
-.matrix { overflow-x: auto; padding-bottom: 1rem; }
+.matrix { padding-bottom: 1rem; }
 .matrix table { border-collapse: separate; border-spacing: 0; font-size: 0.78rem; }
 .matrix th, .matrix td { border: 1px solid var(--border); padding: 0; background: var(--surface); }
 .matrix th.row-head { text-align: left; padding: 0.35rem 0.7rem; position: sticky; left: 0; z-index: 2; min-width: 17rem; font-weight: 500; }
@@ -285,7 +289,6 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
   border: 1px solid var(--border);
   border-radius: 6px;
   margin-bottom: 0.8rem;
-  overflow-x: auto;
 }
 
 .integration-group.matrix-details summary.integration-header {
@@ -403,8 +406,17 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 .sm-filters button:hover { border-color: currentColor; }
 .support-matrix .hint { margin: 0.5rem 0 0.75rem; }
 
+/* Let the grid shrink by the actual height of the header and wrapped controls. */
+body:has(.support-matrix), main:has(> .support-matrix), .support-matrix {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+body:has(.support-matrix) { height: 100dvh; }
+main:has(> .support-matrix) { padding-bottom: 0.5rem; }
 .sm-scroll {
-  max-height: max(22rem, calc(100dvh - 14rem));
+  min-height: 8rem;
+  overflow: auto;
   scroll-padding-top: 3rem;
   scroll-padding-left: calc(clamp(12rem, 36vw, 38rem) + 1rem);
   border: 1px solid var(--border-strong);
@@ -474,7 +486,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
   .sm-filters input { flex: 1 1 100%; }
   .sm-filters > select { flex: 1 1 6rem; }
   .sm-filters output { font-size: 0.8125rem; }
-  .sm-scroll { max-height: max(18rem, calc(100dvh - 24rem)); scroll-padding-left: calc(50vw + 1rem); }
+  .sm-scroll { scroll-padding-left: calc(50vw + 1rem); }
   .sm-table details { width: 50vw; }
   .sm-table summary { padding-block: 0.5rem; line-height: 1.4; }
 }
@@ -501,7 +513,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 }
 .brand svg { color: var(--accent); }
 .nav-toggle { display: none; }
-.top-nav { display: flex; overflow-x: auto; }
+.top-nav { position: relative; display: flex; overflow-x: auto; }
 .nav-item {
   display: flex;
   align-items: center;
@@ -838,6 +850,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 .rec-detail-content p { margin: 0 0 0.5rem; }
 .rec-detail-content strong { margin-right: 0.5rem; }
 .rec-detail-text {
+  position: relative;
   margin: 0.75rem 0;
   padding: 0.75rem;
   background: var(--bg);
@@ -908,6 +921,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 }
 
 .prereq-hint {
+  position: relative;
   margin-left: auto;
   font-size: 0.78rem;
   background: #f5f5f5;
@@ -1016,6 +1030,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 }
 
 .code-block pre {
+  position: relative;
   margin: 0;
   flex: 1;
   overflow-x: auto;
@@ -1178,6 +1193,7 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 }
 
 .codeblock-pre {
+  position: relative;
   margin: 0;
   padding: 0.7rem 0.8rem;
   background: #1e1e2a;

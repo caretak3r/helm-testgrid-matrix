@@ -14,7 +14,7 @@ Loop (observable behavior):
      cannot depend on an earlier scenario. This is slower: one cluster
      start for each run. With --shared-cluster, the first scenario makes
      the cluster (with its settings) and all scenarios share it. This is
-     faster, but a result can depend on an earlier scenario.
+     faster with weaker isolation. dispatch-swarm.sh --run uses a fresh cluster per scenario.
   3. Discover scenarios for --suite or all.
   4. Per scenario in catalog order:
      a. Run via run-scenario.sh (on the shared cluster with --shared-cluster).

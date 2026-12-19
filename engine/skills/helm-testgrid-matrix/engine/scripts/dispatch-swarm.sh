@@ -22,6 +22,8 @@ Options:
   --help     Show this usage banner and exit
   --dry-run  Resolve scenarios only; print matched ids and exit 0
              without creating run directories or dispatching agents
+  --porcelain  Requires --dry-run. Stable output for scripts: one
+               id<TAB>absolute-path per resolved scenario, nothing else on stdout.
   --run      Execute each matched scenario via run-scenario.sh after
              creating the run directory structure. Scenarios are run
              sequentially with KEEP_CLUSTER=0 / KEEP_ON_FAILURE=0 so
@@ -60,12 +62,14 @@ esac
 
 # ---- Parse flags from any argument position ----
 _DRY_RUN=0
+_PORCELAIN=0
 _EXECUTE_RUN=0
 _CLOUD_NATIVE_FLAG=0
 _args=()
 for _a in "$@"; do
   case "$_a" in
     --dry-run) _DRY_RUN=1 ;;
+    --porcelain) _PORCELAIN=1 ;;
     --run)     _EXECUTE_RUN=1 ;;
     --include-cloud-native) _CLOUD_NATIVE_FLAG=1 ;;
     --*)       echo "ERROR: unknown option: $_a" >&2; exit 2 ;;
@@ -73,6 +77,10 @@ for _a in "$@"; do
   esac
 done
 set -- "${_args[@]}"
+if [ "$_PORCELAIN" -eq 1 ] && [ "$_DRY_RUN" -eq 0 ]; then
+  echo "ERROR: --porcelain requires --dry-run" >&2
+  exit 1
+fi
 [ "$_CLOUD_NATIVE_FLAG" -eq 1 ] && export CTS_INCLUDE_CLOUD_NATIVE=1
 
 # ---- Bash version preflight (VAL-ENGINE-039) ----
@@ -135,6 +143,12 @@ SCEN_DIR="$PROJECT_DIR/$SCEN_REL"
 # CTS_SCENARIOS (from CLI wrapper) takes precedence over both paths:
 # newline-separated list of absolute scenario file paths.
 
+_dispatch_progress() {
+  if [ "$_PORCELAIN" -eq 0 ]; then
+    echo "$1"
+  fi
+}
+
 if [ -n "${CTS_SCENARIOS:-}" ]; then
   # ── CTS_SCENARIOS provided (CLI --scenario / --integration / --all) ────
   MATCHED=()
@@ -146,7 +160,7 @@ if [ -n "${CTS_SCENARIOS:-}" ]; then
     echo "ERROR: CTS_SCENARIOS was set but empty" >&2
     exit 1
   fi
-  echo "==> CLI provided $COUNT scenario(s); dispatching to $NUM_AGENTS agent(s)"
+  _dispatch_progress "==> CLI provided $COUNT scenario(s); dispatching to $NUM_AGENTS agent(s)"
 elif [ "$SUITE" = "all" ]; then
   # ── Suite "all": enumerate every YAML recursively (VAL-CAT-002) ────────
   ALL_FILES=()
@@ -178,7 +192,7 @@ elif [ "$SUITE" = "all" ]; then
     echo "ERROR: no runnable scenarios found under $SCEN_DIR (after filtering authored-only)" >&2
     exit 1
   fi
-  echo "==> Suite 'all' matched $COUNT scenario(s) (recursive walk); dispatching to $NUM_AGENTS agent(s)"
+  _dispatch_progress "==> Suite 'all' matched $COUNT scenario(s) (recursive walk); dispatching to $NUM_AGENTS agent(s)"
 else
   # ── Regular suite: tag-based filtering ─────────────────────────────────
   TAG_FILTER=$(yq -o=json ".suites.\"$SUITE\".tag_filter // []" "$CONFIG")
@@ -206,7 +220,7 @@ else
     echo "ERROR: no scenarios matched suite '$SUITE' (tag_filter=$TAG_FILTER)" >&2
     exit 1
   fi
-  echo "==> Suite '$SUITE' matched $COUNT scenario(s); dispatching to $NUM_AGENTS agent(s)"
+  _dispatch_progress "==> Suite '$SUITE' matched $COUNT scenario(s); dispatching to $NUM_AGENTS agent(s)"
 fi
 
 # ---- Cloud-native authored-only guard (VAL-CLOUD-012) ----
@@ -258,18 +272,23 @@ if [ "$COUNT" -eq 0 ]; then
   exit 0
 fi
 
-echo "==> $COUNT local-backend scenario(s) will be dispatched."
+_dispatch_progress "==> $COUNT local-backend scenario(s) will be dispatched."
 
 # ---- Dry-run: print matched scenario ids and exit 0 ----
 # (VAL-CLOUDX-009) Under --dry-run, only the resolved scenario list is printed;
 # no run directories, briefs, or cluster operations are created.
 if [ "$_DRY_RUN" -eq 1 ]; then
-  echo "==> --dry-run: resolved $COUNT scenario(s):"
+  _dispatch_progress "==> --dry-run: resolved $COUNT scenario(s):"
   for f in "${MATCHED[@]}"; do
     _sid=$(yq '.id' "$f")
-    echo "  $_sid  ($f)"
+    if [ "$_PORCELAIN" -eq 1 ]; then
+      [[ $f == /* ]] || f="$PWD/$f"
+      printf '%s\t%s\n' "$_sid" "$f"
+    else
+      echo "  $_sid  ($f)"
+    fi
   done
-  echo "==> --dry-run complete; no dispatch performed."
+  _dispatch_progress "==> --dry-run complete; no dispatch performed."
   exit 0
 fi
 

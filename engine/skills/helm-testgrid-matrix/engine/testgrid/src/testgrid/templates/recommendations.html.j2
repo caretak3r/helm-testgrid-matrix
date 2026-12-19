@@ -1,19 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>helm-testgrid-matrix — Recommendations</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
+{% extends "_page.html.j2" %}
+{% set page_title = "Recommendations" %}
 
-<header class="brand">
-  <div>
-    <h1>helm-testgrid-matrix <span style="color:var(--text-muted);font-weight:400">— Recommendations</span></h1>
-    <p class="hint">Actionable chart-fix suggestions from FAIL scenario results.</p>
-  </div>
-  {% include "_nav.html.j2" %}
-</header>
+{% block content %}
 
 <section class="recommendations">
 
@@ -171,11 +159,9 @@ function handleDismiss(recId) {
 </script>
 
 {% else %}
-  <h2>Recommendations</h2>
   <p class="hint">No recommendations available yet. Run scenarios to generate recommendations.</p>
 {% endif %}
 
 </section>
 
-</body>
-</html>
+{% endblock %}

@@ -1,3 +1,6 @@
+{% extends "_page.html.j2" %}
+{% set page_title = run.run_id %}
+
 {% macro codeblock(cb, kind="artifact", error=false, open=false) %}
 <details class="codeblock-details{% if error %} codeblock-error{% endif %}"{% if open %} open{% endif %}>
   <summary class="codeblock-summary">
@@ -18,20 +21,9 @@
   </div>
 </details>
 {% endmacro %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>helm-testgrid-matrix — {{ run.run_id }}</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
 
-<header class="run-header">
-  <div class="brand">
-    <h1>helm-testgrid-matrix <span style="color:var(--text-muted);font-weight:400">— {{ run.run_id }}</span></h1>
-    {% include "_nav.html.j2" %}
-  </div>
+{% block content %}
+<section class="run-header" aria-label="Run summary">
   <dl>
     <dt>Time (UTC)</dt><dd>{{ run.timestamp_utc or '—' }}</dd>
     <dt>Project</dt><dd>{{ run.project_name or '—' }}</dd>
@@ -58,7 +50,7 @@
       <span class="badge {{ status_class(s) }}">{{ s }} · {{ n }}</span>
     {% endfor %}
   </div>
-</header>
+</section>
 
 <section class="mechanism-rollup">
   <h2>Mechanism coverage</h2>
@@ -320,5 +312,4 @@
 })();
 </script>
 
-</body>
-</html>
+{% endblock %}

@@ -1,22 +1,9 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>helm-testgrid-matrix — run history</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
+{% extends "_page.html.j2" %}
+{% set page_title = "Run History" %}
 
-<header class="brand">
-  <div>
-    <h1>helm-testgrid-matrix <span style="color:var(--text-muted);font-weight:400">— Run History</span></h1>
-    <p class="hint">Scenario-based regression dashboard for product Helm charts.</p>
-  </div>
-  {% include "_nav.html.j2" %}
-</header>
+{% block content %}
 
-<section class="runs">
-  <h2>Runs</h2>
+<section class="runs table-scroll" aria-label="Run history" tabindex="0">
   {% if runs %}
   <table>
     <thead>
@@ -53,5 +40,4 @@
   {% endif %}
 </section>
 
-</body>
-</html>
+{% endblock %}

@@ -1,19 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>helm-testgrid-matrix — support matrix</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
+{% extends "_page.html.j2" %}
+{% set page_title = "Support Matrix" %}
 
-<header class="brand">
-  <div>
-    <h1>helm-testgrid-matrix <span style="color:var(--text-muted);font-weight:400">— Support Matrix</span></h1>
-    <p class="hint">Scenario pass rate and support status across all catalog scenarios. Green = passing; red = gap to fix or build next.</p>
-  </div>
-  {% include "_nav.html.j2" %}
-</header>
+{% block content %}
 
 <section class="support-matrix-summary">
   <h2>Run summary</h2>
@@ -31,7 +19,7 @@
   Authored-only entries are marked <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED</span> and excluded from run counts.</p>
 
   {% for category, entries in matrix.items() %}
-  <div class="sm-category">
+  <div class="sm-category table-scroll" role="region" aria-label="{{ category }}" tabindex="0">
     <h3>{{ category }}</h3>
     <table class="sm-table">
       <thead>
@@ -88,5 +76,4 @@
   {% endif %}
 </section>
 
-</body>
-</html>
+{% endblock %}

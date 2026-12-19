@@ -305,12 +305,17 @@
     if (!details) return;
     if (details.hidden) filter("");
     details.open = true;
+    details.querySelector("summary").focus({preventScroll: true});
     details.scrollIntoView();
   }
   window.addEventListener("hashchange", revealScenario);
   document.querySelectorAll('a[href^="#"]').forEach(link => {
-    link.addEventListener("click", () => {
-      if (link.hash === location.hash) revealScenario();
+    link.addEventListener("click", event => {
+      // Reopening the current fragment does not fire hashchange.
+      if (link.hash !== location.hash || event.ctrlKey || event.metaKey ||
+          event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      revealScenario();
     });
   });
   revealScenario();

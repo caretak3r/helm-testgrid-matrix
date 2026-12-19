@@ -70,7 +70,9 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
   display: flex;
   gap: 0.375rem;
   overflow-x: auto;
-  padding: 0.625rem 0.25rem;
+  /* Leave room for the focus outline at either end of the scrollable row. */
+  padding: 0.625rem 0.375rem;
+  scroll-padding-inline: 0.375rem;
   background: var(--bg);
 }
 .run-filters button, .rec-tab, .rec-btn {

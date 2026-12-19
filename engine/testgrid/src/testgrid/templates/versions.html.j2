@@ -36,7 +36,8 @@
 
   <p class="hint">Static dashboards cannot save edits. Change the project file and rebuild to publish new values.</p>
 
-  <div id="edit-result-panel" class="edit-result-panel" style="display:none">
+  <div id="edit-result-panel" class="edit-result-panel" style="display:none"
+       role="region" aria-label="Version update saved" tabindex="-1">
     <div class="edit-result-inner">
       <strong>✓ Version update saved</strong>
       <p class="hint">The edit has been written to <code>chart-test/versions.yaml</code>.
@@ -71,6 +72,7 @@
         </thead>
         <tbody>
           {% for row in version_rows[section_key] %}
+          {% set component = row.key ~ " in " ~ section_labels[section_key] %}
           <tr class="version-row{% if row.source == 'project-override' %} version-row-override{% endif %}"
               data-section="{{ row.section }}"
               data-key="{{ row.key }}">
@@ -87,10 +89,12 @@
                        data-original="{{ row.version }}"
                        data-section="{{ row.section }}"
                        data-key="{{ row.key }}"
-                       aria-label="New version for {{ row.key }}"
+                       aria-label="New version for {{ component }}"
                 />
-                <button class="btn-save-ver" onclick="saveVersionEdit(this)">Save</button>
-                <button class="btn-cancel-ver" onclick="cancelVersionEdit(this)">Cancel</button>
+                <button class="btn-save-ver" aria-label="Save version for {{ component }}"
+                        onclick="saveVersionEdit(this)">Save</button>
+                <button class="btn-cancel-ver" aria-label="Cancel edit for {{ component }}"
+                        onclick="cancelVersionEdit(this)">Cancel</button>
                 <span class="ver-edit-error" role="alert" hidden>
                   ✕ Update not saved. Set <code>{{ row.section }}.{{ row.key }}{% if row.section == "preinstalls" %}.version{% endif %}</code>
                   in <code>chart-test/versions.yaml</code> and rebuild the dashboard.
@@ -107,7 +111,8 @@
             </td>
             {% if editable %}
             <td class="ver-actions">
-              <button class="btn-edit-ver" onclick="editVersionRow(this)">Edit</button>
+              <button class="btn-edit-ver" aria-label="Edit version for {{ component }}"
+                      onclick="editVersionRow(this)">Edit</button>
             </td>
             {% endif %}
           </tr>
@@ -144,11 +149,20 @@ function editVersionRow(btn) {
 function cancelVersionEdit(btn) {
   var row = btn.closest('tr.version-row');
   var input = row.querySelector('.ver-input');
+  var edit = row.querySelector('.btn-edit-ver');
   input.value = input.dataset.original;
   row.querySelector('.ver-display').style.display = '';
+  edit.style.display = '';
+  if (row.contains(document.activeElement)) edit.focus();
   row.querySelector('.ver-edit-form').style.display = 'none';
-  row.querySelector('.btn-edit-ver').style.display = '';
 }
+
+document.querySelector('.versions-page').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !event.isComposing && event.target.closest('.ver-edit-form')) {
+    event.preventDefault();
+    cancelVersionEdit(event.target);
+  }
+});
 
 // Only replace the recorded version after the server confirms the update.
 function saveVersionEdit(btn) {
@@ -175,7 +189,8 @@ function saveVersionEdit(btn) {
   })
   .then(function(data) {
     if (data.error) throw new Error('Update failed');
-    showEditResult(data.rebuild_cmd);
+    // A delayed response must not pull focus away from another row.
+    showEditResult(data.rebuild_cmd, row.querySelector('.ver-edit-form').contains(document.activeElement));
     row.querySelector('.ver-display').textContent = newValue;
     input.dataset.original = newValue;
     cancelVersionEdit(btn);
@@ -185,7 +200,7 @@ function saveVersionEdit(btn) {
   });
 }
 
-function showEditResult(rebuildCmd) {
+function showEditResult(rebuildCmd, focusResult) {
   var panel = document.getElementById('edit-result-panel');
   var cmdEl = document.getElementById('rebuild-cmd');
   if (!rebuildCmd) {
@@ -193,7 +208,7 @@ function showEditResult(rebuildCmd) {
   }
   cmdEl.textContent = rebuildCmd;
   panel.style.display = '';
-  panel.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  if (focusResult) panel.focus();
 }
 
 function copyRebuildCmd() {

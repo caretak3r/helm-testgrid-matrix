@@ -69,7 +69,7 @@ failed item does not abort the remaining integrations.
 | 3 | Scaffold `chart-test/` (`scripts/scaffold-chart-test.sh`) | dirs + config |
 | 4 | Load primer (`references/integrations/<category>/<x>.md`) | checklist + patterns |
 | 5 | Introspect (`scripts/introspect-chart.sh`) | chart profile JSON |
-| 6 | **Feasibility verdict** | POSSIBLE / WITH-CAVEATS / IMPOSSIBLE |
+| 6 | **Feasibility verdict** | POSSIBLE / POSSIBLE-WITH-CAVEATS / IMPOSSIBLE |
 | 7 | Generate values override | `chart-test/fixtures/<id>-values.yaml` |
 | 8 | Generate helm tests (gated) | `chart/templates/tests/<id>-test.yaml` |
 | 8.5 | Generate smoke-script | `chart-test/assertions/<id>-helm-test.sh` |
@@ -82,19 +82,10 @@ failed item does not abort the remaining integrations.
 
 ## Discipline
 
-- **Never generate after IMPOSSIBLE.** Report the blocker; touch no cluster for that item.
-- **Review planned changes before writing.** Phase 10 defines interactive and headless behavior.
-- **Never edit the chart's own `values.yaml`.** Test config lives in
-  `chart-test/fixtures/`.
-- **Helm tests are opt-in.** Follow Phase 8's safe gate and the batch workflow's per-item testID.
-- **Preflight is non-negotiable** — prove Docker/kind/kubectl/helm/yq/jq
-  before any cluster work. A missing tool is information, not a runtime
-  problem to solve.
-- **No PASS without positive proof; no FAIL without a repro command.**
-- **Cluster retention is explicit.** Single runs can keep failures; batch runs clean up their own clusters.
-- **Cite the profile** when justifying a verdict.
-- **Self-improve** — write a lessons-learned stanza each run; recurring
-  pitfalls escalate into the integration primer.
+Read [Feasibility discipline](references/feasibility-discipline.md) before
+you assess a chart or write a primer. Cite the chart profile for each
+verdict. On **IMPOSSIBLE**, report the blocker. Do not generate artifacts
+or use a cluster for that item.
 
 ## References
 

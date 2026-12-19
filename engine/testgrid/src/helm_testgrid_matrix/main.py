@@ -703,6 +703,13 @@ def fix_cmd_wrapper(
         metavar="SECONDS",
         help="Timeout in seconds for the scenario re-run (default: 600).",
     ),
+    require_approval: bool = typer.Option(
+        False,
+        "--require-approval",
+        envvar="CTS_FIX_REQUIRE_APPROVAL",
+        help="Stop after checks for review (exit 30). By default fixes apply automatically "
+        "because the scenario runs on an ephemeral kind cluster.",
+    ),
 ) -> None:
     """Apply an LLM-suggested fix to a chart and re-run the scenario.
 
@@ -727,6 +734,7 @@ def fix_cmd_wrapper(
         project_dir=project_dir,
         timeout=timeout,
         run_timeout=run_timeout,
+        require_approval=require_approval,
     )
 
 

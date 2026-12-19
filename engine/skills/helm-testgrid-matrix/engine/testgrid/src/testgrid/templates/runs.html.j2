@@ -47,15 +47,15 @@
       <tr data-suite="{{ row.suite }}" data-statuses="{{ row.counts|join(',') }}"
           data-recency="{{ row.recency }}" data-id-rank="{{ row.id_rank }}" data-rank="{{ row.rank }}">
         <th scope="row">
-          <a href="{{ row.id|urlencode }}/index.html">
+          <a href="{{ row.id|urlencode }}/index.html">{{ row.id }}</a>
+          <div class="history-meta">
             {{ total }} scenario{{ 's' if total != 1 }}
             {% if row.id == latest_failure %}
             <span class="history-mark failure-mark">{{ "Latest run · failed" if row.recency == 0 else "Latest failure" }}</span>
             {% elif row.recency == 0 %}
             <span class="history-mark">Latest</span>
             {% endif %}
-            <code>{{ row.id }}</code>
-          </a>
+          </div>
         </th>
         <td>
           {% if row.time %}

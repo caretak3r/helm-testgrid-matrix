@@ -36,6 +36,16 @@ def test_history_defaults_to_newest_with_undated_runs_last(tmp_path: Path) -> No
         assert html.count(f'<select id="history-{control}">') == 1
 
 
+def test_history_link_names_the_run_and_leaves_the_count_outside(tmp_path: Path) -> None:
+    run = Run("run A&B", scenarios=[Scenario("ok", status="PASS")])
+    html = render_runs([run], tmp_path).read_text()
+    header = html.split('<th scope="row">', 1)[1].split("</th>", 1)[0]
+    link = re.search(r'<a href="run%20A%26B/index\.html">(.*?)</a>', header, re.DOTALL)
+    assert link is not None
+    assert link.group(1).strip() == "run A&amp;B"
+    assert "1 scenario" in header[link.end() :]
+
+
 def test_history_marks_latest_and_latest_failure_independently(tmp_path: Path) -> None:
     runs = [
         Run("run-a", "2026-06-02T09:00:00-04:00", scenarios=[Scenario("ok", status="PASS")]),

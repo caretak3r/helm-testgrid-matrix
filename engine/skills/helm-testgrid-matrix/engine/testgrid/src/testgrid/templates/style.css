@@ -281,13 +281,15 @@ summary:focus-visible, .nav-item:focus-visible, .table-scroll a:focus-visible { 
 .runs tbody tr { border-top: 1px solid var(--border); }
 .runs tbody tr:hover { background: var(--bg); }
 .runs a { display: block; }
-.runs code { display: block; color: var(--text-muted); font-size: var(--font-size-xs); font-weight: 400; }
+.runs a:focus-visible { outline-offset: 0; }
+.history-meta { color: var(--text-muted); font-size: var(--font-size-xs); font-weight: 400; }
 .history-mark {
   margin-left: 0.5rem;
   padding: 0.125rem 0.375rem;
   border-radius: 4px;
   white-space: nowrap;
-  font-size: var(--font-size-xs);
+  font-weight: 700;
+  color: var(--accent);
   background: #e7efff;
 }
 .failure-mark { color: var(--fail); background: #ffedf0; }

@@ -121,6 +121,7 @@ KIND_CFG=$(yq  '.cluster.config // ""'      "$SCENARIO")
 PRODUCT_CHART=$(yq    '.product.chart'     "$SCENARIO")
 PRODUCT_RELEASE=$(yq  '.product.release'   "$SCENARIO")
 PRODUCT_NS=$(yq       '.product.namespace' "$SCENARIO")
+SOURCE_SCENARIO=$SCENARIO
 # Normalize product.values to array (string or list → array of paths)
 PRODUCT_VALUES_FILES=()
 while IFS= read -r vf; do
@@ -278,6 +279,25 @@ mkdir -p "$HELM_REPOSITORY_CACHE"
 RESULT="$REPORT_DIR/result.yaml"
 echo "==> Scenario:   $SCEN_ID"
 echo "==> Report dir: $REPORT_DIR"
+
+# Assertions read the scenario directly. Bind only product references, leaving
+# controller namespaces, release names and the original source path intact.
+if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  if [[ $PROVIDER != kind || $KUBE_CONTEXT != "kind-$CLUSTER_NAME" ||
+        $KEEP_CLUSTER != 1 || $KEEP_ON_FAILURE != 1 ||
+        ! $CTS_PROFILE_NAMESPACE =~ ^htm-[a-z0-9-]{1,24}-[1-9][0-9]{0,9}$ ]]; then
+    echo "INFRA_ERROR: invalid profile runner context or namespace" >&2
+    exit 2
+  fi
+  SCENARIO="$REPORT_DIR/profile-scenario.yaml"
+  yq -o=json '.' "$SOURCE_SCENARIO" | jq --arg ns "$CTS_PROFILE_NAMESPACE" '
+    .product.namespace as $old | .product.namespace = $ns |
+    ((.asserts[]?, .cluster.preinstall[]?) | select(.namespace == $old)).namespace = $ns |
+    (.asserts[]? | select((.service // "") | endswith("." + $old))).service |=
+      (rtrimstr("." + $old) + "." + $ns)
+  ' | yq -p=json -o=yaml '.' > "$SCENARIO"
+  PRODUCT_NS=$CTS_PROFILE_NAMESPACE
+fi
 
 # ---- Emit partial artifacts early so even crashed runs leave breadcrumbs ----
 # scenario.yaml (verbatim copy of input — will be rewritten with bundle-relative paths below)
@@ -496,6 +516,11 @@ _resolve_versions() {
     local item_kind
     item_kind=$(yq ".cluster.preinstall[$i].kind // \"helm\"" "$SCENARIO")
     [ "$item_kind" = "helm" ] || continue
+    # The profile owns shared releases. A scenario pin applies to standalone
+    # replay only and is not evidence of the version on the warm cluster.
+    if [[ -n ${CTS_PROFILE_NAMESPACE:-} && $(yq ".cluster.preinstall[$i].namespace" "$SCENARIO") != "$PRODUCT_NS" ]]; then
+      continue
+    fi
 
     local release version
     release=$(yq ".cluster.preinstall[$i].release" "$SCENARIO")
@@ -669,7 +694,7 @@ capture_gateway_crds_version() {
 . "$SCRIPT_DIR/lib/result-emit.sh"
 
 # Start result.yaml as we go so a crashed run still leaves breadcrumbs.
-result_init "$RESULT" "$SCEN_ID" "$SCENARIO" "$PROJECT_DIR" "$PROVIDER"
+result_init "$RESULT" "$SCEN_ID" "$SOURCE_SCENARIO" "$PROJECT_DIR" "$PROVIDER"
 
 fail() {
   local stage="$1" msg="$2"
@@ -955,11 +980,14 @@ trap 'restore_original_context' EXIT
 trap 'cleanup_on_signal' INT TERM
 write_versions_json || true
 
-echo "==> Cluster up (provider=$PROVIDER cluster=$CLUSTER_NAME)"
-# Defer context restore to run-scenario.sh so the scenario workflow never
-# races the caller's kubectl by restoring the global context prematurely.
-CTS_NO_CONTEXT_RESTORE=1 bash "$SCRIPT_DIR/cluster-up.sh" 2>&1 | tee "$LOG_DIR/cluster-up.log" \
-  || fail cluster-up "see $LOG_DIR/cluster-up.log"
+if [[ -z ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  echo "==> Cluster up (provider=$PROVIDER cluster=$CLUSTER_NAME)"
+  # Defer context restore to run-scenario.sh for the entire workflow.
+  CTS_NO_CONTEXT_RESTORE=1 bash "$SCRIPT_DIR/cluster-up.sh" 2>&1 | tee "$LOG_DIR/cluster-up.log" \
+    || fail cluster-up "see $LOG_DIR/cluster-up.log"
+else
+  echo "==> Using ready profile cluster $CLUSTER_NAME in namespace $PRODUCT_NS"
+fi
 
 # Pin all subsequent kubectl/helm operations to the scenario cluster context.
 kubectl config use-context "$KUBE_CONTEXT" >/dev/null 2>&1 \
@@ -978,6 +1006,11 @@ if [ -n "$K8S_VER" ] && [ "$K8S_VER" != "null" ] \
 fi
 
 # ---- 2. Preinstall addons --------------------------------------------------
+if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  . "$SCRIPT_DIR/lib/profile-scenario.sh"
+  profile_create_namespace
+  profile_preinstalls
+fi
 echo "==> Apply scenario preinstall"
 PROJECT_DIR="$PROJECT_DIR" bash "$SCRIPT_DIR/apply-scenario.sh" --preinstall-only "$SCENARIO" 2>&1 \
   | tee "$LOG_DIR/preinstall.log" \
@@ -1151,6 +1184,11 @@ write_applied_overrides
 capture_manifests
 
 # ---- 6. Wrap result --------------------------------------------------------
+if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  # A stuck namespace is an infrastructure failure. Never publish PASS first.
+  trap 'restore_original_context' EXIT
+  profile_delete_namespace
+fi
 result_finalize "$RESULT" "$overall" "$LOG_DIR"
 
 # ---- 7. Teardown (if KEEP_CLUSTER=0) --------------------------------------

@@ -1,0 +1,256 @@
+#!/usr/bin/env bats
+# Run the actual dispatcher, profile startup and runner against local stubs.
+
+setup() {
+  bats_require_minimum_version 1.5.0
+  DISPATCH="$BATS_TEST_DIRNAME/../dispatch-swarm.sh"
+  export PROJECT_DIR="$BATS_TEST_TMPDIR/project with spaces" LOG="$BATS_TEST_TMPDIR/calls"
+  export REPORTS_DIR="$BATS_TEST_TMPDIR/reports" PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  export WAIT_BACKOFF_SLEEP_CMD=true KUBE_CONTEXT=unrelated
+  unset CTS_SCENARIOS CTS_INCLUDE_CLOUD_NATIVE RUN_ID SUITE NUM_AGENTS CLUSTER_NAME FAIL_AT INTERRUPT
+  SCENARIOS="$PROJECT_DIR/chart-test/scenarios"
+  RUN="$REPORTS_DIR/run-Check_1"
+  mkdir -p "$PROJECT_DIR/chart" "$PROJECT_DIR/chart-test/asserts" "$SCENARIOS" "$BATS_TEST_TMPDIR/bin"
+  echo 'project: {name: local}' > "$PROJECT_DIR/helm-testgrid-matrix.yaml"
+  echo 'name: sample' > "$PROJECT_DIR/chart/Chart.yaml"
+  cat > "$PROJECT_DIR/chart-test/asserts/check.sh" <<'PROBE'
+#!/usr/bin/env bash
+set -eu
+echo "probe $NAMESPACE $KUBE_CONTEXT" >> "$LOG"
+if [[ ${INTERRUPT:-} == 1 ]]; then kill -TERM "$PPID"; exit 1; fi
+[[ "$SCENARIO" == "$1" && "$HELM_KUBECONTEXT" == "$KUBE_CONTEXT" ]]
+yq -e '
+  .product.namespace == strenv(NAMESPACE) and .asserts[0].namespace == strenv(NAMESPACE)
+  and .asserts[0].service == ("web." + strenv(NAMESPACE))
+  and .asserts[0].controller_namespace == "infra" and .product.release == "sample"
+' "$SCENARIO"
+PROBE
+  chmod +x "$PROJECT_DIR/chart-test/asserts/check.sh"
+  cat > "$BATS_TEST_TMPDIR/bin/stub" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+cmd="${0##*/} $*"
+echo "$cmd" >> "$LOG"
+if [[ $cmd == "kubectl --context "* || $cmd == "helm --kube-context "* ]]; then
+  [[ $2 == "kind-$CLUSTER_NAME" && $KUBE_CONTEXT == "$2" && $HELM_KUBECONTEXT == "$2" ]]
+fi
+if [[ -n ${FAIL_AT:-} && $cmd == *"$FAIL_AT"* ]]; then exit 9; fi
+case "$cmd" in
+  "kind create cluster "*) echo "$CLUSTER_NAME" > "$LOG.cluster" ;;
+  "kind delete cluster "*) [[ "${!#}" == "$(cat "$LOG.cluster")" ]] && : > "$LOG.cluster" ;;
+  "kind get clusters") cat "$LOG.cluster" ;;
+  "kubectl config current-context") echo original ;;
+  "kubectl "*"get crd -o name") echo customresourcedefinition.apiextensions.k8s.io/ingressroutes.traefik.io ;;
+  "kubectl "*"get crd "*) exit 1 ;;
+  "kubectl "*"get ns "*) grep -Fxq "${!#}" "$LOG.ns" ;;
+  "kubectl "*"create namespace "*"--dry-run=client"*) echo 'kind: Namespace' ;;
+  "kubectl "*"create namespace "*)
+    [[ ! -s "$LOG.ns" ]]
+    echo "${!#}" > "$LOG.ns" ;;
+  "kubectl "*"delete namespace "*)
+    [[ -s "$LOG.ns" && "$cmd" == *"delete namespace $(cat "$LOG.ns") "* ]]
+    : > "$LOG.ns" ;;
+  "kubectl "*"apply -f -") cat >/dev/null ;;
+  "kubectl "*"apply --server-side "*)
+    while [[ "$1" != -f ]]; do shift; done
+    [[ "$(yq -N '.metadata.namespace' "$2" | sort -u)" == "$(cat "$LOG.ns")" ]]
+    echo "fixture $(cat "$LOG.ns")" >> "$LOG" ;;
+  "helm "*"status traefik "*) echo '{"info":{"status":"deployed"}}' ;;
+  "helm "*"upgrade --install sample "*)
+    [[ -s "$LOG.ns" && "$cmd" == *"--namespace $(cat "$LOG.ns") "* ]] ;;
+  "helm show values "*) echo '{}' ;;
+esac
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/stub"
+  for tool in kind docker helm kubectl minikube; do ln -s stub "$BATS_TEST_TMPDIR/bin/$tool"; done
+  : > "$LOG"
+  scenario first
+}
+
+scenario() {
+  cat > "$SCENARIOS/$1.yaml" <<YAML
+id: $1
+cluster: {provider: ${2:-kind}, k8s_version: v1.36.1}
+product: {chart: ./chart, namespace: sample, release: sample, namespace_labels: {team: test}}
+asserts: [{type: check, namespace: sample, service: web.sample, controller_namespace: infra}]
+YAML
+}
+
+dispatch() {
+  run bash "$DISPATCH" "$PROJECT_DIR" all 1 run-Check_1 "$@"
+  echo "$output" >&2
+}
+
+@test "profile dispatch: validate flags before writes and preserve porcelain dry runs" {
+  dispatch --profile core --addons cilium --run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *conflict* ]]
+  dispatch --profile --run
+  [ "$status" -eq 2 ]
+  dispatch --addons
+  [ "$status" -eq 2 ]
+  dispatch --dry-run --profile vanilla --porcelain
+  [ "$status" -eq 0 ]
+  [ "$output" = "first"$'\t'"$SCENARIOS/first.yaml" ]
+  [ ! -e "$REPORTS_DIR" ]
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: write the resolved addon list even for briefs without starting kind" {
+  dispatch --profile core --addons -ingress-nginx,+traefik,traefik
+  [ "$status" -eq 0 ]
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.cluster_profile=="core" and .enabled_addons==["cert-manager","traefik"]'
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: one admitted cluster, distinct namespaces, scoped assertions and synchronous cleanup" {
+  scenario second
+  scenario third gke
+  for file in "$SCENARIOS"/*.yaml; do yq -i 'del(.cluster.k8s_version)' "$file"; done
+  dispatch --include-cloud-native --addons +traefik --run
+  [ "$status" -eq 0 ]
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.cluster_profile=="vanilla" and .enabled_addons==["traefik"]'
+  yq -e '.pass == 2 and .fail == 0 and .skip == 1 and .scenarios[2].status == "AUTHORED"' "$RUN/result.yaml"
+  [ "$(grep -c '^kind create cluster ' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^kind delete cluster ' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^helm upgrade --install traefik ' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^probe ' "$LOG")" -eq 2 ]
+  [ "$(awk '/^probe / {print $2}' "$LOG" | sort -u | wc -l)" -eq 2 ]
+  local name ctx
+  name=$(awk '/^kind create cluster/ {print $5}' "$LOG")
+  [[ $name == helm-testgrid-matrix-* && ${#name} -le 49 ]]
+  ctx="kind-$name"
+  awk '/--dry-run=server/ {ready=NR} / create namespace / && (!ready || ready>=NR) {exit 1}' "$LOG"
+  for id in first second; do
+    ns=$(yq '.product.namespace' "$RUN"/scenario-"$id"-*/artifacts/scenario.yaml)
+    [[ "$ns" =~ ^[a-z0-9][-a-z0-9]*[a-z0-9]$ && ${#ns} -le 63 && "$ns" != sample ]]
+    grep -Fx "kubectl --context $ctx create namespace $ns" "$LOG"
+    grep -Fx "kubectl --context $ctx label namespace $ns team=test" "$LOG"
+    grep -Fx "probe $ns $ctx" "$LOG"
+    grep -F "kubectl --context $ctx delete namespace $ns " "$LOG" | grep -F -- '--wait=true' | grep -F -- '--timeout='
+    [ "$(yq '.scenario_path' "$RUN"/scenario-"$id"-*/result.yaml)" = "$SCENARIOS/$id.yaml" ]
+    [ "$(yq '.product.namespace' "$SCENARIOS/$id.yaml")" = sample ]
+  done
+  [ ! -s "$LOG.ns" ]
+  [ ! -s "$LOG.cluster" ]
+}
+
+@test "profile dispatch: reuse the installed addon and scope a local raw manifest without editing inputs" {
+  cat > "$PROJECT_DIR/fixture.yaml" <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: data, namespace: sample}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: implicit}
+YAML
+  yq -i '.cluster.preinstall = [
+    {"chart":"traefik/traefik","release":"traefik","namespace":"traefik","version":"1.0.0"},
+    {"kind":"raw_manifest","path":"fixture.yaml","namespace":"sample"}
+  ]' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --addons traefik --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 1' "$RUN/result.yaml"
+  [ "$(grep -c 'upgrade --install traefik ' "$LOG")" -eq 1 ]
+  jq -e '.preinstalls == {}' "$RUN"/scenario-first-*/artifacts/versions.json
+  [ "$(yq '.cluster.preinstall[0].version' "$RUN"/scenario-first-*/artifacts/scenario.yaml)" = 1.0.0 ]
+  ns=$(awk '/^probe / {print $2}' "$LOG")
+  grep -Fx "fixture $ns" "$LOG"
+  [ "$(yq -N '.metadata.namespace' "$PROJECT_DIR/fixture.yaml")" = $'sample\nnull' ]
+  [ "$(yq -N '.metadata.namespace' "$RUN"/scenario-first-*/artifacts/fixtures/fixture.yaml)" = "$ns"$'\n'"$ns" ]
+}
+
+@test "profile dispatch: failed product install cleans its namespace and preserves the next scenario" {
+  scenario second
+  yq -i '.product.release = "broken"' "$SCENARIOS/first.yaml"
+  FAIL_AT='upgrade --install broken ' dispatch --run --profile vanilla
+  yq -e '.pass == 1 and .fail == 1 and .scenarios[0].status == "FAIL"' "$RUN/result.yaml"
+  [ "$(grep -c ' delete namespace ' "$LOG")" -eq 2 ]
+  [ "$(grep -c '^kind create cluster ' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^kind delete cluster ' "$LOG")" -eq 1 ]
+  [ ! -s "$LOG.ns" ]
+  [ ! -s "$LOG.cluster" ]
+}
+
+@test "profile dispatch: SIGTERM at an assertion records interruption and cleans up before stopping" {
+  scenario second
+  INTERRUPT=1 dispatch --profile vanilla --run
+  [ "$status" -ne 0 ]
+  yq -e '.fail == 1 and .scenarios[0].status == "INTERRUPTED"' "$RUN/result.yaml"
+  yq -e '.status == "INTERRUPTED"' "$RUN"/scenario-first-*/result.yaml
+  [ "$(grep -c ' delete namespace ' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^kind delete cluster ' "$LOG")" -eq 1 ]
+  [ ! -s "$LOG.ns" ]
+  [ ! -s "$LOG.cluster" ]
+}
+
+@test "profile dispatch: missing shared Helm dependencies fail before install and never mutate the profile" {
+  yq -i '.cluster.preinstall = [{"chart":"sample/foo","release":"foo","namespace":"shared"}]' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --run
+  yq -e '.fail == 1' "$RUN/result.yaml"
+  yq -e '.fail_stage == "preinstall"' "$RUN"/scenario-first-*/result.yaml
+  grep -F 'status foo --namespace shared' "$LOG"
+  grep -F 'delete namespace htm-' "$LOG"
+  run -1 grep -E 'upgrade --install|delete namespace shared' "$LOG"
+}
+
+@test "profile dispatch: namespace cleanup failure invalidates PASS and stops reuse" {
+  scenario second
+  FAIL_AT='delete namespace' dispatch --profile vanilla --run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *INFRA_ERROR* ]]
+  [[ "$output" != *"==> PASS"* ]]
+  yq -e '.fail == 1 and .pass == 0 and .scenarios[0].status == "FAIL"' "$RUN/result.yaml"
+  yq -e '.status == "FAIL" and .fail_stage == "namespace-cleanup"' "$RUN"/scenario-first-*/result.yaml
+  [ "$(grep -c '^probe ' "$LOG")" -eq 1 ]
+  [ ! -s "$LOG.cluster" ]
+}
+
+@test "profile dispatch: never delete a namespace that failed creation" {
+  FAIL_AT='create namespace' dispatch --profile vanilla --run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *INFRA_ERROR* ]]
+  run -1 grep -E 'delete namespace|upgrade --install sample' "$LOG"
+  [ ! -s "$LOG.cluster" ]
+}
+
+@test "profile dispatch: readiness failure aborts before product install and releases the profile once" {
+  FAIL_AT='Ready nodes' dispatch --run --profile vanilla
+  [ "$status" -eq 2 ]
+  [[ "$output" == *INFRA_ERROR* ]]
+  [ "$(grep -c '^kind delete cluster ' "$LOG")" -eq 1 ]
+  run -1 grep -E 'create namespace|upgrade --install sample' "$LOG"
+}
+
+@test "profile dispatch: failed fresh creation never deletes the preexisting cluster" {
+  FAIL_AT='kind create cluster' dispatch --run --profile vanilla
+  [ "$status" -eq 2 ]
+  [[ "$output" == *INFRA_ERROR* ]]
+  run -1 grep -E 'kind delete|create namespace' "$LOG"
+}
+
+@test "profile dispatch: an authored-only run never boots or deletes a cluster" {
+  scenario first eks
+  dispatch --include-cloud-native --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.skip == 1 and .scenarios[0].status == "AUTHORED"' "$RUN/result.yaml"
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.enabled_addons == []'
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: incompatible CNI requests fail before kind startup" {
+  yq -i '.cluster.cni.provider = "cilium"' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *CNI* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: reject incompatible local providers before starting a partial batch" {
+  scenario second k3d
+  dispatch --profile vanilla --run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *kind* ]]
+  [ ! -s "$LOG" ]
+}

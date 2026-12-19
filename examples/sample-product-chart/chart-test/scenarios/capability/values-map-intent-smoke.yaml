@@ -1,0 +1,19 @@
+id: values-map-intent-smoke
+name: "Enable ingress through the chart values map"
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample
+  intents:
+    ingress.enable: true
+    ingress.className: nginx
+asserts:
+  - {type: helm-status-deployed, release: sample, namespace: sample}
+tags: []
+category: capability
+capability: values-map-intent
+tier: capability
+mechanisms: ["capability:values-map-intent"]

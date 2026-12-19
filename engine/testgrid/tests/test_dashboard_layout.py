@@ -1,8 +1,9 @@
 """Shared page layout across the static dashboard, including the legacy index."""
 
+import re
 from pathlib import Path
 
-from testgrid.collect import Run
+from testgrid.collect import Assertion, Run, Scenario
 from testgrid.render import (
     HomeSummary,
     render_getting_started,
@@ -48,3 +49,44 @@ def test_dashboard_pages_share_navigation_and_breadcrumbs(tmp_path: Path) -> Non
             assert run.run_id in trail
         elif active_href != "home.html":
             assert 'href="home.html"' in trail
+
+
+def test_run_omits_empty_scenario_columns_and_names_them_once(tmp_path: Path) -> None:
+    run = Run(
+        run_id="sample",
+        scenarios=[
+            Scenario(id="probe", status="PASS"),
+            Scenario(id="other", cluster_provider="—", tags=["—"]),
+        ],
+    )
+    html = render_run(run, tmp_path).read_text()
+    table = html.split('<table class="standalone-table">', 1)[1].split("</table>", 1)[0]
+    assert re.findall(r"<th\b[^>]*>([^<]+)</th>", table) == ["Scenario", "Status"]
+    assert table.count("</td>") == 2
+    assert 'href="#probe"' in table and "PASS" in table
+    assert html.count("Hidden empty columns — Cluster shape, Tags, Asserts, Agent.") == 1
+    assert "Asserts show passes" not in html
+
+
+def test_scenario_columns_use_data_across_standalones_and_variants(tmp_path: Path) -> None:
+    variants = [Scenario(id=f"web-{i}", mechanisms=["addon:web"]) for i in range(3)]
+    variants[1].asserts = [Assertion(type="ready", status="FAIL")]
+    variants[1].agent = 0
+    run = Run(
+        run_id="sample",
+        scenarios=[Scenario(id="solo", cluster_addons=["dns"]), *variants],
+    )
+    html = render_run(run, tmp_path).read_text()
+    tables = re.findall(r"<table\b.*?</table>", html, re.S)
+    assert len(tables) == 2
+    for table, size in zip(tables, [1, 3], strict=True):
+        headers = re.findall(r"<th\b[^>]*>([^<]+)</th>", table)
+        assert headers == ["Scenario", "Cluster shape", "Asserts", "Status", "Agent"]
+        rows = table.split("data-status=")[1:]
+        assert len(rows) == size and all(row.count("</td>") == 4 for row in rows)
+    assert "dns" in tables[0] and ">0/1<" in tables[1] and ">0<" in tables[1]
+    assert html.count("Hidden empty columns — Tags.") == 1
+
+    variants[2].tags = ["smoke"]
+    html = render_run(run, tmp_path).read_text()
+    assert html.count(">Tags</th>") == 2 and "Hidden empty columns" not in html

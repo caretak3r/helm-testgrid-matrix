@@ -710,6 +710,23 @@ def _load_run_versions(run: Run) -> dict[str, Any] | None:
     return first
 
 
+def _empty_scenario_columns(scenarios: list[Scenario]) -> list[str]:
+    """Keep the same columns in the standalone table and all variant groups."""
+
+    def has_text(value: str | None) -> bool:
+        return value is not None and str(value).strip() not in ("", "—")
+
+    populated = {
+        "Cluster shape": any(
+            has_text(s.cluster_provider) or any(map(has_text, s.cluster_addons)) for s in scenarios
+        ),
+        "Tags": any(has_text(tag) for s in scenarios for tag in s.tags),
+        "Asserts": any(s.asserts_total for s in scenarios),
+        "Agent": any(s.agent is not None for s in scenarios),
+    }
+    return [label for label, present in populated.items() if not present]
+
+
 def render_run(run: Run, out_dir: Path) -> Path:
     env = _make_env()
     tpl = env.get_template("run.html.j2")
@@ -769,6 +786,7 @@ def render_run(run: Run, out_dir: Path) -> Path:
         mechanisms_by_category=mechanisms_by_category(run),
         variant_groups=groups,
         standalone_scenarios=standalone,
+        hidden_columns=_empty_scenario_columns(run.scenarios),
         block_for=lambda scenario: blocks[id(scenario)],
         failures=[s for s in run.scenarios if s.status == "FAIL"],
         VariantGroup=VariantGroup,

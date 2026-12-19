@@ -101,41 +101,54 @@
 <section class="matrix" aria-label="Scenario results" tabindex="0">
   <h2>Scenarios</h2>
   {% if run.scenarios %}
-  <p class="hint">Select a scenario for details. Asserts show passes out of all checks.
-  {% if variant_groups %}Group totals include all variants in this run.{% endif %}</p>
+  <p class="hint">Select a scenario for details.
+    {% if "Asserts" not in hidden_columns %} Asserts show passes out of all checks.{% endif %}
+    {% if variant_groups %} Group totals include all variants in this run.{% endif %}
+    {% if hidden_columns %}<br>Hidden empty columns — {{ hidden_columns | join(", ") }}.{% endif %}
+  </p>
   {% endif %}
 
-  {% if standalone_scenarios %}
-  <table class="standalone-table">
+  {% macro scenario_table(scenarios, variant=false) %}
+  <table class="{{ 'variant-sub-table' if variant else 'standalone-table' }}">
     <thead>
       <tr>
-        <th class="row-head">Scenario</th>
-        <th>Cluster shape</th>
-        <th>Tags</th>
-        <th>Asserts</th>
-        <th>Status</th>
-        <th>Agent</th>
+        <th class="row-head" scope="col">Scenario</th>
+        {% for label in ["Cluster shape", "Tags", "Asserts", "Status", "Agent"] if label not in hidden_columns %}
+        <th scope="col">{{ label }}</th>
+        {% endfor %}
       </tr>
     </thead>
     <tbody>
-      {% for s in standalone_scenarios %}
-      <tr data-status="{{ s.status }}"{% if s.status == "UNTESTED" and not s.asserts_total %} class="untested-row"{% endif %}>
-        <th class="row-head">
+      {% for s in scenarios %}
+      <tr data-status="{{ s.status }}"{% if variant %} class="variant-row"{% elif s.status == "UNTESTED" and not s.asserts_total %} class="untested-row"{% endif %}>
+        <th class="row-head" scope="row">
           <a href="#{{ block_for(s).anchor|urlencode }}"><code>{{ s.id }}</code></a>
           {% if s.name %}<div class="hint">{{ s.name }}</div>{% endif %}
         </th>
+        {% if "Cluster shape" not in hidden_columns %}
         <td>
           <code>{{ s.cluster_provider or '—' }}</code>
           {% if s.cluster_addons %}<div class="hint">+ {{ s.cluster_addons | join(', ') }}</div>{% endif %}
         </td>
+        {% endif %}
+        {% if "Tags" not in hidden_columns %}
         <td>{% for t in s.tags %}<code class="mech-tag">{{ t }}</code>{% endfor %}</td>
+        {% endif %}
+        {% if "Asserts" not in hidden_columns %}
         <td class="cell {{ status_class(s.status) }}">{{ s.asserts_passed }}/{{ s.asserts_total }}</td>
+        {% endif %}
         <td>{{ badge(s.status) }}</td>
+        {% if "Agent" not in hidden_columns %}
         <td>{{ s.agent if s.agent is not none else '—' }}</td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  {% endmacro %}
+
+  {% if standalone_scenarios %}
+  {{ scenario_table(standalone_scenarios) }}
   {% endif %}
 
   {# Integration groups (3+ variants of the same integration) — each is a <details> block #}
@@ -146,36 +159,7 @@
       <span class="variant-summary">{{ group.variant_count }} variants: {{ group.status_breakdown }}</span>
       <span class="group-label"><code>{{ group.category }}/{{ group.integration }}</code></span>
     </summary>
-    <table class="variant-sub-table">
-      <thead class="sr-only">
-        <tr>
-          <th class="row-head">Scenario</th>
-          <th>Cluster shape</th>
-          <th>Tags</th>
-          <th>Asserts</th>
-          <th>Status</th>
-          <th>Agent</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for s in group.scenarios %}
-        <tr class="variant-row" data-status="{{ s.status }}">
-          <th class="row-head">
-            <a href="#{{ block_for(s).anchor|urlencode }}"><code>{{ s.id }}</code></a>
-            {% if s.name %}<div class="hint">{{ s.name }}</div>{% endif %}
-          </th>
-          <td>
-            <code>{{ s.cluster_provider or '—' }}</code>
-            {% if s.cluster_addons %}<div class="hint">+ {{ s.cluster_addons | join(', ') }}</div>{% endif %}
-          </td>
-          <td>{% for t in s.tags %}<code class="mech-tag">{{ t }}</code>{% endfor %}</td>
-          <td class="cell {{ status_class(s.status) }}">{{ s.asserts_passed }}/{{ s.asserts_total }}</td>
-          <td>{{ badge(s.status) }}</td>
-          <td>{{ s.agent if s.agent is not none else '—' }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    {{ scenario_table(group.scenarios, variant=true) }}
   </details>
   {% endfor %}
 

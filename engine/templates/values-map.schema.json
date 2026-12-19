@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://helm-testgrid-matrix.dev/schemas/values-map.schema.json",
+  "title": "helm-testgrid-matrix values map",
+  "type": "object",
+  "required": ["schema_version", "intents"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "intents": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "value": { "type": ["string", "number", "boolean"] }
+        }
+      }
+    },
+    "unsupported": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["intent", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "intent": { "type": "string" },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

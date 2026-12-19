@@ -60,6 +60,11 @@
           ],
           "description": "Path to values.yaml override (or list of paths, applied in order). Relative to project root."
         },
+        "intents": {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "number", "boolean"] },
+          "description": "Resolve abstract values through chart-test/values-map.yaml before applying product.set. Unknown intents fail the run. Declared unsupported intents produce SKIP."
+        },
         "set":       {
           "type": "object",
           "additionalProperties": { "type": ["string", "number", "boolean"] },

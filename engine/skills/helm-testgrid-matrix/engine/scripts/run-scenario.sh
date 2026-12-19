@@ -65,7 +65,6 @@ ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROOT_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 ASSERTS_DIR="$ENGINE_DIR/asserts"
 
-ORIGINAL_KUBE_CONTEXT="$(kubectl config current-context 2>/dev/null || echo "")"
 restore_original_context() {
   if [ -n "${ORIGINAL_KUBE_CONTEXT:-}" ]; then
     current="$(kubectl config current-context 2>/dev/null || echo "")"
@@ -74,7 +73,6 @@ restore_original_context() {
     fi
   fi
 }
-trap 'restore_original_context' EXIT
 
 # Default cluster name satisfies ^helm-testgrid-matrix-[a-z0-9-]+$
 CLUSTER_NAME="${CLUSTER_NAME:-helm-testgrid-matrix-default}"
@@ -520,7 +518,75 @@ _resolve_versions() {
 }
 _resolve_versions || true
 
-# versions.json — capture tool versions immediately (including resolved preinstall info)
+# Resolve once, before any cluster access. Keep paths as data, including escaped
+# dots, and distinguish boolean true from the string "true" and false defaults.
+_INTENT_SET_ARGS=()
+_resolve_intents() {
+  local map_file="$PROJECT_DIR/chart-test/values-map.yaml"
+  local requested resolved name reason pairs pair overrides
+  requested=$(yq -o=json -I0 '.product.intents // {}' "$SCENARIO")
+  [ "$requested" != '{}' ] || return 0
+  if [ ! -f "$map_file" ]; then
+    echo "ERROR: scenario '$SCEN_ID' uses product.intents but $map_file does not exist" >&2
+    echo "       No cluster will be created." >&2
+    exit 1
+  fi
+
+  # Resolve the whole request before deciding to skip. A declared gap must
+  # never conceal a different intent that the chart author has not reviewed.
+  if ! resolved=$(yq -o=json '.' "$map_file" | jq -sce --argjson requested "$requested" '
+    (if length != 1 or .[0].schema_version != 1 or (.[0].intents | type) != "object"
+     then error("expected one v1 values map") else .[0] end) as $map |
+    $requested | to_entries | map(
+      .key as $name |
+      if ($map.intents | has($name)) then
+        $map.intents[$name] as $entry |
+        (if .value == true and ($entry | has("value")) then $entry.value else .value end) as $value |
+        if ($entry.path | type) != "string" or ($entry.path | test("^$|[\r\n\u0000]"))
+        then error("invalid path for " + $name)
+        elif ($value | type | IN("boolean", "number", "string") | not)
+        then error("invalid value for " + $name)
+        else {key: $entry.path, value: $value} end
+      else
+        (first($map.unsupported[]? | select(.intent == $name) | .reason) // null) as $reason |
+        if ($reason | type) == "string" and $reason != ""
+        then {intent: $name, reason: $reason} else {missing: $name} end
+      end
+    )'); then
+    echo "ERROR: cannot resolve intents using $map_file. No cluster will be created." >&2
+    exit 1
+  fi
+
+  if name=$(jq -er 'first(.[] | select(has("missing")) | .missing)' <<< "$resolved"); then
+    echo "ERROR: intent '$name' not present in values-map (never guess silently); add it to intents: or unsupported:" >&2
+    echo "       No cluster will be created." >&2
+    exit 1
+  fi
+  if name=$(jq -er 'first(.[] | select(has("intent")) | .intent)' <<< "$resolved"); then
+    reason=$(jq -r 'first(.[] | select(has("intent")) | .reason)' <<< "$resolved")
+    # The collector and aggregate CSV read scenario notes from fail_msg.
+    RESULT_NOTE="intent '$name' unsupported by this chart: $reason" \
+      _result_write "$RESULT" '.fail_msg = strenv(RESULT_NOTE) | .fail_msg style="double"' "$RESULT"
+    result_finalize "$RESULT" SKIP "$LOG_DIR"
+    echo "==> SKIP: intent '$name' declared unsupported: $reason"
+    exit 0
+  fi
+
+  pairs=$(jq -r '.[] | .key + "=" + (.value | tojson)' <<< "$resolved")
+  while IFS= read -r pair; do
+    _INTENT_SET_ARGS+=(--set-json "$pair")
+  done <<< "$pairs"
+
+  # Replay has no values map. Store the resolved paths in its product.set
+  # with the same precedence as the install command.
+  overrides=$(jq -c 'from_entries' <<< "$resolved")
+  RESOLVED_SET="$overrides" yq -i '
+    .product.set = ((strenv(RESOLVED_SET) | from_json) * (.product.set // {})) |
+    del(.product.intents)
+  ' "$ARTIFACTS_DIR/scenario.yaml"
+}
+
+# versions.json — capture tool versions (including resolved preinstall info)
 write_versions_json() {
   local _helm="" _kubectl="" _kind="" _minikube="" _k8s_server=""
   _helm=$(helm version --short 2>/dev/null | head -1 || echo "unknown")
@@ -562,7 +628,6 @@ write_versions_json() {
     '. + {preinstalls: $preinstalls}' \
     > "$ARTIFACTS_DIR/versions.json"
 }
-write_versions_json || true
 
 # Capture Gateway API CRD version as an extension key in versions.json.
 # Detects installed CRDs from gateway.networking.k8s.io and merges a
@@ -632,8 +697,8 @@ fail() {
 # helm_values = SINGLE merged map computed from:
 #   Layer 1: chart defaults (helm show values)
 #   Layer 2: product.values file(s) in order (if specified)
-#   Layer 3: product.set inline values (if specified)
-#   Precedence: set > values[N] > ... > values[0] > defaults (Helm semantics — rightmost wins in yq *)
+#   Layer 3: resolved intents, then explicit product.set overrides
+#   Precedence: set > intents > values[N] > ... > values[0] > defaults
 # raw_manifest_refs = sequence of paths from raw_manifest preinstall items
 write_applied_overrides() {
   local ao="$ARTIFACTS_DIR/applied-overrides.yaml"
@@ -668,14 +733,8 @@ write_applied_overrides() {
     done
   fi
 
-  # Layer 3: product.set inline overrides
-  local set_count
-  set_count=$(yq '.product.set // {} | length' "$SCENARIO")
-  if [ "$set_count" -gt 0 ]; then
-    yq '.product.set // {}' "$SCENARIO" > "$_tmp_set"
-  else
-    echo "{}" > "$_tmp_set"
-  fi
+  # Layer 3: use the same resolved overrides as bundle replay.
+  yq '.product.set // {}' "$ARTIFACTS_DIR/scenario.yaml" > "$_tmp_set"
 
   # Merge: set > values[N] > ... > values[0] > defaults (rightmost wins) using yq ireduce
   local merged
@@ -805,7 +864,6 @@ cleanup_on_signal() {
   fi
   exit 1
 }
-trap 'cleanup_on_signal' INT TERM
 
 # ---- 1. Bring up cluster ---------------------------------------------------
 export CLUSTER_NAME PROVIDER
@@ -884,6 +942,13 @@ validate_fixture_paths() {
   fi
 }
 validate_fixture_paths
+_resolve_intents
+
+# Both context capture and the initial server version probe need kubectl.
+ORIGINAL_KUBE_CONTEXT="$(kubectl config current-context 2>/dev/null || echo "")"
+trap 'restore_original_context' EXIT
+trap 'cleanup_on_signal' INT TERM
+write_versions_json || true
 
 echo "==> Cluster up (provider=$PROVIDER cluster=$CLUSTER_NAME)"
 # Defer context restore to run-scenario.sh so the scenario workflow never
@@ -932,6 +997,11 @@ if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
     [ -f "$vpath" ] || fail product-install "product values file missing: $vpath"
     helm_args+=(-f "$vpath")
   done
+fi
+
+# Apply resolved intents after all values files and before explicit overrides.
+if [ "${#_INTENT_SET_ARGS[@]}" -gt 0 ]; then
+  helm_args+=("${_INTENT_SET_ARGS[@]}")
 fi
 
 # --set-json overrides (keys pass through as-is, preserving escaped-dot paths;

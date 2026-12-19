@@ -21,12 +21,16 @@ import stat
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import yaml
 
 from helm_testgrid_matrix.commands.init_cmd import chart_dns_name
-from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
+from helm_testgrid_matrix.commands.project_resolve import (
+    project_config,
+    resolve_project_dir,
+    scenario_output_dir,
+)
 from testgrid.versions import load_engine_defaults, load_project_overrides, merge_configs
 
 # ── Constants ──────────────────────────────────────────────────────────────
@@ -239,11 +243,11 @@ def _now_utc_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _product_defaults(project_root: Path) -> tuple[str, str]:
+def _product_defaults(project_root: Path, config: dict[str, Any]) -> tuple[str, str]:
     """Return ``(chart, release)`` for the scenario ``product`` block.
 
     release = ``project.name`` from ``helm-testgrid-matrix.yaml`` when present;
-    chart = ``./chart`` or ``.`` depending on where ``Chart.yaml`` lives.
+    chart = v2 ``chart_dir``, otherwise infer from ``Chart.yaml``.
     Anything not found keeps the historical default (``./chart``, ``sample``).
     """
     chart, release = "./chart", "sample"
@@ -251,16 +255,11 @@ def _product_defaults(project_root: Path) -> tuple[str, str]:
         chart = "./chart"
     elif (project_root / "Chart.yaml").is_file():
         chart = "."
-    config = project_root / "helm-testgrid-matrix.yaml"
-    if config.is_file():
-        try:
-            data = yaml.safe_load(config.read_text())
-        except yaml.YAMLError:
-            data = None
-        project = data.get("project") if isinstance(data, dict) else None
-        name = project.get("name") if isinstance(project, dict) else None
-        if isinstance(name, str) and name:
-            release = name
+    chart = config.get("chart_dir", chart)
+    project = config.get("project")
+    name = project.get("name") if isinstance(project, dict) else None
+    if isinstance(name, str) and name:
+        release = name
     return chart, release
 
 
@@ -694,7 +693,8 @@ def _scaffold_integration(
     # Compute paths
     fixture_dir = chart_test_dir / "fixtures" / category
     fixture_path = fixture_dir / f"{integration}-values.yaml"
-    scenario_dir = chart_test_dir / "scenarios" / category
+    config = project_config(chart_test_dir.parent)
+    scenario_dir = scenario_output_dir(chart_test_dir.parent, config) / category
     scenario_path = scenario_dir / f"{category}-{integration}.yaml"
     smoke_dir = chart_test_dir / "assertions"
     smoke_path = smoke_dir / f"{integration}-smoke.sh"
@@ -736,8 +736,8 @@ def _scaffold_integration(
 
     # Generate content
     project_root = chart_test_dir.parent
-    chart, release = _product_defaults(project_root)
-    namespace = _product_namespace(project_root, chart_test_dir / "scenarios", chart)
+    chart, release = _product_defaults(project_root, config)
+    namespace = _product_namespace(project_root, scenario_dir.parent, chart)
     fixture_content = _generate_fixture_values(
         kind="integration",
         gate=_chart_wants_gate(project_root, chart),
@@ -814,7 +814,8 @@ def _scaffold_capability(
     # Compute paths
     fixture_dir = chart_test_dir / "fixtures" / CAPABILITY_PSEUDO_CATEGORY
     fixture_path = fixture_dir / f"{capability_name}-values.yaml"
-    scenario_dir = chart_test_dir / "scenarios" / CAPABILITY_PSEUDO_CATEGORY
+    config = project_config(chart_test_dir.parent)
+    scenario_dir = scenario_output_dir(chart_test_dir.parent, config) / CAPABILITY_PSEUDO_CATEGORY
     scenario_path = scenario_dir / f"capability-{capability_name}.yaml"
 
     # Compute relative paths for scenario YAML
@@ -855,8 +856,8 @@ def _scaffold_capability(
 
     # Generate content
     project_root = chart_test_dir.parent
-    chart, release = _product_defaults(project_root)
-    namespace = _product_namespace(project_root, chart_test_dir / "scenarios", chart)
+    chart, release = _product_defaults(project_root, config)
+    namespace = _product_namespace(project_root, scenario_dir.parent, chart)
     fixture_content = _generate_fixture_values(
         kind="capability",
         gate=_chart_wants_gate(project_root, chart),

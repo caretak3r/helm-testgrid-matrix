@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
-from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
+from helm_testgrid_matrix.commands.project_resolve import catalog_dirs, scenario_files
 
 
 def _die(msg: str, code: int = 1) -> NoReturn:
@@ -51,24 +51,6 @@ def _resolve_integrations_root(explicit: str | None = None) -> Path:
     engine_dir = this_file.parents[3]  # commands → helm_testgrid_matrix → src → testgrid
     root_dir = engine_dir.parents[1]  # testgrid → engine → root
     return root_dir / "engine" / "skills" / "helm-testgrid-matrix" / "references" / "integrations"
-
-
-def _resolve_scenarios_dir(explicit: str | None = None, project_dir: str | None = None) -> Path:
-    """Return the absolute path to the scenarios directory.
-
-    Resolution order:
-      1. *explicit* (--scenarios-dir flag, for testing)
-      2. ``CTS_SCENARIOS_DIR`` env var
-      3. ``chart-test/scenarios`` of the consumer project (see ``resolve_project_dir``)
-    """
-    if explicit:
-        return Path(explicit).resolve()
-
-    env_override = os.environ.get("CTS_SCENARIOS_DIR")
-    if env_override:
-        return Path(env_override).resolve()
-
-    return resolve_project_dir(project_dir) / "chart-test" / "scenarios"
 
 
 # ── Helpers for consumer-primer layering ──────────────────────────────────
@@ -181,47 +163,25 @@ def list_variants(
 ) -> None:
     """List scenario variant YAML paths, optionally filtered by integration name.
 
-    Searches the project's ``chart-test/scenarios/`` recursively for ``.yaml`` and ``.yml`` files.
+    Searches the configured scenario directories recursively for ``.yaml`` and ``.yml`` files.
     When *integration* is given, only files whose stem contains the integration
     name (case-insensitive) are emitted.
 
     Exits non-zero if zero variants are found.
     """
-    scn_dir = _resolve_scenarios_dir(scenarios_dir, project_dir)
-
-    _debug(f"Scenarios dir: {scn_dir}")
-    if integration:
-        _debug(f"Filtering by integration: {integration}")
-
-    if not scn_dir.is_dir():
-        _die(
-            f"ERROR: scenarios directory not found: {scn_dir}\n"
-            f"       Use --scenarios-dir to specify a custom path.",
-            code=1,
-        )
-
-    matched: list[Path] = []
-    integration_lower = integration.lower() if integration else None
-
-    for yaml_file in sorted(scn_dir.rglob("*.yaml")):
-        if not yaml_file.is_file():
-            continue
-        if integration_lower and integration_lower not in yaml_file.stem.lower():
-            continue
-        matched.append(yaml_file)
-
-    for yml_file in sorted(scn_dir.rglob("*.yml")):
-        if not yml_file.is_file():
-            continue
-        if integration_lower and integration_lower not in yml_file.stem.lower():
-            continue
-        matched.append(yml_file)
+    roots = catalog_dirs(scenarios_dir, project_dir)
+    _debug(f"Scenarios directories: {roots}")
+    matched = [
+        path
+        for path in scenario_files(roots)
+        if not integration or integration.lower() in path.stem.lower()
+    ]
 
     if not matched:
         msg = "ERROR: no scenario variants found"
         if integration:
             msg += f" matching integration '{integration}'"
-        msg += f" in {scn_dir}"
+        msg += f" in {roots[0]}"
         _die(msg, code=1)
 
     for path in matched:

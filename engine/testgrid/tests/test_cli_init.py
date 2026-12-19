@@ -195,7 +195,13 @@ def test_generated_files_have_comments_and_unchanged_content(tmp_path: Path) -> 
     assert "docs/project-config.md" in config_text
     assert "docs/scenario-authoring.md" in scenario_text
     assert yaml.safe_load(config_text) == {
-        "schema_version": 1,
+        "schema_version": 2,
+        "chart_dir": "chart",
+        "registries": [],
+        "pull_secrets": [],
+        "dependencies": [],
+        "scenario_sources": [],
+        "values_map": "chart-test/values-map.yaml",
         "project": {"name": "my-app"},
         "scenarios_dir": "chart-test/scenarios",
         "suites": {

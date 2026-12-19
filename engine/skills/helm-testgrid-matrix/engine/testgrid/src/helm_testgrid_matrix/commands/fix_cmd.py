@@ -40,7 +40,12 @@ from typing import Any, NoReturn
 import yaml
 
 from helm_testgrid_matrix.commands.dashboard_cmd import _resolve_reports_dir
-from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
+from helm_testgrid_matrix.commands.project_resolve import (
+    project_config,
+    resolve_project_dir,
+    scenario_dirs,
+    scenario_files,
+)
 from helm_testgrid_matrix.commands.verdict import (
     classify,
     is_cloud_scenario,
@@ -605,9 +610,7 @@ def resolve_scenario_path(scenario_id: str, scenarios_dir: Path) -> Path | None:
     if not scenarios_dir.is_dir():
         return None
 
-    for candidate in sorted(scenarios_dir.rglob("*.yaml")):
-        if not candidate.is_file():
-            continue
+    for candidate in scenario_files([scenarios_dir]):
         # Fast path: filename matches scenario_id
         if candidate.stem == scenario_id:
             # Verify the id field matches (for correctness)
@@ -913,7 +916,12 @@ class FixContext:
         self.reports_dir = reports_dir
         self.project_dir = project_dir.resolve()
         self.fix_prompt_data = fix_prompt_data
-        chart_rel = fix_prompt_data.get("chart_path", "chart")
+        config = project_config(self.project_dir)
+        if config.get("schema_version") == 2 and not os.environ.get("CTS_SCENARIOS_DIR"):
+            self.scenario_roots = scenario_dirs(self.project_dir, config)
+        else:
+            self.scenario_roots = [_resolve_scenarios_dir(self.project_dir)]
+        chart_rel = fix_prompt_data.get("chart_path", config.get("chart_dir", "chart"))
         if os.path.isabs(chart_rel):
             _die(
                 f"ERROR: chart_path must be relative, got absolute: {chart_rel}",
@@ -998,19 +1006,19 @@ def fix_cmd(
             resolved_scenario_path = str(candidate)
         else:
             # Case (b): bare scenario_id — resolve via scenario catalog
-            scenarios_dir = _resolve_scenarios_dir(resolved_project)
-            resolved = resolve_scenario_path(scenario_path, scenarios_dir)
-            if resolved is not None:
-                resolved_scenario_path = str(resolved)
-                _debug(f"Resolved scenario_id '{scenario_path}' → {resolved_scenario_path}")
+            for root in ctx.scenario_roots:
+                resolved = resolve_scenario_path(scenario_path, root)
+                if resolved is not None:
+                    resolved_scenario_path = str(resolved)
+                    _debug(f"Resolved scenario_id '{scenario_path}' → {resolved_scenario_path}")
+                    break
 
     if resolved_scenario_path is None:
         _die(
             f"ERROR: Cannot resolve scenario '{scenario_path}' to a file.\n"
             f"  Tried as-is: {scenario_path}\n"
             f"  Tried relative to project: {resolved_project / scenario_path}\n"
-            f"  Also searched scenario catalog under: {_resolve_scenarios_dir(resolved_project)}\n"
-            f"  The scenario YAML must exist under chart-test/scenarios/<category>/<scenario>.yaml",
+            f"  Also searched scenario catalog under: {', '.join(map(str, ctx.scenario_roots))}",
             code=22,
         )
 

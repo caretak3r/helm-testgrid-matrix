@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
-from helm_testgrid_matrix.commands.project_resolve import resolve_project_dir
+from helm_testgrid_matrix.commands.project_resolve import catalog_dirs, scenario_files
 
 
 def _die(msg: str, code: int = 1) -> NoReturn:
@@ -40,24 +40,6 @@ def _coerce_str(value: object) -> str | None:
     if isinstance(value, str):
         return value
     return str(value)
-
-
-def _resolve_scenarios_dir(explicit: str | None = None, project_dir: str | None = None) -> Path:
-    """Return the absolute path to the scenarios directory.
-
-    Resolution order:
-      1. *explicit* (--scenarios-dir flag)
-      2. ``CTS_SCENARIOS_DIR`` env var
-      3. ``chart-test/scenarios`` of the consumer project (see ``resolve_project_dir``)
-    """
-    if explicit:
-        return Path(explicit).resolve()
-
-    env_override = os.environ.get("CTS_SCENARIOS_DIR")
-    if env_override:
-        return Path(env_override).resolve()
-
-    return resolve_project_dir(project_dir) / "chart-test" / "scenarios"
 
 
 def _resolve_schema_path(explicit: str | None = None) -> Path:
@@ -143,37 +125,14 @@ def generate_pick(  # noqa: PLR0913
     )
 
     # ── find matching scenario ─────────────────────────────────────────────
-    scn_dir = _resolve_scenarios_dir(scenarios_dir, project_dir)
-    _debug(f"Scenarios dir: {scn_dir}")
-
-    if not scn_dir.is_dir():
-        _die(f"ERROR: scenarios directory not found: {scn_dir}", code=4)
-
-    # Filename pattern: {category}-{integration}-{variant}.yaml
+    roots = catalog_dirs(scenarios_dir, project_dir)
+    _debug(f"Scenarios directories: {roots}")
     prefix = f"{sel_category}-{sel_integration}-"
-
-    matches: list[Path] = []
-    for yaml_file in sorted(scn_dir.rglob("*.yaml")):
-        if not yaml_file.is_file():
-            continue
-        stem = yaml_file.stem
-        if not stem.startswith(prefix):
-            continue
-        # The variant part is everything after the prefix
-        variant_part = stem[len(prefix) :]
-        if sel_variant in variant_part:
-            matches.append(yaml_file)
-
-    # Also check .yml extension
-    for yml_file in sorted(scn_dir.rglob("*.yml")):
-        if not yml_file.is_file():
-            continue
-        stem = yml_file.stem
-        if not stem.startswith(prefix):
-            continue
-        variant_part = stem[len(prefix) :]
-        if sel_variant in variant_part:
-            matches.append(yml_file)
+    matches = [
+        path
+        for path in scenario_files(roots, missing_code=4)
+        if path.stem.startswith(prefix) and sel_variant in path.stem[len(prefix) :]
+    ]
 
     if not matches:
         _die(

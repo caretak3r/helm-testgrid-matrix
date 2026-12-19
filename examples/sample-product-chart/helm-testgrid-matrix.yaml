@@ -1,5 +1,11 @@
-schema_version: 1
+schema_version: 2
 project: { name: sample-product-chart }
+chart_dir: chart
+registries: []
+pull_secrets: []
+dependencies: []
+scenario_sources: []
+values_map: chart-test/values-map.yaml
 scenarios_dir: chart-test/scenarios
 suites:
   pr-subset:        { tag_filter: [pr-subset],        max_minutes: 15 }

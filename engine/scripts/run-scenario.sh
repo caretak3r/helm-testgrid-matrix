@@ -147,11 +147,15 @@ _validate_assert_field() {
   fi
 
   case "$value" in
-    *\"*|*"'"*|*\`*|*\$*|*\;*|*\&*|*\|*|*\<*|*\>*|*\(*|*\)*|*$'\n'*|*$'\r'*|*..*)
-      echo "ERROR: assert field '$field' contains disallowed characters: $value" >&2
-      return 1
+    *\"*|*"'"*|*\`*|*\$*|*\;*|*\&*|*\|*|*\<*|*\>*|*$'\n'*|*$'\r'*|*$'\t'*|*..*) ;;
+    # Set-based selectors are passed to kubectl as one quoted -l argument.
+    *'('*|*')'*|*','*|*'!'*|*' '*)
+      [[ "$field" == *.selector && "$value" == *[[:alnum:]]* ]] && return 0
       ;;
+    *) return 0 ;;
   esac
+  echo "ERROR: assert field '$field' contains disallowed characters: $value" >&2
+  return 1
 }
 
 validate_assert_fields() {

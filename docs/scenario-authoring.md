@@ -87,7 +87,7 @@ to find it.
 
 | Type | Fields | Passes when |
 |------|--------|-------------|
-| `pods-ready` | `namespace`, `selector?`, `timeout` | `kubectl wait --for=condition=Ready` succeeds |
+| `pods-ready` | `namespace`, `selector?`, `timeout?`, `retries?` | At least one pod matches and all matching pods are Ready |
 | `service-reachable` | `service` (`name.ns`), `port`, `path`, `expect`, `timeout` | HTTP GET from an ephemeral curl pod returns expected status |
 | `helm-status-deployed` | `release`, `namespace` | `helm status -o json` reports `info.status = deployed` |
 | `smoke-script` | `path` | Script exits 0. Receives `RELEASE`, `NAMESPACE`, `KUBECONFIG`, `PROJECT_DIR` env |
@@ -141,21 +141,30 @@ the full intake → codification flow.
 
 ### `pods-ready` fails with `0 release pods exist`
 
-The assert found no pods that match its selector. By default the selector is
-`app.kubernetes.io/instance=<release>`. The release comes from
-`product.release`, or from the `RELEASE` environment variable when it is set.
-Many charts do not set this label on their pods.
+The assert checks for pods with `app.kubernetes.io/instance=<release>`.
+The release comes from `product.release` or the `RELEASE` environment variable.
+If no pods match, the assert checks workload labels in the release
+manifest and verifies pod ownership.
 
-To use another selector, set `selector` on that assert:
+For a preinstalled component, set `selector` to its pod labels. An explicit
+selector overrides release discovery. This example selects Prometheus and
+Alertmanager pods that do not have a `paused` label.
 
 ```yaml
 asserts:
-  - { type: pods-ready, namespace: my-product, selector: "app=my-product", timeout: 5m }
+  - type: pods-ready
+    namespace: monitoring
+    selector: "app.kubernetes.io/name in (prometheus, alertmanager),!paused"
+    timeout: 5m
 ```
 
-The value is a standard Kubernetes label selector. Commas and `=` are allowed.
-The scenario loader rejects a selector that contains any of these characters:
-`"`, `'`, `` ` ``, `$`, `;`, `&`, `|`, `<`, `>`, `(`, `)`. It applies the same
-rule to the `namespace` and `release` fields of each assert.
+Only `selector` permits parentheses, commas, exclamation marks and spaces
+among the fields that the scenario loader checks. The loader still rejects
+`"`, `'`, `` ` ``, `$`, `;`, `&`, `|`, `<`, `>`, tabs, line breaks and `..`.
+
+Pod discovery and readiness share one timeout (default `5m`). If you omit
+`retries`, the assert retries until the timeout. The delay starts at one
+second and doubles up to 30 seconds. Set `retries: 0` for one attempt or
+set a positive value to limit the number of additional attempts.
 
 To find the real labels, run `kubectl get pods -n <namespace> --show-labels`.

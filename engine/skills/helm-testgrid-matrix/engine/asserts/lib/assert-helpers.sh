@@ -81,9 +81,11 @@ wait_with_backoff() {
       break
     fi
 
-    # Calculate backoff: 1s, 2s, 4s, 8s, 16s, 30s (capped)
-    local delay=$(( 1 << (attempt - 1) ))
-    [ "$delay" -gt 30 ] && delay=30
+    # Cap before shifting so long waits cannot overflow at attempt 64.
+    local delay=30
+    if [ "$attempt" -le 5 ]; then
+      delay=$(( 1 << (attempt - 1) ))
+    fi
 
     # Ensure we don't sleep past the timeout ceiling
     now=$(date +%s 2>/dev/null || printf '%s' "$SECONDS")
@@ -419,6 +421,7 @@ release_objects() {
   wanted=$(printf '%s' "$kinds" | tr '[:upper:]' '[:lower:]')
   # kubectl rejects -n <ns> for a document with another namespace, so each document
   # carries its namespace and the call has no -n.
+  # shellcheck disable=SC2016  # yq binds $d to the current document.
   docs=$(printf '%s\n' "$manifest" | WANTED="$wanted" NS="$ns" yq -o json -I0 \
     'select(.kind) | . as $d | select((env(WANTED) | split(",")) | any_c(. == ($d.kind | downcase)))
      | .metadata.namespace = (.metadata.namespace // strenv(NS))') \

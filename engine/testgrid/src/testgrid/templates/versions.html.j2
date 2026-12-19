@@ -54,6 +54,7 @@
 
   {% for section_key in section_labels if version_rows.get(section_key) %}
     {% set editable = section_key != "cni" %}
+    <div class="scroll-frame">
     <div class="versions-section table-scroll" role="region" aria-label="{{ section_labels[section_key] }}" tabindex="0">
       <h3>{{ section_labels[section_key] }}</h3>
       <table class="versions-table">
@@ -117,6 +118,7 @@
           {% endfor %}
         </tbody>
       </table>
+    </div>
     </div>
   {% endfor %}
   {% endif %}

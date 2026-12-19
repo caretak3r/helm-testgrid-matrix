@@ -50,11 +50,13 @@
 </details>
 
 {% if run.scenarios %}
-<div class="run-filters" role="group" aria-label="Filter scenarios by status">
-  <button type="button" data-filter="" aria-pressed="true" disabled>All · {{ run.scenarios|length }}</button>
-  {% for status, count in counts %}
-  <button type="button" data-filter="{{ status }}" aria-pressed="false" disabled>{{ badge(status, count) }}</button>
-  {% endfor %}
+<div class="scroll-frame">
+  <div class="run-filters" role="group" aria-label="Filter scenarios by status">
+    <button type="button" data-filter="" aria-pressed="true" disabled>All · {{ run.scenarios|length }}</button>
+    {% for status, count in counts %}
+    <button type="button" data-filter="{{ status }}" aria-pressed="false" disabled>{{ badge(status, count) }}</button>
+    {% endfor %}
+  </div>
 </div>
 {% if failures %}
 <section class="run-failures" data-status="FAIL">
@@ -98,7 +100,7 @@
 </details>
 {% endif %}
 
-<section class="matrix" aria-label="Scenario results" tabindex="0">
+<section class="scenario-results" aria-label="Scenario results">
   <h2>Scenarios</h2>
   {% if run.scenarios %}
   <p class="hint">Select a scenario for details.
@@ -149,19 +151,25 @@
   {% endmacro %}
 
   {% if standalone_scenarios %}
-  {{ scenario_table(standalone_scenarios) }}
+  <div class="scroll-frame">
+    <section class="matrix" aria-label="Standalone scenarios" tabindex="0">
+      {{ scenario_table(standalone_scenarios) }}
+    </section>
+  </div>
   {% endif %}
 
   {# Integration groups (3+ variants of the same integration) — each is a <details> block #}
   {% for group in variant_groups %}
-  <details class="integration-group matrix-details" id="{{ group.anchor }}" open>
-    <summary class="integration-header">
-      {{ badge(group.rolled_status) }}
-      <span class="variant-summary">{{ group.variant_count }} variants: {{ group.status_breakdown }}</span>
-      <span class="group-label"><code>{{ group.category }}/{{ group.integration }}</code></span>
-    </summary>
-    {{ scenario_table(group.scenarios, variant=true) }}
-  </details>
+  <div class="scroll-frame">
+    <details class="integration-group matrix-details" id="{{ group.anchor }}" open>
+      <summary class="integration-header">
+        {{ badge(group.rolled_status) }}
+        <span class="variant-summary">{{ group.variant_count }} variants: {{ group.status_breakdown }}</span>
+        <span class="group-label"><code>{{ group.category }}/{{ group.integration }}</code></span>
+      </summary>
+      {{ scenario_table(group.scenarios, variant=true) }}
+    </details>
+  </div>
   {% endfor %}
 
   {% if not standalone_scenarios and not variant_groups %}

@@ -110,6 +110,20 @@ def test_run_tables_read_status_before_the_scenario_link(tmp_path: Path) -> None
             assert row[1].get("scope") == "row" and row[1].find("a[@href]") is not None
 
 
+def test_run_scroll_cues_have_independent_frames(tmp_path: Path) -> None:
+    variants = [Scenario(id=f"web-{i}", mechanisms=["addon:web"]) for i in range(3)]
+    run = Run("sample", scenarios=[Scenario(id="solo", tags=["smoke"]), *variants])
+    html = render_run(run, tmp_path).read_text()
+    frames = re.findall(
+        r'<div class="scroll-frame">\s*<(?:div|section|details) class="([^"]+)"', html
+    )
+    assert frames == ["run-filters", "matrix", "integration-group matrix-details"]
+    # Scrolling the standalone results must not move a variant table or cover its cue.
+    assert html.index("</section>", html.index('<section class="matrix"')) < html.index(
+        '<details class="integration-group'
+    )
+
+
 def test_run_omits_empty_scenario_columns_and_names_them_once(tmp_path: Path) -> None:
     run = Run(
         run_id="sample",

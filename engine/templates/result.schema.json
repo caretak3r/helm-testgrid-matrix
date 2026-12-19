@@ -12,6 +12,7 @@
     "status": { "$ref": "#/$defs/status" },
     "started_at": { "type": "string", "format": "date-time" },
     "finished_at": { "type": "string", "format": "date-time" },
+    "duration_s": { "type": "number", "minimum": 0 },
     "log_dir": { "type": "string" },
     "fail_stage": { "type": "string" },
     "fail_msg": { "type": "string" },

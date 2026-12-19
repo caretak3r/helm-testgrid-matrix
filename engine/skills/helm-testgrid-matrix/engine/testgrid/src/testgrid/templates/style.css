@@ -592,10 +592,20 @@ main:has(> .support-matrix) { padding-bottom: 0.5rem; }
 @media (max-width: 720px) {
   :root { --gutter: 1rem; --header-height: 3.25rem; }
   .nav-toggle:not([hidden]) + .top-nav { max-width: none; }
-  .breadcrumb { gap: 0.5rem; margin: 1rem 0; }
+  .breadcrumb { flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+  .breadcrumb li:not(:last-child) { white-space: nowrap; }
   .breadcrumb li:not(:last-child)::after { margin-left: 0.5rem; }
+  /* On run pages, keep Home / Runs together and give the ID its own line. */
+  .breadcrumb li + li:not(:last-child)::after { display: none; }
+  .breadcrumb li:nth-child(3) { flex-basis: 100%; min-width: 0; }
   h1 { font-size: 1.5rem; }
   .run-failures a { grid-template-columns: minmax(0, 1fr); padding: 0.625rem 0.75rem; }
+  .failure-cause {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
   .matrix th.row-head { position: static; }
   .mechanism-rollup li {
     grid-template-columns: minmax(0, 1fr) auto;

@@ -64,6 +64,8 @@ command -v kubectl >/dev/null 2>&1 || { echo "ERROR: kubectl required" >&2; exit
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+. "$SCRIPT_DIR/lib/scenario-packs.sh"
+require_resolved_packs "$SCENARIO"
 
 # Invocation-scoped helm repo state: under run-scenario.sh these are already
 # exported; standalone runs get a private temp dir so the user's global helm

@@ -7,6 +7,34 @@ in the bundled engine (a copy of the original at
 See also `docs/scenario-authoring.md` in the canonical engine repo for
 the human-readable walk-through with examples.
 
+## Scenario packs (v2)
+
+Use `capabilities` for integrations and `configurations` for chart settings.
+Each list is optional. List the packs in the required order.
+
+```yaml
+id: secure-ingress
+product: {chart: ./chart, release: app, namespace: app}
+capabilities:
+  - ref: certificates/cert-manager
+  - ref: ingress-controllers/nginx
+configurations:
+  - ref: security-context/restricted
+asserts: []
+```
+
+Each entry has one field, `ref`. Use `category/name`. Start each part with
+a lowercase letter or digit. Use only lowercase letters, digits and hyphens.
+The deprecated v1 strings `integration` and `capability` can appear together.
+They correspond to `capabilities` and `configurations`, respectively.
+
+Without pack references, include `cluster` and at least one assertion.
+With a pack reference, you can omit `cluster` and use an empty `asserts`
+list. The schema checks the references only for syntax. The runner and
+standalone installer reject unresolved packs. To run a scenario, supply
+the cluster, preinstalls, values and assertions explicitly and remove the
+pack references.
+
 ## Provenance field (`generated_by`)
 
 Scenarios produced by this skill MUST set:

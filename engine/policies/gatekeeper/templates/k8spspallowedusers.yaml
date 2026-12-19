@@ -1,0 +1,62 @@
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8spspallowedusers
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sPSPAllowedUsers
+      validation:
+        openAPIV3Schema:
+          type: object
+          required: [runAsUser]
+          properties:
+            runAsUser:
+              type: object
+              required: [rule]
+              properties:
+                rule:
+                  type: string
+                  enum: [MustRunAsNonRoot]
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8spspallowedusers
+
+        spec := input.review.object.spec
+        workload := object.get(spec, ["jobTemplate", "spec"], spec)
+        pod := object.get(workload, ["template", "spec"], workload)
+
+        containers[c] {
+          field := ["containers", "initContainers", "ephemeralContainers"][_]
+          c := pod[field][_]
+        }
+
+        violation[{"msg": msg}] {
+          input.parameters.runAsUser.rule == "MustRunAsNonRoot"
+          pod.securityContext.runAsUser == 0
+          msg := "Pod must not set runAsUser to 0"
+        }
+
+        violation[{"msg": msg}] {
+          input.parameters.runAsUser.rule == "MustRunAsNonRoot"
+          pod.securityContext.runAsNonRoot == false
+          msg := "Pod must not disable runAsNonRoot"
+        }
+
+        violation[{"msg": msg}] {
+          input.parameters.runAsUser.rule == "MustRunAsNonRoot"
+          c := containers[_]
+          c.securityContext.runAsUser == 0
+          msg := sprintf("Container %v must not set runAsUser to 0", [c.name])
+        }
+
+        violation[{"msg": msg}] {
+          input.parameters.runAsUser.rule == "MustRunAsNonRoot"
+          c := containers[_]
+          inherited := object.get(pod, ["securityContext", "runAsNonRoot"], false)
+          object.get(c, ["securityContext", "runAsNonRoot"], inherited) != true
+          msg := sprintf("Container %v must set or inherit runAsNonRoot: true", [c.name])
+        }

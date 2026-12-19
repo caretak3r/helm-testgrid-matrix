@@ -1,0 +1,44 @@
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8sallowedrepos
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sAllowedRepos
+      validation:
+        openAPIV3Schema:
+          type: object
+          required: [repos]
+          properties:
+            repos:
+              type: array
+              minItems: 1
+              items:
+                type: string
+                pattern: '^([^/]+/)+$'
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8sallowedrepos
+
+        spec := input.review.object.spec
+        workload := object.get(spec, ["jobTemplate", "spec"], spec)
+        pod := object.get(workload, ["template", "spec"], workload)
+
+        containers[c] {
+          field := ["containers", "initContainers", "ephemeralContainers"][_]
+          c := pod[field][_]
+        }
+
+        approved(image) {
+          startswith(image, input.parameters.repos[_])
+        }
+
+        violation[{"msg": msg}] {
+          c := containers[_]
+          not approved(c.image)
+          msg := sprintf("Container %v uses an unapproved image repository: %v", [c.name, c.image])
+        }

@@ -1,0 +1,58 @@
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8spspcapabilities
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sPSPCapabilities
+      validation:
+        openAPIV3Schema:
+          type: object
+          required: [allowedCapabilities, requiredDropCapabilities]
+          properties:
+            allowedCapabilities:
+              type: array
+              items:
+                type: string
+            requiredDropCapabilities:
+              type: array
+              items:
+                type: string
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8spspcapabilities
+
+        spec := input.review.object.spec
+        workload := object.get(spec, ["jobTemplate", "spec"], spec)
+        pod := object.get(workload, ["template", "spec"], workload)
+
+        containers[c] {
+          field := ["containers", "initContainers", "ephemeralContainers"][_]
+          c := pod[field][_]
+        }
+
+        allowed(cap) {
+          input.parameters.allowedCapabilities[_] == cap
+        }
+
+        dropped(c, cap) {
+          c.securityContext.capabilities.drop[_] == cap
+        }
+
+        violation[{"msg": msg}] {
+          c := containers[_]
+          cap := c.securityContext.capabilities.add[_]
+          not allowed(cap)
+          msg := sprintf("Container %v must not add capability %v", [c.name, cap])
+        }
+
+        violation[{"msg": msg}] {
+          c := containers[_]
+          cap := input.parameters.requiredDropCapabilities[_]
+          not dropped(c, cap)
+          msg := sprintf("Container %v must drop capability %v", [c.name, cap])
+        }

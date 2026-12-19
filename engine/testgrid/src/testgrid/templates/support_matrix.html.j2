@@ -13,10 +13,10 @@
 {% endmacro %}
 
 {% block content %}
-{% if rows %}
+{% if matrix and matrix.rows %}
 <section class="support-matrix" aria-label="Scenario coverage">
   <div class="sm-toolbar">
-    {{ catalog_summary(matrix, show_counts=false) }}
+    {{ catalog_summary(matrix, show_all_counts=false) }}
     <div class="sm-filters" role="search" aria-label="Filter scenarios" hidden>
       <input id="sm-search" type="search" aria-label="Search scenarios" placeholder="Search scenarios">
       <select id="sm-status" aria-label="Latest status">
@@ -68,11 +68,16 @@
         </tr>
       </thead>
       <tbody>
+        {% set labels = {"current": "Failing now", "historical": "Failed in a shown run", "other": "Other scenarios"} %}
+        {% for group, rows in groups.items() %}
         {% for entry, status in rows %}
         <tr class="sm-row{% if entry.is_authored_only %} authored-row{% endif %}"
-            data-integration="{{ entry.integration_key }}"
+            data-group="{{ group }}" data-integration="{{ entry.integration_key }}"
             data-scenario-id="{{ entry.scenario_id }}" data-status="{{ status }}" data-tier="{{ entry.tier or '' }}">
           <th scope="row" class="row-head">
+            {% if loop.first and (groups.current or groups.historical) %}
+            <strong class="sm-group">{{ labels[group] }}</strong>
+            {% endif %}
             <details>
               <summary title="{{ entry.scenario_id }}">{{ entry.name or entry.scenario_id }}</summary>
               <div class="sm-info">
@@ -103,6 +108,7 @@
           {% endfor %}
         </tr>
         {% endfor %}
+        {% endfor %}
       </tbody>
     </table>
   </div>
@@ -121,6 +127,19 @@
     row, text: [row.querySelector('summary').textContent, row.dataset.scenarioId,
                 row.querySelector('.sm-info span').textContent].join(' ').toLowerCase()
   }));
+  const headings = Array.from(body.querySelectorAll('.sm-group'), label => ({
+    label, group: label.closest('tr').dataset.group
+  }));
+  // A filter can hide the row that carried a label in the static page.
+  function placeHeadings() {
+    for (const {label, group} of headings) {
+      label.remove();
+      if (sort.value === 'failures') {
+        const first = rows.find(({row}) => !row.hidden && row.dataset.group === group);
+        first?.row.cells[0].prepend(label);
+      }
+    }
+  }
   const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   const byId = (a, b) => compare(a.dataset.scenarioId, b.dataset.scenarioId);
   function sortRows() {
@@ -131,7 +150,7 @@
       ordered.sort(byId);
     }
     body.append(...ordered);
-    grid.scrollTop = 0;
+    filter();
   }
   function filter() {
     const query = search.value.trim().toLowerCase();
@@ -141,6 +160,7 @@
                    (tier.value && tier.value !== row.dataset.tier) || !text.includes(query);
       if (!row.hidden) visible++;
     }
+    placeHeadings();
     filters.querySelector('output').textContent = visible + ' of ' + rows.length;
     document.getElementById('sm-empty').hidden = visible !== 0;
     grid.scrollTop = 0;
@@ -153,12 +173,11 @@
     search.value = status.value = tier.value = '';
     sort.value = 'failures';
     sortRows();
-    filter();
     search.focus();
   });
   filters.hidden = false;
-  if (sort.value !== 'failures') sortRows();
-  filter();
+  if (sort.value === 'failures') filter();
+  else sortRows();
 })();
 </script>
 {% else %}

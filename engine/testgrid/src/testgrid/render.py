@@ -1417,20 +1417,27 @@ def render_matrix_page(matrix: MatrixView | None, runs: list[Run], out_dir: Path
             }
         )
 
-    def failure_priority(row: tuple[SupportMatrixEntry, str]) -> int:
-        # Keep catalog order for ties. Authored-only cells never display a stored FAIL.
+    groups: dict[str, list[tuple[SupportMatrixEntry, str]]] = {
+        "current": [],
+        "historical": [],
+        "other": [],
+    }
+    for row in matrix.rows if matrix else []:
         entry, status = row
         if status == "FAIL":
-            return -1
-        if entry.is_authored_only:
-            return len(history)
-        return recent_failures.get(entry.scenario_id, len(history))
+            groups["current"].append(row)
+        elif not entry.is_authored_only and entry.scenario_id in recent_failures:
+            groups["historical"].append(row)
+        else:
+            groups["other"].append(row)
+    # Keep catalog order for ties within the same run.
+    groups["historical"].sort(key=lambda row: recent_failures[row[0].scenario_id])
 
     env = _make_env()
     tpl = env.get_template("support_matrix.html.j2")
     html = tpl.render(
         matrix=matrix,
-        rows=sorted(matrix.rows, key=failure_priority) if matrix else [],
+        groups=groups,
         history=history,
         legend_statuses=tuple(STATUS_CSS),
         latest_failures=latest_failures,

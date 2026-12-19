@@ -40,6 +40,35 @@ def test_matrix_compares_runs_and_sorts_by_latest_failure(tmp_path: Path) -> Non
     assert 'type="search"' in html and 'value="NOT RUN"' in html and 'value="FAIL"' in html
 
 
+def test_matrix_labels_current_and_historical_failures_separately(tmp_path: Path) -> None:
+    category = tmp_path / "scenarios/network"
+    category.mkdir(parents=True)
+    for sid in ("broken", "recovered", "clean"):
+        (category / f"{sid}.yaml").write_text(f"id: {sid}\n")
+    older = Run(run_id="run-1", scenarios=[Scenario("recovered", status="FAIL")])
+    latest = Run(
+        run_id="run-2",
+        scenarios=[
+            Scenario("broken", status="FAIL"),
+            Scenario("recovered", status="PASS"),
+            Scenario("clean", status="PASS"),
+        ],
+    )
+
+    html = render_support_matrix(category.parent, None, [older, latest], tmp_path).read_text()
+    summary = html.split('class="support-matrix-summary"', 1)[1].split("</div>", 1)[0]
+    assert "Failing now: 1" in summary
+    body = html.split("<tbody>")[1].split("</tbody>")[0]
+    assert (
+        body.index(">Failing now<")
+        < body.index('title="broken"')
+        < body.index(">Failed in a shown run<")
+        < body.index('title="recovered"')
+        < body.index(">Other scenarios<")
+        < body.index('title="clean"')
+    )
+
+
 def test_matrix_prioritizes_latest_then_most_recent_visible_failures(tmp_path: Path) -> None:
     category = tmp_path / "scenarios/network"
     category.mkdir(parents=True)

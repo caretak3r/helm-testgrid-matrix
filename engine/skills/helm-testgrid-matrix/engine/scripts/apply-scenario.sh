@@ -319,6 +319,11 @@ apply_helm() {
   fi
 }
 
+if [ "$PREINSTALL_ONLY" -eq 0 ]; then
+  . "$SCRIPT_DIR/lib/product-namespace.sh"
+  PRODUCT_NS_LABELS=$(product_namespace_labels "$SCENARIO")
+fi
+
 count=$(yq '.cluster.preinstall // [] | length' "$SCENARIO")
 if [ "$count" -eq 0 ]; then
   echo "==> No preinstall items; skipping addon phase"
@@ -388,12 +393,17 @@ fi
 echo "==> Chart:  $PRODUCT_CHART (resolved: $PCHART)"
 echo "==> Release: $PRODUCT_RELEASE in ns/$PRODUCT_NS"
 
-# Ensure product namespace exists
-kubectl_ctx get ns "$PRODUCT_NS" >/dev/null 2>&1 || kubectl_ctx create ns "$PRODUCT_NS" >/dev/null
+ensure_product_namespace "$PRODUCT_NS" "$PRODUCT_NS_LABELS" || {
+  echo "ERROR: failed to prepare product namespace '$PRODUCT_NS'" >&2
+  exit 1
+}
 
 command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 
-helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS" --create-namespace --wait --timeout 5m)
+helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+# Do not let Helm recreate a labeled namespace without its policy.
+[ -n "$PRODUCT_NS_LABELS" ] || helm_args+=(--create-namespace)
+helm_args+=(--wait --timeout 5m)
 
 # Handle product.values files
 if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then

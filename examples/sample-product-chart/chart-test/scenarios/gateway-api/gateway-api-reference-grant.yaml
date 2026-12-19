@@ -1,0 +1,47 @@
+---
+id: gateway-api-reference-grant
+name: "NGINX Gateway Fabric requires a cross-namespace ReferenceGrant"
+description: >-
+  Route from grant-edge to the catalog Service in sample-grant.
+  Check denial before the grant, the exact product response after the grant
+  and denial after revocation.
+category: gateway-api
+integration: nginx-gateway-fabric
+tier: live
+tags: [nightly]
+mechanisms: ["addon:nginx-gateway-fabric", "gateway-api:nginx"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  helm_timeout: 10m
+  preinstall:
+    - kind: raw_manifest
+      path: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
+    - kind: helm
+      chart: oci://ghcr.io/nginx/charts/nginx-gateway-fabric
+      version: 2.9.2
+      release: ngf
+      namespace: nginx-gateway
+      values: chart-test/fixtures/gateway-api/nginx-gateway-fabric-values.yaml
+      wait: helm-deployed
+      wait_timeout: 5m
+    - kind: raw_manifest
+      path: chart-test/fixtures/gateway-api/reference-grant-route.yaml
+      namespace: grant-edge
+product:
+  chart: integration-charts/nginx-gateway-fabric
+  release: sample
+  namespace: sample-grant
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample-grant
+  - type: pods-ready
+    namespace: nginx-gateway
+    selector: helm-testgrid-matrix/role=ngf-control-plane
+  - type: pods-ready
+    namespace: sample-grant
+    selector: app.kubernetes.io/instance=sample
+  - type: smoke-script
+    name: reference-grant
+    path: chart-test/assertions/gateway-api-reference-grant.sh

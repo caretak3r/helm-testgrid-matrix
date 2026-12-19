@@ -1,0 +1,60 @@
+# AUTHORED ONLY — use a general-purpose Autopilot cluster for manual review.
+---
+id: cloud-native-gke-autopilot
+name: "GKE Autopilot general-purpose workload"
+description: >-
+  Render a non-root workload with explicit requests and equal limits.
+  On GKE Autopilot, compare the admitted Pod with the rendered template
+  for resource adjustments and check readiness.
+labels:
+  customer: any
+  profile: gke
+  helm-testgrid-matrix/target-k8s-version: gke-1.30
+cluster:
+  provider: gke
+  k8s_version: "1.30"
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample-autopilot
+  values: chart-test/fixtures/cloud-native/gke/autopilot-values.yaml
+asserts:
+  - type: resources-present
+    namespace: sample-autopilot
+    source: rendered
+    expect_present: true
+    requests:
+      cpu: 500m
+      memory: 1Gi
+      ephemeral-storage: 1Gi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+      ephemeral-storage: 1Gi
+  - type: security-context
+    namespace: sample-autopilot
+    source: rendered
+    expect_present: true
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 101
+      seccompProfile.type: RuntimeDefault
+    containerSecurityContext:
+      privileged: false
+      allowPrivilegeEscalation: false
+      capabilities.drop: ALL
+  - type: host-network
+    namespace: sample-autopilot
+    source: rendered
+    expect_present: false
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample-autopilot
+  - type: pods-ready
+    namespace: sample-autopilot
+    selector: app=sample
+tags: [cloud-native]
+mechanisms: ['cloud:gke', 'compute:autopilot', 'policy:pss-restricted']
+category: cloud-native
+tier: authored-only
+integration: gke-autopilot

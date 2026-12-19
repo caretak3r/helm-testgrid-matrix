@@ -1,0 +1,16 @@
+---
+# The probe creates this grant only after it confirms RefNotPermitted.
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata:
+  name: allow-product
+  namespace: sample-grant
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: grant-edge
+  to:
+    - group: ""
+      kind: Service
+      name: sample-catalog-api

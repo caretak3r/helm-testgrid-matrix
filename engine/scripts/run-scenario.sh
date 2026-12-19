@@ -180,6 +180,8 @@ validate_assert_fields() {
 }
 
 validate_assert_fields
+. "$SCRIPT_DIR/lib/product-namespace.sh"
+PRODUCT_NS_LABELS=$(product_namespace_labels "$SCENARIO")
 
 # ---- Cilium CNI config ----
 CNI_PROVIDER=$(yq      '.cluster.cni.provider // ""'               "$SCENARIO")
@@ -986,14 +988,18 @@ capture_gateway_crds_version || true
 
 # ---- 3. Install product chart ---------------------------------------------
 echo "==> Install product chart: $PRODUCT_RELEASE ($PRODUCT_CHART)"
-kubectl_ctx get ns "$PRODUCT_NS" >/dev/null 2>&1 || kubectl_ctx create ns "$PRODUCT_NS" >/dev/null
+ensure_product_namespace "$PRODUCT_NS" "$PRODUCT_NS_LABELS" \
+  || fail product-install "failed to prepare product namespace '$PRODUCT_NS'"
 
 PCHART="$(resolve_path "$PRODUCT_CHART")"
 [ -e "$PCHART" ] || [[ "$PRODUCT_CHART" == oci://* ]] || [[ "$PRODUCT_CHART" == *://* ]] \
   || fail product-install "chart not found at $PCHART (and not an OCI/URL ref)"
 
 HELM_TIMEOUT=$(yq '.cluster.helm_timeout // "5m"' "$SCENARIO")
-helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS" --create-namespace --wait --timeout "$HELM_TIMEOUT")
+helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+# Do not let Helm recreate a labeled namespace without its policy.
+[ -n "$PRODUCT_NS_LABELS" ] || helm_args+=(--create-namespace)
+helm_args+=(--wait --timeout "$HELM_TIMEOUT")
 if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
   for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
     vpath="$(resolve_path "$vfile")"

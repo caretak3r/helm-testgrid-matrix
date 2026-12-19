@@ -1,0 +1,50 @@
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: gke-autopilot-resources
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-equal-limits
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [sample-autopilot]
+      validate:
+        message: >-
+          Set positive CPU, memory and ephemeral-storage requests and equal limits
+          for every application and init container.
+        foreach:
+          - list: request.object.spec.[containers, initContainers][]
+            deny:
+              conditions:
+                any:
+                  # A missing field counts as zero. Subtract quantities so that
+                  # equivalent spellings such as 1Gi and 1024Mi compare equal.
+                  - key: >-
+                      {{ to_string(element.resources.requests.cpu || '0') }}
+                    operator: LessThanOrEquals
+                    value: "0"
+                  - key: >-
+                      {{ subtract(to_string(element.resources.requests.cpu || '0'), to_string(element.resources.limits.cpu || '0')) }}
+                    operator: NotEquals
+                    value: "0"
+                  - key: >-
+                      {{ to_string(element.resources.requests.memory || '0') }}
+                    operator: LessThanOrEquals
+                    value: "0"
+                  - key: >-
+                      {{ subtract(to_string(element.resources.requests.memory || '0'), to_string(element.resources.limits.memory || '0')) }}
+                    operator: NotEquals
+                    value: "0"
+                  - key: >-
+                      {{ to_string(element.resources.requests."ephemeral-storage" || '0') }}
+                    operator: LessThanOrEquals
+                    value: "0"
+                  - key: >-
+                      {{ subtract(to_string(element.resources.requests."ephemeral-storage" || '0'), to_string(element.resources.limits."ephemeral-storage" || '0')) }}
+                    operator: NotEquals
+                    value: "0"

@@ -1,0 +1,40 @@
+---
+id: security-psa-restricted
+name: "Pod Security Admission with a read-only root filesystem"
+description: >-
+  Install one ledger-api Pod in a dedicated Restricted namespace.
+  Check that admission rejects a noncompliant Pod in a server dry run.
+  Write a new file to the emptyDir and retrieve it through the Service.
+category: security
+integration: pod-security-admission
+tier: live
+tags: [nightly]
+mechanisms: ["admission:restricted", "volume:emptyDir"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+product:
+  # The default ledger-api chart serves /www from an emptyDir. It needs no ESO.
+  chart: integration-charts/external-secrets
+  release: ledger-api
+  namespace: sample-restricted
+  namespace_labels:
+    pod-security.kubernetes.io/enforce: restricted
+asserts:
+  - type: security-context
+    namespace: sample-restricted
+    source: rendered
+    expect_present: true
+    podSecurityContext:
+      runAsNonRoot: true
+      seccompProfile.type: RuntimeDefault
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities.drop[0]: ALL
+  - type: pods-ready
+    namespace: sample-restricted
+    selector: app.kubernetes.io/instance=ledger-api
+  - type: smoke-script
+    name: restricted-emptydir-http
+    path: chart-test/assertions/psa-restricted.sh

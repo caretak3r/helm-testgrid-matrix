@@ -12,16 +12,18 @@ The engine ships two ready-to-copy GitHub Actions workflow templates:
 Your chart repository must contain these items:
 
 - `helm-testgrid-matrix.yaml` at the repository root.
-- Scenarios under `chart-test/scenarios/`.
-- At least one scenario tagged `pr-subset`. The PR template runs it.
-- At least one scenario tagged `nightly`. The nightly template runs it.
-- The chart at `chart/` or at the repository root.
+- A local scenario for each [suite filter](spec.md#suite-selection).
+  By default, the PR suite selects `pr-subset` and the nightly suite
+  selects `nightly`. One scenario can carry both tags.
+- A chart at the path specified by each scenario.
 
-To create these items, run `helm-testgrid-matrix init` in the repository root.
+To scaffold the config and a minimal scenario for an existing chart, run
+`helm-testgrid-matrix init` in the repository root.
 
 The nightly template checks out the `main` branch. If your default branch has another name,
 change `ref: main` in `github-nightly.yml`. The PR template runs on any pull request that changes `chart/**` or `chart-test/**`.
-If your chart is at the repository root, edit the `paths` list in `github-pr.yml`.
+If your chart or test inputs live elsewhere, add their paths to the
+`paths` list in `github-pr.yml`.
 
 If you only need a one-time answer for your chart, use the single-command `check` path.
 See [byo-chart-check.md](byo-chart-check.md).
@@ -42,12 +44,11 @@ See [byo-chart-check.md](byo-chart-check.md).
 
 ## How the CI runner differs from local
 
-Locally, `make swarm` writes briefs for interactive agents. In CI the
-templates pass `--run` to `dispatch-swarm.sh`, which executes every matched
-scenario itself on fresh kind clusters and writes per-scenario `result.yaml`
-under `$REPORTS_DIR/$RUN_ID/`; `aggregate.sh` then enforces the strict exit
-contract (CSV + dashboard + non-zero exit on any unexpected non-green
-status; see [When to fail the CI job](#when-to-fail-the-ci-job)).
+`make swarm` writes briefs for agents. The templates instead run
+`dispatch-swarm.sh --run`. The dispatcher executes local scenarios
+sequentially and writes results under `$REPORTS_DIR/$RUN_ID/`. The
+templates install kind and exclude cloud providers by default. They then
+call `aggregate.sh` in the same step to [gate the job](#when-to-fail-the-ci-job).
 
 ## Job summary
 
@@ -58,11 +59,11 @@ If the engine wrote no `result.yaml`, the summary says so. The step never change
 
 ## Publishing the dashboard
 
-`github-nightly.yml` uses `peaceiris/actions-gh-pages@v4` (pinned by commit
-SHA in the template) to push the generated dashboard to the `gh-pages`
-branch with `keep_files: true`, so every nightly's dashboard stays
-available under
-`https://<org>.github.io/<repo>/run-<id>/`.
+On success, `github-nightly.yml` publishes the generated dashboard to the
+`gh-pages` branch with `keep_files: true`. With Pages configured for that
+branch, a published run is available at
+`https://<org>.github.io/<repo>/<run-id>/`. The run ID includes the `run-` prefix.
+The report upload step also runs after failure.
 
 The PR template uploads dashboards as workflow artifacts only (no
 public publishing) — comment a link to the artifact from PR-bot if
@@ -93,21 +94,20 @@ printed.
 
 ## Secrets
 
-Scenarios are checked into source — never put credentials there.
-Two patterns:
+Keep credentials out of scenarios and fixtures, including values files
+that CI generates. The runner copies `product.values` into the artifact
+bundle. The dashboard can publish these files with the run.
 
-- **Fixtures from secrets**: have CI write a values-override file from
-  a secret before dispatch. The scenario references that file via
-  `product.values`.
-- **`--set` in scenario**: for non-secret overrides (image tags,
-  feature flags) — keep them in the scenario YAML itself.
+Use `product.set` for non-secret overrides such as image tags. If the chart
+can reference an existing Secret, supply only its name. Check the reports
+before you enable publication.
 
 ## When to fail the CI job
 
-`aggregate.sh` is the gate. It writes the CSV and dashboard, then exits
-non-zero if any scenario not tagged `expected-fail` has a failing result. The
-shipped `github-pr.yml` / `github-nightly.yml` templates end on `aggregate.sh`,
-so a failing scenario fails the job with no extra wiring.
+`aggregate.sh` enforces the [strict exit contract](spec.md#strict-ci-exit-contract).
+It writes the CSV and lessons, attempts a dashboard refresh and exits 1
+for unexpected failing rows. Both templates propagate that exit code.
+Summary and artifact steps still run after a failure.
 
 These fail the job:
 
@@ -123,12 +123,13 @@ These fail the job:
 These pass:
 
 - `PASS`, `SKIP`.
-- `AUTHORED` on a `gke`, `eks` or `aks` scenario. These are authored only and
-  never executed; `dispatch-swarm.sh --run` records them without a cluster.
+- `AUTHORED` on a `gke`, `eks` or `aks` scenario. Dispatch records these
+  without a cluster only when explicitly included with `--include-cloud-native`.
 
-`dispatch-swarm.sh --run` itself exits 0 when scenarios fail. Its run-level
-`result.yaml` counts them in `fail:`, and a scenario that leaves no
-`result.yaml` is recorded `FAIL`, never `PASS`.
+`dispatch-swarm.sh --run` can exit 0 when scenarios fail. If a runner leaves
+no result, dispatch counts a failure in its run summary. Aggregation reads
+the individual results and the snapshot. It reports that missing result
+as `UNTESTED`.
 
 To exempt a transitional scenario you haven't fixed yet, tag it `expected-fail`
 in its scenario YAML:
@@ -137,12 +138,14 @@ in its scenario YAML:
 tags: [pr-subset, expected-fail]
 ```
 
-A failing result on an `expected-fail` scenario is reported but does not fail
-the job; every other failing result still does.
+The row remains visible. The exemption applies to the whole scenario ID,
+including missing results. Remove the tag after the fix. Use the tag even
+though the aggregator can also read `expected: fail` from a snapshot.
+The scenario schema rejects that field and dispatch does not copy it.
 
 Two environment switches on the aggregate step relax the gate:
 
-- `CTS_AGGREGATE_STRICT=0`: report only. Every result is shown and the job
-  never fails.
+- `CTS_AGGREGATE_STRICT=0` makes scenario statuses report-only.
+  Input errors and other workflow steps can still fail the job.
 - `CTS_AGGREGATE_STRICT_UNTESTED=0`: for a deliberate subset rerun. `UNTESTED`
   scenarios are still listed but do not fail the job.

@@ -1,15 +1,11 @@
 # Spec: Universal Chart Matrix Testing — Gap Analysis & Required Changes
 
-> **⚠ Spec status (2026-11-29, interim until the ayf.3 rewrite):** written
-> against a mid-2026 snapshot. Since then: G3/G4 strictness + the WS3
-> promotion list are DELIVERED (31 registered assert types incl. 8 L3
-> behavioral — `engine/asserts/registry.yaml`, o0g.* beads); SKIP is a
-> first-class status end-to-end; counts have drifted (scenarios 129→156,
-> tests — see README). Still open: WS1 (schema v2/packs — bead 3dn), WS2
-> (values-map — bead 8w3), WS4, WS5, WS7. Treat §4-WS3 and §3-G3/G4 as
-> historical record, not work to pick up.
+> **Deprecated.** Use the [current specification](spec.md) and its
+> [WS1–WS7 delivery table](spec.md#delivery-status). This gap analysis
+> preserves the June 2026 design. The counts, gaps and example commands
+> below describe that proposal. Some examples still require implementation.
 
-Status: DRAFT (gap analysis, 2026-06-10)
+Original draft · 2026-06-10
 Scope: what must change so **anyone** can point this framework at **their**
 Helm chart and test the capability/configuration matrix under strict, real
 test conditions, driven as a portable LLM skill.

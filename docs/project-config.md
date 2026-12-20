@@ -87,17 +87,20 @@ list holds at least one tag from `tag_filter`. The suite name is only a lookup
 key. It is not a tag.
 
 If the suite is not defined, or `tag_filter` is empty, the run stops with
-`suite '<name>' not defined or has empty tag_filter`. `test` exits with 1. The
-suite name `all` needs no entry for `run`. It selects every scenario file.
-`test` has no `all` suite. Omit `--suite` to run every scenario.
+`suite '<name>' not defined or has empty tag_filter`. `test` exits with 1.
+Use `run --suite all` to prepare briefs without a tag filter. Dispatch
+excludes authored-only and cloud scenarios from that selection by default.
+For direct execution, omit `--suite` from `test` to select all scenarios.
+See the [execution paths](spec.md#component-map).
 
 ### Missing config file
 
-If the file is absent, `dispatch-swarm.sh` stops with
-`no helm-testgrid-matrix.yaml at <path>`. `test --suite` with no file stops with
-the suite error above. If the project has the old name
-`chart-test-swarm.yaml`, rename it. The `--integration` and `--all` options of
-`run` use the default scenarios directory when the file is absent.
+If automatic project discovery fails, `run` and `test` exit with 2.
+An explicit project directory bypasses discovery. In that case, `run`
+can find files in the default scenarios directory, but dispatch still
+requires `helm-testgrid-matrix.yaml`. Without it, `test --suite` cannot
+resolve a tag filter. Rename a legacy `chart-test-swarm.yaml` or run
+`helm-testgrid-matrix init`.
 
 ## Example
 

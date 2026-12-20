@@ -1,13 +1,38 @@
 # Phase 2 plan — deferred from MVP
 
-Context: MVP (Phases 1–5) landed kind/k3d + functional pass/fail + dashboard
-+ CI templates + docs. Everything below was deliberately scoped out so we
-could ship the engine. Schema and code were designed with these in mind —
-each item lists the extension point that's already there.
+> **Deprecated.** Use the [current specification](spec.md) for engine
+> behavior. The status lines below reflect the code on 2026-12-19.
+> The proposals and effort estimates preserve the original plan.
+
+## What v2 delivered
+
+- The [generative skill](../engine/skills/helm-testgrid-matrix/SKILL.md)
+  checks feasibility, generates a scenario and runs it.
+  [Chart introspection](../engine/skills/helm-testgrid-matrix/scripts/introspect-chart.sh)
+  uses template and values heuristics to identify candidates.
+- The first six integration primers covered cert-manager, Traefik, Gateway
+  API, OPA Gatekeeper, Istio ingress and the Istio service mesh. The
+  [primer library](../engine/skills/helm-testgrid-matrix/references/integrations/)
+  has since expanded.
+- The skill bundles the engine. Maintainers use
+  [sync-engine.sh](../engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh)
+  to refresh it. The skill needs no `ENGINE_REPO` setting. The consumer
+  CI templates still use that setting to select a checkout.
+- `REPORTS_DIR` overrides the reports root for `dispatch-swarm.sh`,
+  `aggregate.sh` and `build-dashboard.sh`. The standalone scenario
+  runner also accepts it.
+- The [scenario schema](../engine/templates/scenario.schema.json) supports
+  `generated_by` for provenance. The dashboard
+  [collector](../engine/testgrid/src/testgrid/collect.py) uses the renamed
+  `Scenario` dataclass.
+- The [sample chart](../examples/sample-product-chart/) shipped with five
+  hand-authored scenarios. They covered a minimal install, cert-manager,
+  an internal PostgreSQL subchart and two customer setups.
 
 ## 1. Cloud cluster providers (EKS / GKE / AKS / vcluster)
 
-> **Status (2026-11-29):** LIVE — still open. `engine/scripts/cluster-up.sh` skips cloud providers (authored-only).
+> **Deferred.** EKS, GKE and AKS support authored scenarios only.
+> The schema also accepts `vcluster`, but the engine has no provisioner for it.
 
 **Why it matters.** Most customer support escalations involve cloud-managed
 quirks — LoadBalancer behaviour, CSI drivers, IAM-bound service accounts,
@@ -15,7 +40,7 @@ node-level eviction differences. Local kind cannot simulate these.
 
 **Extension point already in place.** `engine/templates/scenario.schema.json`
 already accepts `provider: eks|gke|aks|vcluster`. `engine/scripts/cluster-up.sh`
-has a `case` that errors on these — replace with real provisioners.
+skips the three cloud providers and rejects `vcluster` as unknown.
 
 **Work**:
 - `engine/scripts/providers/eks.sh` — wraps `eksctl create cluster --config-file <cfg>` (faster than terraform for ephemeral)
@@ -36,15 +61,15 @@ mechanism prefix already exists in the dashboard vocabulary.
 
 ## 2. Timing metrics (install time, time-to-ready)
 
-> **Status (2026-11-29):** LIVE — still open. No per-phase timing fields exist in `run-scenario.sh` output.
+> **Partly delivered.** `result.yaml` records total scenario time in
+> `duration_s`. Separate install and readiness timings remain deferred.
 
 **Why it matters.** Detect perf regressions across chart releases —
 e.g. a values change that quadruples cold-start time on a customer's
 slow nodes.
 
-**Extension point.** `engine/scripts/run-scenario.sh` already wraps each
-phase in `time` blocks via `started_at`/`finished_at` in the result. They
-just need to be emitted into `result.yaml` as numeric fields.
+**Extension point.** The start and finish times cover the scenario.
+Measure each phase separately in `engine/scripts/run-scenario.sh`.
 
 **Work**:
 - In `run-scenario.sh`, capture per-phase wall-clocks: `cluster_up_s`,
@@ -65,7 +90,9 @@ work item.
 
 ## 3. Compatibility-assertion DSL (typed beyond `smoke-script`)
 
-> **Status (2026-11-29):** DELIVERED — see the 31-type registry `engine/asserts/registry.yaml` and its depth ladder (L0-L3). The text below is historical rationale.
+> **Delivered.** See the [registry](../engine/asserts/registry.yaml) for
+> current type names and the [depth rules](spec.md#assertion-depth-ladder).
+> The examples below are design sketches.
 
 **Why it matters.** "Pods come up" isn't enough. Need first-class
 assertions like:
@@ -96,7 +123,8 @@ the addon it verifies.
 
 ## 4. Trend dashboard (perf + status over time)
 
-> **Status (2026-11-29):** LIVE — still open. `engine/scripts/build-dashboard.sh` has no trend view.
+> **Deferred.** The dashboard lists historical runs. It has no dedicated
+> trend view for scenario or timing changes.
 
 **Why it matters.** Single-run dashboard answers "did this run pass?". The
 trend view answers "is `customer-A-istio` getting flakier?" and "is
@@ -124,11 +152,13 @@ JS-free.
 
 ## 5. Smarter aggregate exit codes (expected-fail support)
 
-> **Status (2026-11-29):** DELIVERED — see `engine/scripts/aggregate.sh` (strict by default) and `docs/ci-integration.md`.
+> **Delivered.** Aggregation is [strict by default](spec.md#strict-ci-exit-contract).
+> Use the `expected-fail` tag. The proposed scenario field `expected: fail`
+> is absent from the schema and the dispatch snapshot.
 
 **Why it matters.** `aggregate.sh` exits non-zero in strict mode (the
 default) when a scenario not tagged `expected-fail` fails. A scenario
-tagged `expected-fail` (or `expected: fail`) does not turn the workflow
+tagged `expected-fail` does not turn the workflow
 red. This lets a team land a failing `customer-replica` scenario before
 its fix. The text below is the original design.
 
@@ -154,7 +184,8 @@ dashboard as red flag.
 
 ## 6. PR-bot dashboard link comment
 
-> **Status (2026-11-29):** LIVE — still open. `engine/templates/ci/github-pr.yml` has no comment step.
+> **Deferred.** The [PR template](../engine/templates/ci/github-pr.yml)
+> writes a job summary and uploads artifacts. It does not comment on the PR.
 
 **Why it matters.** Reviewers don't dig through CI artifacts. They need
 a one-click link to the PR's dashboard.
@@ -172,7 +203,7 @@ the dashboard as a workflow artifact. Add a comment step after.
 
 ## 7. Resource / cost profile
 
-> **Status (2026-11-29):** LIVE — still open. No resource or cost profile exists in the engine.
+> **Deferred.** The engine does not measure workload resource use or cost.
 
 **Why it matters.** Customers ask "how much does this chart cost to run?"
 Today: hand-wave. Phase-2 dream: dashboard says "scenario X uses 2 vCPU
@@ -195,7 +226,7 @@ scenario tagged `profile-resources`, or document the limitation.
 
 **Effort.** ~2 days including the metrics-server wiring.
 
-## Suggested order
+## Original suggested order (historical)
 
 If picking up Phase 2 from scratch:
 
@@ -209,7 +240,7 @@ If picking up Phase 2 from scratch:
 7. **#1 (cloud providers)** — biggest, save for when local coverage
    feels insufficient
 
-## Notes for picking this back up
+## Original notes (historical)
 
 - All MVP scripts are at `engine/scripts/`; extension shape is "drop
   another `.sh` and reference it from `run-scenario.sh` or

@@ -8,6 +8,9 @@ flavors) on every PR / nightly / customer-regression.
 Pattern lifted from the HIP-0025 swarm harness, generalized so any
 product chart can plug in.
 
+See the [current specification](docs/spec.md) for the component map,
+scenario lifecycle, assertion depth ladder and CI exit rules.
+
 ## Choose an entry point
 
 For the command-line interface, see [Test your own chart](#test-your-own-chart).
@@ -97,8 +100,9 @@ htm init                                           # creates helm-testgrid-matri
 htm test --suite pr-subset --no-fix
 ```
 
-`init` finds `Chart.yaml` at the project root or in `chart/`. It never
-overwrites a file. It creates one `minimal` scenario tagged `pr-subset`.
+`init` finds `Chart.yaml` at the project root or in `chart/`. It preserves
+existing configs and scenarios. In a new project, it creates one `minimal`
+scenario tagged `pr-subset` and `nightly`.
 When the chart is at the project root, `init` also adds `chart-test/` and
 `helm-testgrid-matrix.yaml` to the chart `.helmignore`.
 `test` finds the project from the current directory. If that directory has no
@@ -125,8 +129,9 @@ local time in the name.
 
 **Exit codes of `test`.**
 
-- `0`: every scenario is clean (PASS, SKIP, or cloud AUTHORED).
-- `1`: at least one scenario is not clean. Read the `result.yaml` files.
+- `0`: each final verdict is PASS, SKIP or cloud AUTHORED, or the
+  scenario has an `expected-fail` exemption.
+- `1`: at least one unexpected failure remains. Read the `result.yaml` files.
   Exit code 1 also means no scenarios were found, the suite is not defined,
   or the prerequisite check failed.
 - `2`: project or usage error. `test`, `run`, `fix`, `new`, and `list` exit
@@ -164,7 +169,7 @@ scenarios, read [`docs/scenario-authoring.md`](docs/scenario-authoring.md).
 consumer chart repo                 helm-testgrid-matrix engine
 ├── helm-testgrid-matrix.yaml  ──▶  └── engine/
 └── chart-test/                         ├── scripts/    (cluster lifecycle, scenario runner, dispatch, dashboard, benchmark)
-    ├── scenarios/*.yaml                ├── asserts/    (30+ assertion scripts)
+    ├── scenarios/                      ├── asserts/    (registered assertion scripts)
     ├── fixtures/*.yaml                 ├── templates/  (scenario schema, agent-brief, CI)
     └── assertions/*.sh                 ├── skills/     (/helm-testgrid-matrix + /helm-swarm-test)
                                         └── testgrid/   (dashboard, catalog, support matrix)
@@ -174,10 +179,10 @@ A **scenario** is one YAML file declaring: cluster shape + preinstalled
 addons + product chart values + assertions + suite tags. Scenarios live
 in the consumer chart repo, versioned with the chart they protect.
 
-A **suite** is a tag filter (`pr-subset`, `nightly-full`, `customer-replica`,
-`curated-live`) mapping to a trigger (manual, GH Actions PR, GH Actions
-nightly). The **curated-live suite** defines the agreed set of live
-integration + capability + gap-probe scenarios for end-to-end validation.
+A **suite** selects scenarios that match at least one tag in its
+[`tag_filter`](docs/spec.md#suite-selection).
+For example, the sample `nightly-full` suite selects the tag `nightly`.
+The [CI templates](docs/ci-integration.md) choose a suite per trigger.
 
 ## Engine
 
@@ -185,15 +190,15 @@ integration + capability + gap-probe scenarios for end-to-end validation.
 
 | Script | Purpose |
 |--------|---------|
-| `cluster-up.sh` | Create a cluster (kind or minikube) with `helm-testgrid-matrix-*` name prefix enforcement |
+| `cluster-up.sh` | Create a kind, minikube or k3d cluster with the required `helm-testgrid-matrix-*` name prefix |
 | `cluster-down.sh` | Idempotent teardown -- safe to re-run on already-removed clusters |
 | `apply-scenario.sh` | Apply a single scenario to a live cluster |
 | `run-scenario.sh` | Execute scenario + assertions, produce artifact bundle |
-| `dispatch-swarm.sh` | Fan out scenarios in parallel; `--run` for sequential execution, `--dry-run` for preview, `--include-cloud-native` / `CTS_INCLUDE_CLOUD_NATIVE` for opt-in cloud scenario dispatch |
+| `dispatch-swarm.sh` | Write agent briefs, preview with `--dry-run` or execute sequentially with `--run`. Add `--profile` to share a kind cluster. Use `--include-cloud-native` to include authored cloud entries. |
 | `build-dashboard.sh` | Generate the static HTML dashboard |
-| `aggregate.sh` | Merge results across multiple runs |
+| `aggregate.sh` | Compare results with one run's snapshot, write CSV and lessons, request a dashboard refresh and enforce the [strict exit rules](docs/spec.md#strict-ci-exit-contract) |
 | `benchmark-scenarios.sh` | Per-feature regression tracking |
-| `sweep-scenarios.sh` | Run a parameter sweep over scenario variants; also enforces JSON-schema validation **and** assertion-depth consistency (every referenced assert type must have a declared depth in the registry and a matching `# DEPTH: Lx` script header) |
+| `sweep-scenarios.sh` | Validate scenario files, v2 project configs, values maps and assertion depths without running scenarios |
 | `orphan-audit.sh` | Detect leaked clusters and artifacts |
 
 Artifact bundles include `scenario.yaml`, `applied-overrides.yaml`,
@@ -203,18 +208,18 @@ entry. Both raw manifest and Helm-based preinstall are supported.
 
 ## Assertions
 
-`engine/asserts/` contains 31 registered assertion types (one script each,
-declared in `registry.yaml`) in the depth ladder below. The two engine
-categories are:
+The [engine registry](engine/asserts/registry.yaml) declares 36 assertion
+types. Run `yq 'length' engine/asserts/registry.yaml` to check the count.
 
 | Category | Assertions |
 |----------|-----------|
-| Capability compliance | labels-present, annotations-present, scheme-enforced, rbac-objects, security-context, network-policy, resources-present, imagepullsecrets-present, serviceaccount-annotations, scheduling-present, priority-class-present, probes-present, volume-mounts-present, pdb-present, hpa-present, init-containers, host-network, lifecycle-hooks, dns-config |
-| Behavioral (L3) | network-policy-enforced, mesh-mtls-enforced, tls-cert-valid, ingress-routes-traffic, gateway-routes-traffic, policy-denies-violation, rbac-effective, scheduled-on-target |
+| Presence (L1) | helm-status-deployed, labels-present, annotations-present, scheme-enforced, rbac-objects, security-context, network-policy, resources-present, imagepullsecrets-present, serviceaccount-annotations, scheduling-present, priority-class-present, probes-present, volume-mounts-present, pdb-present, hpa-present, init-containers, host-network, lifecycle-hooks, dns-config |
+| Operational state (L2) | pods-ready, qos-class-enforced, service-reachable |
+| Behavior (L3) | network-policy-enforced, mesh-mtls-enforced, tls-cert-valid, ingress-routes-traffic, gateway-routes-traffic, grpc-routes-traffic, tcp-routes-traffic, tls-passthrough-routes-traffic, pdb-disruption, policy-denies-violation, rbac-effective, scheduled-on-target |
+| Probe reports depth (dynamic) | smoke-script |
 
-Integration-specific assertions live in the consumer project, not in the
-engine. The sample chart has 74 of them in
-`examples/sample-product-chart/chart-test/assertions/`:
+The sample chart also has [consumer probes](examples/sample-product-chart/chart-test/assertions/)
+for individual integrations.
 
 | Category | Sample consumer assertions |
 |----------|-----------|
@@ -225,14 +230,13 @@ engine. The sample chart has 74 of them in
 | Service mesh | istio-service-mesh, istio-ingress-gateway, linkerd |
 | Policy | opa-gatekeeper, kyverno |
 
-All assertions use the `RAW_`+`grep -oE` pattern for `kubectl v1.36`
-compatibility. TLS fixtures use `REPLACE_AT_RUNTIME` placeholders with
-runtime certificate generation.
+Some sample TLS fixtures use `REPLACE_AT_RUNTIME` placeholders. The
+corresponding probes generate certificates during the run.
 
 ### Assertion depth taxonomy (L0–L3)
 
-Every engine assert is classified by depth in `engine/asserts/registry.yaml`,
-which maps each assert `type` to a level:
+The registry sets the maximum depth for each fixed type. A rendered-only
+check can record L0 even when its registry entry says L1.
 
 | Depth | Meaning |
 |-------|---------|
@@ -247,23 +251,23 @@ probe that prints no such line records no depth.
 A failed check keeps its depth level: the depth is the level of the check that
 ran, and the status tells if it passed.
 
-Each assert script carries a `# DEPTH: Lx` header that **must** match its
-registry entry. `engine/scripts/sweep-scenarios.sh` enforces this
+Each engine assertion script carries a `# DEPTH: Lx` or `# DEPTH: dynamic`
+header that must match its registry entry. `engine/scripts/sweep-scenarios.sh` enforces this
 header/registry consistency (and blocks scenarios that reference an
 assert type with no declared depth) alongside JSON-schema validation.
 
 ### Behavioral (L3) assertions
 
-L3 asserts *prove* behavior rather than just presence. They are
-env-var parameterized (no hardcoded consumer names) and **SKIP** (a
-non-failing status) when the required platform capability is genuinely
-absent:
+L3 checks exercise behavior. Check each result for a **SKIP** before
+you claim that a platform capability works.
 
 - `network-policy-enforced` — denied traffic is actually blocked while the allowed path still works
 - `mesh-mtls-enforced` — STRICT mTLS is negotiated and plaintext is rejected (verified via Envoy / ztunnel / pilot-agent evidence)
 - `tls-cert-valid` — a real certificate is served, valid, with SAN matching the host
 - `ingress-routes-traffic` — a request through the Ingress returns the expected response (fails on 503/404)
 - `gateway-routes-traffic` — a Gateway API route serves traffic through the data plane
+- `grpc-routes-traffic`, `tcp-routes-traffic` and `tls-passthrough-routes-traffic` check the corresponding Gateway protocols
+- `pdb-disruption` evicts one pod and checks disruption budget enforcement on an isolated cluster
 - `policy-denies-violation` — the admission policy actually denies a violating object and admits a compliant one
 - `rbac-effective` — `kubectl auth can-i` confirms permissions are granted **and** bounded (an out-of-scope action returns "no")
 - `scheduled-on-target` — pods actually land on the targeted node
@@ -274,10 +278,10 @@ These follow the capability-assert shape (`namespace` + `expect_present`
 + `source` + type-specific knobs) with positive **and** negative
 coverage:
 
-- `probes-present` (L1 + L2 live Ready)
-- `volume-mounts-present` (L1 + L2 exec/stat the mountPath; enforces mounts have matching backing volumes)
+- `probes-present` checks probe configuration and can wait for live pods to become Ready
+- `volume-mounts-present` checks backing volumes and can inspect the live mount path
 - `pdb-present` (L1; Kubernetes selector semantics)
-- `hpa-present` (L1, optional L2; verifies `scaleTargetRef` points at a release workload with exact match + min/max replicas)
+- `hpa-present` checks the release workload, `scaleTargetRef` and replica limits
 - `init-containers`, `host-network` (hostNetwork / hostPort), `lifecycle-hooks` (preStop/postStart), `dns-config` (dnsPolicy/dnsConfig)
 
 Capability detection for standard Ingress, NetworkPolicy, and
@@ -323,7 +327,7 @@ Recommendations, and Versions, each showing summary metrics (total
 runs, pass/fail counts, open recommendations, version counts).
 
 **Support Matrix page** — capability-keyed coverage grid across cluster
-types. AUTHORIZED badges for cloud-authored entries
+types. AUTHORED badges for cloud-authored entries
 (EKS/AKS/GKE tier=authored-only scenarios appear as AUTHORED, excluded
 from pass/fail totals; never applied to real cloud from this repo).
 
@@ -403,9 +407,9 @@ from test runs and:
 
 1. Reads `.fix-prompt.json` for the recommendation
 2. Invokes `CTS_LLM_CMD` with the fix prompt
-3. Applies LLM-suggested changes to the chart (with path traversal
-   protection)
-4. Re-runs the scenario on a kind cluster
+3. Checks allowed paths, stages the edits and checks chart renders and
+   new privileges. With `--require-approval`, stops for review (exit 30).
+4. Promotes accepted edits and reruns the scenario
 5. Updates recommendation status (fixed / open)
 6. Appends history to `history.json`
 7. Rebuilds the dashboard
@@ -417,7 +421,8 @@ as a single command, reusing the engine scripts, recommendations
 engine, fix workflow, and dashboard builder:
 
 1. `verify` preflight — aborts (non-zero, no cluster) if it fails
-2. `cluster-up` with a validated `helm-testgrid-matrix-*` cluster name
+2. Discover scenarios (filtered by `--suite`, or all)
+3. `cluster-up` with a validated `helm-testgrid-matrix-*` cluster name
    (`CLUSTER_NAME` in the environment is the default name). By default
    (`--isolate`), each scenario run and each fix re-run gets its own new
    cluster: `cluster-up` before the run, `cluster-down` after it, also
@@ -427,7 +432,6 @@ engine, fix workflow, and dashboard builder:
    can leak between scenarios. `dispatch-swarm.sh <project> <suite> N <run-id> --run`
    creates a fresh cluster for each scenario. Both commands use the named
    suite's `tag_filter`, and dispatch also excludes cloud scenarios by default.
-3. Discover scenarios (filtered by `--suite`, or all)
 4. Run each scenario in catalog order; a FAIL never aborts the matrix
 5. For each FAIL (unless `--no-fix`): a bounded fix sub-loop
    (`--max-fix-attempts`) drives `CTS_LLM_CMD` to apply a
@@ -494,8 +498,8 @@ truth for which scenarios exist and which integrations they exercise.
 |---------|-------------|
 | `scan-policies` | [Check a local Helm render with Kyverno and Gator](#scan-chart-policies-before-cluster-startup). No cluster required. |
 | `check` | Run a chart with your values and test scripts, then report pass or fail. Needs `--success FILE`. Flags: `-f/--values`, `--release`, `--namespace`, `--k8s-version`, `--keep-cluster`, `--reports-dir`. See [`docs/byo-chart-check.md`](docs/byo-chart-check.md) |
-| `init` | Create `helm-testgrid-matrix.yaml` and a `chart-test/` skeleton in a chart project. Flags: `--project-dir`, `--chart`. Never overwrites files |
-| `run` | Dispatch scenarios with `--scenario`, `--integration`, `--backend`, `--parallelism`, `--cluster-name`, `--reports-dir`, `--include-cloud-native` |
+| `init` | Create `helm-testgrid-matrix.yaml` and a `chart-test/` skeleton in a chart project. Flags: `--project-dir`, `--chart`. Update `.helmignore` for a chart at the project root. |
+| `run` | Prepare agent briefs for `--scenario`, `--integration`, `--suite` or `--all`. Use `test` to execute scenarios directly. |
 | `test` | Agentic full-matrix loop: verify → discover → run every scenario (each run makes its cluster with the scenario `cluster.provider`) → auto-fix FAILs in-flight (bounded) → progressive dashboard rebuilds → summary → teardown. Flags: `--suite`, `--max-fix-attempts` (default 2), `--no-fix`, `--rebuild-interval` (default 5), `--parallelism` (default 1), `--cluster-name` (default `CLUSTER_NAME` env, else `helm-testgrid-matrix-default`), `--keep-cluster`, `--isolate/--shared-cluster` (default `--isolate`: one new cluster per scenario run), `--project-dir`, `--reports-dir` |
 | `dashboard` | Build and serve dashboard with `--reports-dir`, `--project-dir`, `--watch`, `--interval`, `--serve`, `--port`; pages: Home, Getting Started, Support Matrix, Run History, Run Detail, Recommendations, Versions |
 | `new <category>/<integration>` | Scaffold fixture + scenario + smoke script from templates |
@@ -513,8 +517,8 @@ chart (skywatcher / scope / darkroom) with feature flags for ingress,
 gateway route, mesh injection, and policy compliance labels. Used for
 framework dogfood and CI.
 
-`examples/sample-product-chart/chart-test/scenarios/` contains 140+
-scenario YAMLs across 12 category subdirectories: capability/,
+The [sample scenarios](examples/sample-product-chart/chart-test/scenarios/)
+span 12 category subdirectories: capability/,
 certificates/, cloud-native/, cni/, gateway-api/, ingress-controllers/,
 networking/, observability/, policy/, security/, service-mesh/, storage/.
 Cloud-native scenarios use tier=authored-only
@@ -531,7 +535,7 @@ reference documentation organized by category:
 references/integrations/
 ├── certificates/
 ├── cni/
-│   └── cilium/
+│   └── cilium.md
 ├── cloud-native/
 ├── gateway-api/
 ├── ingress-controllers/
@@ -542,6 +546,7 @@ references/integrations/
 ├── security/
 ├── service-mesh/
 └── storage/
+    ├── local/            (local-path provisioner)
     └── csi/              (AWS EBS CSI, Azure Disk/File CSI, GCP PD CSI cloud-authored primers)
 ```
 
@@ -598,13 +603,13 @@ Four things changed:
 ## CLI usage
 
 ```bash
-# Run a single scenario
+# Prepare agent briefs for one scenario
 helm-testgrid-matrix run --scenario <path>
 
-# Run all scenarios for an integration
+# Prepare briefs for one integration
 helm-testgrid-matrix run --integration <name>
 
-# Run all local scenarios on kind
+# Prepare briefs for the local scenarios
 helm-testgrid-matrix run --all --backend kind
 
 # Agentic full-matrix loop against any chart (verify → up → run → fix → dashboard → teardown)
@@ -666,9 +671,9 @@ tests, mypy --strict, ruff, shellcheck, yamllint, helm lint.
 | Path | Role |
 |------|------|
 | `engine/scripts/` | swarm engine (cluster lifecycle, scenario runner, dispatch, dashboard, benchmark) |
-| `engine/asserts/` | 31 built-in assertion types |
+| `engine/asserts/` | [Built-in assertion types and their depth registry](engine/asserts/registry.yaml) |
 | `engine/templates/` | scenario JSON Schema, agent-brief template, CI workflow templates |
 | `engine/skills/` | integration primers, the generative `/helm-testgrid-matrix` skill and the `/helm-swarm-test` CLI wrapper |
 | `engine/testgrid/` | dashboard (Python + Jinja2 + Typer), catalog, support-matrix renderer |
 | `examples/sample-product-chart/` | working consumer chart used for framework dogfood + CI |
-| `docs/` | scenario authoring, CI integration, customer-scenario playbook, BYO chart check |
+| `docs/` | [Current specification](docs/spec.md), scenario authoring, CI integration, customer-scenario playbook, BYO chart check |

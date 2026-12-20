@@ -8,6 +8,7 @@
 #   artifacts/applied-overrides.yaml  — helm_values map (single merged) + raw_manifest_refs seq
 #   artifacts/fixtures/               — byte-identical copies of ALL referenced fixture files
 #   artifacts/manifests/              — kubectl get -o yaml dumps of created resources
+#   artifacts/render-drift.yaml       — changed field paths after product installation
 #   artifacts/versions.json           — {helm, kubectl, kind, minikube, k8s_server}
 #   artifacts/logs/                   — all captured logs
 #
@@ -90,6 +91,7 @@ _interrupted=0
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 . "$SCRIPT_DIR/lib/redact-secrets.sh"
+. "$SCRIPT_DIR/lib/render-drift.sh"
 . "$SCRIPT_DIR/lib/scenario-packs.sh"
 require_resolved_packs "$SCENARIO"
 
@@ -1000,16 +1002,23 @@ if [ "$set_count" -gt 0 ]; then
   done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
 fi
 
-validate_product_schema() {
-  [[ -f "$PCHART/values.schema.json" ]] || return 0
-  local stage=values-preflight msg="Helm could not check product values" diagnostic
+# Render once for drift. Only a local values schema makes this a blocking gate.
+render_error=""
+render_product_chart() {
+  local stage=values-preflight msg="Helm could not check product values" diagnostic stderr_file
   local args=(template "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
   [[ -z "$K8S_VER" ]] || args+=(--kube-version "$K8S_VER")
-  # Discard rendered manifests. Only Helm's schema diagnostic identifies a
-  # mismatch: a bad values file can fail before Helm reaches validation.
-  if diagnostic=$(helm "${args[@]}" "${helm_args[@]}" 2>&1 >/dev/null); then
+  # Keep potentially sensitive manifests in memory, separate from diagnostics.
+  stderr_file=$(mktemp)
+  if rendered_product=$(helm "${args[@]}" "${helm_args[@]}" 2>"$stderr_file"); then
+    rm -f "$stderr_file"
     return 0
   fi
+  diagnostic=$(<"$stderr_file")
+  rm -f "$stderr_file"
+  rendered_product=""
+  render_error=render-failed
+  [[ -f "$PCHART/values.schema.json" ]] || return 0
   if grep -q "^Error: values don't meet the specifications of the schema" <<<"$diagnostic"; then
     stage=schema-mismatch
     msg="Product values failed validation against values.schema.json"
@@ -1026,7 +1035,7 @@ validate_product_schema() {
   echo "FAIL ($stage): $msg" >&2
   exit 1
 }
-validate_product_schema
+render_product_chart
 
 # Both context capture and the initial server version probe need kubectl.
 ORIGINAL_KUBE_CONTEXT="$(kubectl config current-context 2>/dev/null || echo "")"
@@ -1117,6 +1126,12 @@ if ! helm_ctx "${helm_install_args[@]}" "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/p
   [ -z "$install_cause" ] || install_msg="$install_msg (cause: $install_cause; events: $LOG_DIR/product-events.txt)"
   fail product-install "$install_msg"
 fi
+
+# Take the snapshot before assertions can mutate the release. Drift is evidence,
+# independent of the scenario verdict.
+capture_render_drift "$PRODUCT_NS" "$ARTIFACTS_DIR/render-drift.yaml" "$render_error" <<< "$rendered_product" \
+  || echo "WARN: could not write render-drift.yaml" >&2
+unset rendered_product
 
 # ---- 4. Run asserts --------------------------------------------------------
 emit_assert() {

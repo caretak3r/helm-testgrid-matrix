@@ -75,6 +75,24 @@ the values, for example because a values file contains invalid YAML, the
 stage is `values-preflight`. A template that needs a live cluster for
 `lookup` can still run at install time after the schema check passes.
 
+## Render drift
+
+The runner saves the output of `helm template` in memory before installation.
+It reuses the schema check's render when the chart has a schema. After a
+successful install and before assertions run, it reads the resources named
+in the render and writes `artifacts/render-drift.yaml` in the scenario report.
+
+- `match` means the compared fields agree.
+- `drift` lists missing objects and field changes from the render to the live
+  object. Each change gives an operation and a JSON Pointer path. For example,
+  `replace` at `/spec/replicas` means the replica count changed.
+- `unavailable` gives the reason the runner could not compare the resources.
+
+The report omits field values. The comparison excludes Helm hooks, Secret
+payloads, status and generated metadata such as resource versions and Helm
+ownership labels. Kubernetes defaults and admission changes can cause drift.
+The report does not change the scenario verdict.
+
 ## Path resolution
 
 Every path field — `cluster.config`, `cluster.preinstall[].values` (if a

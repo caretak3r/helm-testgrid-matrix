@@ -92,11 +92,13 @@ EOF
   [ ! -e "$CALLS.install" ]
 }
 
-@test "a chart without a schema skips the extra render" {
+@test "a chart without a schema renders once for drift without enforcing a schema gate" {
   mv -f "$CHART/values.schema.json" "$BATS_TEST_TMPDIR/unused.json"
+  echo 'replicas: 0' > "$CHART/values.yaml"
   run bash "$RUNNER" "$SCENARIO"
   [ "$status" -eq 0 ]
-  [ ! -e "$CALLS.template" ]
+  [ "$(grep -c '^helm template ' "$CALLS")" -eq 1 ]
+  [ "$(head -1 "$CALLS")" = "helm template demo $CHART --namespace shop" ]
   [ -s "$CALLS.install" ]
 }
 

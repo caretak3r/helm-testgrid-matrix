@@ -1,0 +1,232 @@
+#!/usr/bin/env bats
+# Use the real runner with a recorded Helm render and a stub API response.
+
+setup() {
+  local bin="$BATS_TEST_TMPDIR/bin" scripts="$BATS_TEST_TMPDIR/scripts" tool
+  export PROJECT_DIR="$BATS_TEST_TMPDIR/product" REPORTS_DIR="$BATS_TEST_TMPDIR/reports"
+  export PATH="$bin:$PATH" CALLS="$BATS_TEST_TMPDIR/calls" KUBE_CONTEXT=kind-drift
+  export RENDER="$BATS_TEST_TMPDIR/render" LIVE="$BATS_TEST_TMPDIR/live"
+  RUNNER="$scripts/run-scenario.sh"
+  SCENARIO="$PROJECT_DIR/scenario.yaml"
+  mkdir -p "$bin" "$scripts" "$PROJECT_DIR/chart" "$PROJECT_DIR/chart-test/asserts"
+  cp -f "$BATS_TEST_DIRNAME/../run-scenario.sh" "$RUNNER"
+  ln -s "$BATS_TEST_DIRNAME/../lib" "$scripts/lib"
+  ln -s "$BATS_TEST_DIRNAME/../../asserts" "$BATS_TEST_TMPDIR/asserts"
+  for tool in cluster-up cluster-down apply-scenario; do
+    echo 'exit 0' > "$scripts/$tool.sh"
+  done
+  for tool in kind docker minikube; do
+    printf '#!/bin/sh\nexit 0\n' > "$bin/$tool"
+  done
+  cat > "$bin/helm" <<'EOF'
+#!/bin/sh
+case "$1" in
+  template)
+    echo "template $*" >> "$CALLS"
+    cat "$RENDER"
+    exit "${RENDER_RC:-0}" ;;
+  --kube-context)
+    if [ "$3" = upgrade ]; then
+      echo "install $*" >> "$CALLS"
+      exit "${INSTALL_RC:-0}"
+    fi ;;
+  show) echo '{}' ;;
+esac
+EOF
+  cat > "$bin/kubectl" <<'EOF'
+#!/bin/sh
+case "$*" in
+  *"get -f -"* )
+    echo "read $*" >> "$CALLS"
+    cat > "$CALLS.stdin"
+    cat "$LIVE"
+    exit "${READ_RC:-0}" ;;
+esac
+EOF
+  printf 'echo assert >> "%s"\n' "$CALLS" > "$PROJECT_DIR/chart-test/asserts/probe.sh"
+  chmod +x "$bin/"* "$PROJECT_DIR/chart-test/asserts/probe.sh"
+  echo 'replicas: 1' > "$PROJECT_DIR/base values.yaml"
+  cat > "$SCENARIO" <<'EOF'
+id: drift
+cluster: {provider: kind, k8s_version: v1.31.1}
+product: {chart: chart, release: demo, namespace: shop, values: base values.yaml, set: {replicas: 2}}
+asserts: [{type: probe}]
+EOF
+  cat > "$RENDER" <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web}
+spec: {replicas: 2}
+EOF
+  echo '{"kind":"Deployment","apiVersion":"apps/v1","metadata":{"name":"web","namespace":"shop"},"spec":{"replicas":2}}' > "$LIVE"
+}
+
+run_drift() {
+  run bash "$RUNNER" "$SCENARIO"
+  [ "$status" -eq 0 ]
+  local report
+  report=$(find "$REPORTS_DIR" -type d -name artifacts)
+  DRIFT="$report/render-drift.yaml"
+  [ -s "$DRIFT" ]
+  [ "$(yq .status "$report/../result.yaml")" = PASS ]
+}
+
+@test "drift reuses the schema render and reads live identities after install before asserts" {
+  echo '{}' > "$PROJECT_DIR/chart/values.schema.json"
+  cat > "$LIVE" <<'EOF'
+{"kind":"Deployment","apiVersion":"apps/v1","spec":{"replicas":2},"status":{"readyReplicas":1},
+ "metadata":{"namespace":"shop","name":"web","uid":"u","resourceVersion":"42","generation":1,
+   "creationTimestamp":"now","managedFields":[{}],"labels":{"app.kubernetes.io/managed-by":"Helm"},
+   "annotations":{"meta.helm.sh/release-name":"demo","meta.helm.sh/release-namespace":"shop",
+                  "deployment.kubernetes.io/revision":"1"}}}
+EOF
+  run_drift
+  [ "$(cut -d' ' -f1 "$CALLS")" = $'template\ninstall\nread\nassert' ]
+  grep -Fx "template template demo $PROJECT_DIR/chart --namespace shop --kube-version v1.31.1 -f $PROJECT_DIR/base values.yaml --set-json replicas=2" "$CALLS"
+  grep -E '^read --context kind-drift get -f - .*--ignore-not-found' "$CALLS"
+  jq -e '. == {apiVersion:"apps/v1",kind:"Deployment",metadata:{name:"web",namespace:"shop"}}' "$CALLS.stdin"
+  yq -o=json '.' "$DRIFT" | jq -e '.status == "match" and .rendered == 1 and .differences == []'
+}
+
+@test "drift matches unordered objects by identity, reports adds, changes, removals and missing resources" {
+  cat >> "$RENDER" <<'EOF'
+---
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: other}
+spec: {replicas: 1}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: web}
+---
+apiVersion: v1
+kind: Pod
+metadata: {generateName: test-, annotations: {helm.sh/hook: test}}
+EOF
+  cat > "$LIVE" <<'EOF'
+{"apiVersion":"v1","kind":"List","items":[
+  {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web","namespace":"other"},"spec":{"replicas":1}},
+  {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web","namespace":"shop","annotations":{"example.org/inject":"yes"}},"spec":{"replicas":3,"strategy":{}}}
+]}
+EOF
+  yq -i 'select(di == 0).spec.paused = false' "$RENDER"
+  run_drift
+  jq -se 'length == 3 and .[1].metadata.namespace == "other" and .[2].kind == "Service"' "$CALLS.stdin"
+  yq -o=json '.' "$DRIFT" | jq -e '
+    .status == "drift" and .rendered == 3 and (.differences | length == 2) and
+    (.differences[0] | .kind == "Deployment" and .name == "web" and .namespace == "shop" and
+      .changes == [{op:"add",path:"/metadata/annotations"}, {op:"remove",path:"/spec/paused"},
+                   {op:"replace",path:"/spec/replicas"}, {op:"add",path:"/spec/strategy"}]) and
+    (.differences[1] | .kind == "Service" and .name == "web" and .missing == true)'
+}
+
+@test "drift omits payloads, last-applied configuration and values from pod mutations" {
+  cat > "$RENDER" <<'EOF'
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Secret
+    metadata: {name: demo}
+    stringData: {password: synthetic-input}
+  - apiVersion: v1
+    kind: Pod
+    metadata: {name: web}
+    spec: {containers: [{env: [{name: TOKEN, value: synthetic-old}]}]}
+EOF
+  cat > "$LIVE" <<'EOF'
+{"kind":"List","items":[
+  {"apiVersion":"v1","kind":"Secret","metadata":{"name":"demo","namespace":"shop","annotations":{"kubectl.kubernetes.io/last-applied-configuration":"synthetic-copy"}},"data":{"password":"synthetic-data"}},
+  {"apiVersion":"v1","kind":"Pod","metadata":{"name":"web","namespace":"shop"},"spec":{"containers":[{"env":[{"name":"TOKEN","value":"synthetic-new"}]}]}}
+]}
+EOF
+  run_drift
+  [[ "$output" != *synthetic-* ]]
+  run grep -E 'synthetic-|password|last-applied' "$DRIFT" "$CALLS.stdin"
+  [ "$status" -eq 1 ]
+  yq -o=json '.' "$DRIFT" | jq -e '.rendered == 2 and (.differences | length == 1) and
+    .differences[0].changes == [{op:"replace",path:"/spec/containers/0/env/0/value"}]'
+}
+
+@test "a successful empty read means missing, not a match" {
+  : > "$LIVE"
+  run_drift
+  yq -e '.status == "drift" and .differences[0].missing == true' "$DRIFT"
+}
+
+@test "cluster resources and slash-containing keys use live scope and JSON Pointer escaping" {
+  cat > "$RENDER" <<'EOF'
+apiVersion: v1
+kind: Namespace
+metadata: {name: shop, labels: {example.org/env: dev}}
+EOF
+  echo '{"kind":"Namespace","apiVersion":"v1","metadata":{"name":"shop","labels":{"example.org/env":"qa"}}}' > "$LIVE"
+  run_drift
+  yq -o=json '.' "$DRIFT" | jq -e '.differences[0] |
+    .namespace == null and .changes == [{op:"replace",path:"/metadata/labels/example.org~1env"}]'
+}
+
+@test "an API failure discards partial output and keeps the scenario verdict" {
+  export READ_RC=1
+  run_drift
+  yq -e '.status == "unavailable" and .reason == "live-read-failed"' "$DRIFT"
+}
+
+@test "malformed live data cannot become a clean comparison" {
+  echo '{"kind":"List","items":[{}]}' > "$LIVE"
+  run_drift
+  yq -e '.status == "unavailable" and .reason == "invalid-live-data"' "$DRIFT"
+}
+
+@test "duplicate live identities cannot mask a changed object" {
+  jq '{kind:"List",items:[(.spec.replicas = 3), .]}' "$LIVE" > "$LIVE.list"
+  mv -f "$LIVE.list" "$LIVE"
+  run_drift
+  yq -e '.status == "unavailable" and .reason == "invalid-live-data"' "$DRIFT"
+}
+
+@test "duplicate rendered identities after namespace defaulting prevent a live read" {
+  cat >> "$RENDER" <<'EOF'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {namespace: shop, name: web}
+spec: {replicas: 2}
+EOF
+  run_drift
+  yq -e '.status == "unavailable" and .reason == "invalid-render"' "$DRIFT"
+  [ ! -e "$CALLS.stdin" ]
+}
+
+@test "a failed render discards partial output and defers to install" {
+  export RENDER_RC=1
+  run_drift
+  yq -e '.status == "unavailable" and .reason == "render-failed"' "$DRIFT"
+  [ ! -e "$CALLS.stdin" ]
+}
+
+@test "an invalid document after a valid one prevents partial comparisons" {
+  printf '%s\n' '---' 'kind: [synthetic-invalid' >> "$RENDER"
+  run_drift
+  yq -e '.status == "unavailable" and .reason == "invalid-render"' "$DRIFT"
+  [[ "$output" != *synthetic-invalid* ]]
+  [ ! -e "$CALLS.stdin" ]
+}
+
+@test "no rendered objects means no live read and no claim of a match" {
+  echo '---' > "$RENDER"
+  run_drift
+  yq -e '.status == "unavailable" and .reason == "no-resources"' "$DRIFT"
+  [ ! -e "$CALLS.stdin" ]
+}
+
+@test "an install failure never probes for drift" {
+  export INSTALL_RC=1
+  run bash "$RUNNER" "$SCENARIO"
+  [ "$status" -eq 1 ]
+  [ "$(cut -d' ' -f1 "$CALLS")" = $'template\ninstall' ]
+  [ "$(yq '.fail_stage' "$REPORTS_DIR"/*/result.yaml)" = product-install ]
+  [ ! -e "$CALLS.stdin" ]
+}

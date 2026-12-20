@@ -276,7 +276,7 @@
           "properties": {
             "type":        { "const": "annotations-present" },
             "namespace":   { "type": "string", "description": "Product namespace." },
-            "annotations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Map of key=value annotations expected on ALL objects (both .metadata.annotations and pod template annotations)." },
+            "annotations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Expected annotations on each selected object or its pod template. Rendered cluster-autoscaler.kubernetes.io/safe-to-evict and karpenter.sh/do-not-disrupt must match on the pods themselves." },
             "source":      { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
             "kinds":       { "type": "array", "items": { "type": "string" }, "description": "Kubernetes kinds to check (default: all rendered/live kinds)." }
           },
@@ -370,7 +370,7 @@
           "required": ["namespace", "expect_present"]
         },
         {
-          "description": "Addon-less capability assert: scheduling knobs (nodeSelector, tolerations, affinity, topologySpreadConstraints) are rendered with configured values on ALL workloads (expect_present=true) or absent (expect_present=false).",
+          "description": "Addon-less capability assert: scheduling knobs (nodeSelector, tolerations, affinity, topologySpreadConstraints and optional runtimeClassName) are rendered with configured values on ALL workloads (expect_present=true) or absent (expect_present=false).",
           "properties": {
             "type":                            { "const": "scheduling-present" },
             "namespace":                       { "type": "string", "description": "Product namespace." },
@@ -380,6 +380,8 @@
             "check_tolerations":               { "type": "boolean", "default": true, "description": "Check tolerations field on pod specs." },
             "check_affinity":                  { "type": "boolean", "default": true, "description": "Check affinity field on pod specs." },
             "check_topologySpreadConstraints": { "type": "boolean", "default": true, "description": "Check topologySpreadConstraints field on pod specs." },
+            "check_runtimeClassName":          { "type": "boolean", "description": "Check runtimeClassName on pod specs. Defaults to true only when runtimeClassName is specified." },
+            "runtimeClassName":                { "type": "string", "minLength": 1, "description": "Expected RuntimeClass name, such as gvisor or kata. Checked when expect_present is true." },
             "nodeSelector":                    { "type": "object", "description": "Expected nodeSelector key=value pairs. Checked when expect_present=true and check_nodeSelector=true.", "additionalProperties": true },
             "tolerations":                     { "type": "array", "description": "Expected tolerations entries. Checked when expect_present=true and check_tolerations=true.", "items": { "type": "object", "additionalProperties": true } },
             "affinity":                        { "type": "object", "description": "Expected affinity block. Checked when expect_present=true and check_affinity=true.", "additionalProperties": true },

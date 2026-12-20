@@ -1,0 +1,29 @@
+---
+id: scheduling-disruption-annotations
+name: "Capability: propagate disruption annotations to each pod template"
+description: >-
+  Check the Cluster Autoscaler and Karpenter annotations on the pods that
+  each Deployment creates. This check does not exercise node eviction.
+cluster: {provider: kind, k8s_version: v1.36.1}
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample
+  set:
+    scope.enabled: true
+    darkroom.enabled: true
+    'extraAnnotations.cluster-autoscaler\.kubernetes\.io/safe-to-evict': "false"
+    'extraAnnotations.karpenter\.sh/do-not-disrupt': "true"
+asserts:
+  - type: annotations-present
+    namespace: sample
+    source: rendered
+    kinds: [Deployment]
+    annotations:
+      cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+      karpenter.sh/do-not-disrupt: "true"
+tags: [capability, compliance]
+category: capability
+capability: disruption-annotations
+tier: capability
+mechanisms: ["capability:annotations"]

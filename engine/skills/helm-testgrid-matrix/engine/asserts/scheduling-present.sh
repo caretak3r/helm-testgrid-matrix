@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # DEPTH: L1
 # Assert: scheduling-present — validates presence or absence of scheduling knobs
-# (nodeSelector, tolerations, affinity, topologySpreadConstraints) on workload
-# pod specs.
+# (nodeSelector, tolerations, affinity, topologySpreadConstraints and opt-in
+# runtimeClassName) on workload pod specs.
 # When expect_present=true, asserts that the configured scheduling fields appear
 # on every workload pod spec with the expected values.
 # When expect_present=false, asserts that none of the checked scheduling fields
@@ -27,7 +27,7 @@ if [ "$EXPECT_PRESENT" != "true" ] && [ "$EXPECT_PRESENT" != "false" ]; then
   exit 1
 fi
 
-# Which fields to check (default: all true)
+# The four original checks default to true.
 # NOTE: yq's // fallback treats boolean false as falsy and replaces it,
 # so we must read the raw value and handle null/missing explicitly.
 _raw=$(yq ".asserts[$IDX].check_nodeSelector" "$SCENARIO")
@@ -38,6 +38,12 @@ _raw=$(yq ".asserts[$IDX].check_affinity" "$SCENARIO")
 CHECK_AFF=$([ "$_raw" = "null" ] || [ -z "$_raw" ] && echo "true" || echo "$_raw")
 _raw=$(yq ".asserts[$IDX].check_topologySpreadConstraints" "$SCENARIO")
 CHECK_TSC=$([ "$_raw" = "null" ] || [ -z "$_raw" ] && echo "true" || echo "$_raw")
+EXPECTED_RUNTIME=$(yq ".asserts[$IDX].runtimeClassName // \"\"" "$SCENARIO")
+CHECK_RUNTIME=$(yq ".asserts[$IDX].check_runtimeClassName" "$SCENARIO")
+if [ "$CHECK_RUNTIME" = null ]; then
+  CHECK_RUNTIME=false
+  if [ -n "$EXPECTED_RUNTIME" ]; then CHECK_RUNTIME=true; fi
+fi
 
 # Expected values (from scenario assert config, checked when expect_present=true)
 NODESEL_JSON=$(yq ".asserts[$IDX].nodeSelector // {}" -o json "$SCENARIO")
@@ -71,12 +77,12 @@ render_helm_template() {
 }
 
 # Check a single scheduling field on a workload pod spec.
-# Usage: check_field <di> <kind> <name> <field_name> <expect_present>
+# Usage: check_field <pod_spec_query> <kind> <name> <field_name> <expect_present>
 # field_name is one of: nodeSelector, tolerations, affinity, topologySpreadConstraints
 check_field() {
-  local di="$1" kind="$2" name="$3" field="$4" expect="$5"
+  local query="$1" kind="$2" name="$3" field="$4" expect="$5"
   local actual
-  actual=$(yq "select(di == $di) | .spec.template.spec.$field // null" "$rendered_file" 2>/dev/null || echo "null")
+  actual=$(yq "$query.$field // null" "$rendered_file" 2>/dev/null || echo "null")
 
   if [ "$expect" = "true" ]; then
     if [ "$actual" = "null" ] || [ -z "$actual" ]; then
@@ -92,39 +98,55 @@ check_field() {
   return 0
 }
 
-check_rendered_scheduling() {
-  local doc_count=0 fail_count=0 workload_count=0
-  doc_count=$(count_rendered_docs "$rendered_file")
-  if [ "$doc_count" -eq 0 ]; then
-    echo "FAIL: no documents found in rendered output" >&2
+# Keep the JSON type so that false, null and "" cannot satisfy a presence check.
+check_runtime_class() {
+  local workload="$1" actual="$2"
+  if [ "$EXPECT_PRESENT" = false ]; then
+    if [ "$actual" != null ]; then
+      echo "  $workload: unexpected runtimeClassName=$actual on pod spec" >&2
+      return 1
+    fi
+  elif ! jq -e 'type == "string" and length > 0' >/dev/null <<< "$actual"; then
+    echo "  $workload: missing or invalid runtimeClassName on pod spec" >&2
+    return 1
+  elif [ -n "$EXPECTED_RUNTIME" ] && ! jq -e --arg name "$EXPECTED_RUNTIME" '. == $name' >/dev/null <<< "$actual"; then
+    echo "  $workload: runtimeClassName expected='$EXPECTED_RUNTIME' actual=$actual" >&2
     return 1
   fi
+}
 
-  local di=0
-  while [ "$di" -lt "$doc_count" ]; do
+check_rendered_scheduling() {
+  local fail_count=0 workload_count=0 di indices
+  indices=$(rendered_doc_indices "$rendered_file") || return 1
+  while IFS= read -r di; do
     local kind_val name_val
     kind_val=$(yq "select(di == $di) | .kind // \"\"" "$rendered_file" 2>/dev/null || echo "")
     name_val=$(yq "select(di == $di) | .metadata.name // \"\"" "$rendered_file" 2>/dev/null || echo "")
 
     if [ -z "$kind_val" ] || [ "$kind_val" = "null" ]; then
-      di=$((di + 1)); continue
+      continue
     fi
 
-    # Only check workload kinds
-    case "$kind_val" in
-      Deployment|StatefulSet|DaemonSet|Job|ReplicaSet)
-        workload_count=$((workload_count + 1))
-        ;;
-      *)
-        di=$((di + 1)); continue
-        ;;
-    esac
+    # Preserve the original workload set unless the runtime check is enabled.
+    local pod_path query
+    if ! pod_path=$(pod_template_path "$kind_val") ||
+        { [ "$CHECK_RUNTIME" != true ] && [ "$pod_path" != .spec.template ]; }; then
+      continue
+    fi
+    workload_count=$((workload_count + 1))
+    query="select(di == $di) | $pod_path | .spec"
+
+    if [ "$CHECK_RUNTIME" = true ]; then
+      local runtime
+      runtime=$(yq -o=json -I=0 "$query.runtimeClassName" "$rendered_file")
+      check_runtime_class "$kind_val/$name_val" "$runtime" || fail_count=$((fail_count + 1))
+    fi
 
     if [ "$EXPECT_PRESENT" = "true" ]; then
       # Check nodeSelector
       if [ "$CHECK_NODESEL" = "true" ]; then
         local ns_actual
-        ns_actual=$(yq "select(di == $di) | .spec.template.spec.nodeSelector // null" "$rendered_file" 2>/dev/null || echo "null")
+        ns_actual=$(yq "$query.nodeSelector // null" "$rendered_file" 2>/dev/null || echo "null")
         if [ "$ns_actual" = "null" ] || [ -z "$ns_actual" ]; then
           echo "  $kind_val/$name_val: missing nodeSelector on pod spec" >&2
           fail_count=$((fail_count + 1))
@@ -135,7 +157,7 @@ check_rendered_scheduling() {
               local expected_nval
               expected_nval=$(printf '%s' "$NODESEL_JSON" | jq -r --arg k "$nkey" '.[$k]')
               local actual_nval
-              actual_nval=$(yq "select(di == $di) | .spec.template.spec.nodeSelector[\"$nkey\"] // \"__ABSENT__\"" "$rendered_file" 2>/dev/null || echo "__ABSENT__")
+              actual_nval=$(yq "$query.nodeSelector[\"$nkey\"] // \"__ABSENT__\"" "$rendered_file" 2>/dev/null || echo "__ABSENT__")
               if [ "$actual_nval" != "$expected_nval" ]; then
                 echo "  $kind_val/$name_val: nodeSelector.$nkey expected=$expected_nval actual=$actual_nval" >&2
                 fail_count=$((fail_count + 1))
@@ -148,7 +170,7 @@ check_rendered_scheduling() {
       # Check tolerations
       if [ "$CHECK_TOL" = "true" ]; then
         local tol_actual
-        tol_actual=$(yq "select(di == $di) | .spec.template.spec.tolerations // null" "$rendered_file" 2>/dev/null || echo "null")
+        tol_actual=$(yq "$query.tolerations // null" "$rendered_file" 2>/dev/null || echo "null")
         if [ "$tol_actual" = "null" ] || [ -z "$tol_actual" ]; then
           echo "  $kind_val/$name_val: missing tolerations on pod spec" >&2
           fail_count=$((fail_count + 1))
@@ -163,13 +185,13 @@ check_rendered_scheduling() {
               tkey=$(printf '%s' "$TOLERATIONS_JSON" | jq -r ".[$ti].key // \"\"")
               tval=$(printf '%s' "$TOLERATIONS_JSON" | jq -r ".[$ti].value // \"\"")
               local found
-              found=$(yq "select(di == $di) | .spec.template.spec.tolerations[] | select(.key == \"$tkey\") | .key // \"\"" "$rendered_file" 2>/dev/null || echo "")
+              found=$(yq "$query.tolerations[] | select(.key == \"$tkey\") | .key // \"\"" "$rendered_file" 2>/dev/null || echo "")
               if [ "$found" != "$tkey" ]; then
                 echo "  $kind_val/$name_val: toleration key='$tkey' not found" >&2
                 fail_count=$((fail_count + 1))
               elif [ -n "$tval" ]; then
                 local found_val
-                found_val=$(yq "select(di == $di) | .spec.template.spec.tolerations[] | select(.key == \"$tkey\") | .value // \"\"" "$rendered_file" 2>/dev/null || echo "")
+                found_val=$(yq "$query.tolerations[] | select(.key == \"$tkey\") | .value // \"\"" "$rendered_file" 2>/dev/null || echo "")
                 if [ "$found_val" != "$tval" ]; then
                   echo "  $kind_val/$name_val: toleration key='$tkey' value expected=$tval actual=$found_val" >&2
                   fail_count=$((fail_count + 1))
@@ -184,7 +206,7 @@ check_rendered_scheduling() {
       # Check affinity
       if [ "$CHECK_AFF" = "true" ]; then
         local aff_actual
-        aff_actual=$(yq "select(di == $di) | .spec.template.spec.affinity // null" "$rendered_file" 2>/dev/null || echo "null")
+        aff_actual=$(yq "$query.affinity // null" "$rendered_file" 2>/dev/null || echo "null")
         if [ "$aff_actual" = "null" ] || [ -z "$aff_actual" ]; then
           echo "  $kind_val/$name_val: missing affinity on pod spec" >&2
           fail_count=$((fail_count + 1))
@@ -193,7 +215,7 @@ check_rendered_scheduling() {
           if [ "$AFFINITY_JSON" != "{}" ] && [ "$AFFINITY_JSON" != "null" ]; then
             while IFS= read -r akey; do
               local aff_present
-              aff_present=$(yq "select(di == $di) | .spec.template.spec.affinity.$akey // null" "$rendered_file" 2>/dev/null || echo "null")
+              aff_present=$(yq "$query.affinity.$akey // null" "$rendered_file" 2>/dev/null || echo "null")
               if [ "$aff_present" = "null" ] || [ -z "$aff_present" ]; then
                 echo "  $kind_val/$name_val: affinity.$akey expected but absent" >&2
                 fail_count=$((fail_count + 1))
@@ -206,7 +228,7 @@ check_rendered_scheduling() {
       # Check topologySpreadConstraints
       if [ "$CHECK_TSC" = "true" ]; then
         local tsc_actual
-        tsc_actual=$(yq "select(di == $di) | .spec.template.spec.topologySpreadConstraints // null" "$rendered_file" 2>/dev/null || echo "null")
+        tsc_actual=$(yq "$query.topologySpreadConstraints // null" "$rendered_file" 2>/dev/null || echo "null")
         if [ "$tsc_actual" = "null" ] || [ -z "$tsc_actual" ]; then
           echo "  $kind_val/$name_val: missing topologySpreadConstraints on pod spec" >&2
           fail_count=$((fail_count + 1))
@@ -221,7 +243,7 @@ check_rendered_scheduling() {
               expected_topo_key=$(printf '%s' "$TSC_JSON" | jq -r ".[$tci].topologyKey // \"\"")
               if [ -n "$expected_topo_key" ]; then
                 local found_topo
-                found_topo=$(yq "select(di == $di) | .spec.template.spec.topologySpreadConstraints[] | select(.topologyKey == \"$expected_topo_key\") | .topologyKey // \"\"" "$rendered_file" 2>/dev/null || echo "")
+                found_topo=$(yq "$query.topologySpreadConstraints[] | select(.topologyKey == \"$expected_topo_key\") | .topologyKey // \"\"" "$rendered_file" 2>/dev/null || echo "")
                 if [ "$found_topo" != "$expected_topo_key" ]; then
                   echo "  $kind_val/$name_val: topologySpreadConstraints topologyKey='$expected_topo_key' not found" >&2
                   fail_count=$((fail_count + 1))
@@ -235,28 +257,27 @@ check_rendered_scheduling() {
     else
       # expect_present=false: no scheduling fields should be present
       if [ "$CHECK_NODESEL" = "true" ]; then
-        if ! check_field "$di" "$kind_val" "$name_val" "nodeSelector" "false"; then
+        if ! check_field "$query" "$kind_val" "$name_val" "nodeSelector" "false"; then
           fail_count=$((fail_count + 1))
         fi
       fi
       if [ "$CHECK_TOL" = "true" ]; then
-        if ! check_field "$di" "$kind_val" "$name_val" "tolerations" "false"; then
+        if ! check_field "$query" "$kind_val" "$name_val" "tolerations" "false"; then
           fail_count=$((fail_count + 1))
         fi
       fi
       if [ "$CHECK_AFF" = "true" ]; then
-        if ! check_field "$di" "$kind_val" "$name_val" "affinity" "false"; then
+        if ! check_field "$query" "$kind_val" "$name_val" "affinity" "false"; then
           fail_count=$((fail_count + 1))
         fi
       fi
       if [ "$CHECK_TSC" = "true" ]; then
-        if ! check_field "$di" "$kind_val" "$name_val" "topologySpreadConstraints" "false"; then
+        if ! check_field "$query" "$kind_val" "$name_val" "topologySpreadConstraints" "false"; then
           fail_count=$((fail_count + 1))
         fi
       fi
     fi
-    di=$((di + 1))
-  done
+  done <<< "$indices"
 
   if [ "$workload_count" -eq 0 ]; then
     echo "FAIL: no workload objects found in rendered output" >&2
@@ -274,6 +295,7 @@ check_rendered_scheduling() {
     [ "$CHECK_TOL" = "true" ] && fields="${fields}tolerations "
     [ "$CHECK_AFF" = "true" ] && fields="${fields}affinity "
     [ "$CHECK_TSC" = "true" ] && fields="${fields}topologySpreadConstraints "
+    [ "$CHECK_RUNTIME" = "true" ] && fields="${fields}runtimeClassName "
     echo "PASS: scheduling fields present on $workload_count workload(s) (${fields%' '})"
   else
     echo "PASS: no scheduling fields present on $workload_count workload(s)"
@@ -297,6 +319,12 @@ check_live_scheduling() {
     local dname
     dname=$(printf '%s' "$dep_yaml" | yq ".items[$i].metadata.name // \"\"" 2>/dev/null || echo "")
     workload_count=$((workload_count + 1))
+
+    if [ "$CHECK_RUNTIME" = true ]; then
+      local runtime
+      runtime=$(yq -o=json -I=0 ".items[$i].spec.template.spec.runtimeClassName" <<< "$dep_yaml")
+      check_runtime_class "Deployment/$dname" "$runtime" || fail_count=$((fail_count + 1))
+    fi
 
     if [ "$EXPECT_PRESENT" = "true" ]; then
       if [ "$CHECK_NODESEL" = "true" ]; then

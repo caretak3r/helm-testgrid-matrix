@@ -60,32 +60,41 @@ kind_matches_filter() {
 }
 
 check_rendered_annotations() {
-  local fail_count=0 doc_count=0 matched=0
+  local fail_count=0 matched=0 pod_checks=0 di indices
+  local eviction_key=cluster-autoscaler.kubernetes.io/safe-to-evict
+  local disruption_key=karpenter.sh/do-not-disrupt
 
-  doc_count=$(count_rendered_docs "$rendered_file")
-  if [ "$doc_count" -eq 0 ]; then
-    echo "FAIL: no documents found in rendered output" >&2
-    return 1
-  fi
-
-  local di=0
-  while [ "$di" -lt "$doc_count" ]; do
+  indices=$(rendered_doc_indices "$rendered_file") || return 1
+  while IFS= read -r di; do
     local kind_val name_val
     kind_val=$(yq "select(di == $di) | .kind // \"\"" "$rendered_file" 2>/dev/null || echo "")
     name_val=$(yq "select(di == $di) | .metadata.name // \"\"" "$rendered_file" 2>/dev/null || echo "")
 
     if [ -z "$kind_val" ] || [ "$kind_val" = "null" ]; then
-      di=$((di + 1)); continue
+      continue
     fi
 
     if ! kind_matches_filter "$kind_val"; then
-      di=$((di + 1)); continue
+      continue
     fi
     matched=$((matched + 1))
 
     while IFS= read -r akey; do
       local expected_val found=0
       expected_val=$(ann_value "$akey")
+
+      # A controller annotation does not propagate to the pods it creates.
+      if [ "$akey" = "$eviction_key" ] || [ "$akey" = "$disruption_key" ]; then
+        local pod_path
+        pod_path=$(pod_template_path "$kind_val") || continue
+        pod_checks=$((pod_checks + 1))
+        if ! yq -o=json "select(di == $di) | $pod_path | .metadata.annotations" "$rendered_file" |
+            jq -e --arg key "$akey" --arg value "$expected_val" '.[$key] == $value' >/dev/null; then
+          echo "  $kind_val/$name_val: missing or incorrect pod annotation '$akey=$expected_val'" >&2
+          fail_count=$((fail_count + 1))
+        fi
+        continue
+      fi
 
       local meta_val
       meta_val=$(yq "select(di == $di) | .metadata.annotations[\"$akey\"] // \"\"" "$rendered_file" 2>/dev/null || echo "")
@@ -104,19 +113,28 @@ check_rendered_annotations() {
         fail_count=$((fail_count + 1))
       fi
     done < <(ann_keys)
-    di=$((di + 1))
-  done
+  done <<< "$indices"
 
   if [ "$matched" -eq 0 ]; then
     echo "FAIL: no rendered object matched the kinds filter ($KINDS_JSON); nothing was checked" >&2
     return 1
   fi
 
-  if [ "$fail_count" -gt 0 ]; then
-    echo "FAIL: $fail_count annotation check(s) failed across $doc_count rendered objects" >&2
+  if [ "$pod_checks" -eq 0 ] && jq -e --arg ca "$eviction_key" --arg karpenter "$disruption_key" \
+      'has($ca) or has($karpenter)' >/dev/null <<< "$ANNS_JSON"; then
+    echo "FAIL: no rendered pods or pod templates matched for disruption annotations" >&2
     return 1
   fi
-  echo "PASS: all $doc_count rendered objects carry expected annotations"
+
+  if [ "$fail_count" -gt 0 ]; then
+    echo "FAIL: $fail_count annotation check(s) failed across $matched rendered objects" >&2
+    return 1
+  fi
+  if [ "$pod_checks" -gt 0 ]; then
+    echo "PASS: rendered annotations match, including $pod_checks pod disruption checks"
+  else
+    echo "PASS: all $matched rendered objects carry expected annotations"
+  fi
   return 0
 }
 

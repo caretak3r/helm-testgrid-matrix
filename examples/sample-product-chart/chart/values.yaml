@@ -31,6 +31,8 @@ podSecurityContext: {}
 securityContext: {}
 # -- Priority class name applied to all workload pod specs.
 priorityClassName: ""
+# -- RuntimeClass for all pods. Leave empty to use the cluster default.
+runtimeClassName: ""
 # -- Node selector applied to all workload pod specs.
 nodeSelector: {}
 # -- Tolerations applied to all workload pod specs.

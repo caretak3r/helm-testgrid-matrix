@@ -46,7 +46,7 @@ executing. This file is just the dispatcher.
 | `run <scenario-id>` | Execute an existing scenario through the engine |
 | `swarm <suite>` | Dispatch a whole suite (`pr-subset`/`nightly-full`/`customer-replica`) |
 | `dashboard` | Build + open the testgrid dashboard |
-| `init` | Manual `chart-test/` scaffold (auto-scaffold is the default) |
+| `init` | Scaffold `chart-test/` and review a draft values map once per chart (Phase 5) |
 | `status` | Scenarios known, last run, dashboard link |
 
 ## Supported integrations

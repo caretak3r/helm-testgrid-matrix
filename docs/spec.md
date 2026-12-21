@@ -223,7 +223,7 @@ target. The table separates available behavior from remaining work.
 | Workstream | Delivered | Deferred |
 |---|---|---|
 | WS1 · Composition | The schema accepts pack references and both legacy aliases. | Pack expansion and conflict checks. The runner rejects unresolved references. |
-| WS2 · Values | Typed intent resolution, map validation and explicit unsupported reasons. | Generate draft maps and turn unsupported intents into chart-gap recommendations. |
+| WS2 · Values | [Draft maps and review](project-config.md#review-the-values-map), typed intent resolution, validation and explicit unsupported reasons. | Turn unsupported intents into chart-gap recommendations. |
 | WS3 · Assertions | Depth registry, structured results, typed checks and behavioral probes. | Enforce minimum depth for composed packs. |
 | WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), axes and exclusion validation. | Generate scenarios from the axes and display version coverage. |
 | WS5 · Lifecycle | Values preflight, render drift and scenario duration. | Upgrade, rollback and idempotency runs. |

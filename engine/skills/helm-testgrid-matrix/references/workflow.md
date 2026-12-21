@@ -82,6 +82,22 @@ Run `scripts/introspect-chart.sh "$chart_dir"`. Emits a JSON profile:
 `kinds` lists every kind in the template source, including kinds that the
 default values disable. `signals` is the input to **Scan**.
 
+### Draft the values map for `init` only
+
+Use the project-relative `values_map` path from the v2 config. The default
+is `chart-test/values-map.yaml`. If the file exists, keep it and finish
+`init` without another prompt.
+
+Run `scripts/introspect-chart.sh "$chart_dir" --values-map` with `uv`.
+It prints a v1 YAML draft to stdout and ambiguous choices to stderr.
+Check each path against the chart defaults and template source. Ask the
+user to confirm **all ambiguous paths in one request**. Move only the
+confirmed choices from `unsupported` to `intents`. Keep all other gaps
+with their reasons. In headless mode, leave ambiguous paths unresolved.
+Save the map once, validate it against `engine/templates/values-map.schema.json`,
+and finish `init`. Do not start a cluster. The CLI `init` command already
+creates this draft. Do not repeat its review.
+
 ## Phase 6 — feasibility verdict
 
 Walk every requirement in the primer's feasibility checklist against the

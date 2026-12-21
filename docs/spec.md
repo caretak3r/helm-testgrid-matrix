@@ -196,7 +196,10 @@ One unexpected failing row gives exit 1. The `expected-fail` tag exempts
 a scenario ID from that decision and keeps its row visible.
 `CTS_AGGREGATE_STRICT_UNTESTED=0` allows missing results on a deliberate
 subset rerun. `CTS_AGGREGATE_STRICT=0` disables status-based failure.
-Neither switch repairs input errors. See [CI integration](ci-integration.md#when-to-fail-the-ci-job).
+With `CTS_AGGREGATE_STRICT=0`, an unparseable `scenarios-snapshot.yaml`
+still gives exit 1. A malformed `result.yaml` still gives a `FAIL` row
+at `result-parse`, but the step exits 0. See
+[CI integration](ci-integration.md#when-to-fail-the-ci-job).
 
 ## Vendored engine
 

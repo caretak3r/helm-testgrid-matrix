@@ -23,7 +23,7 @@
   runner also accepts it.
 - The [scenario schema](../engine/templates/scenario.schema.json) supports
   `generated_by` for provenance. The dashboard
-  [collector](../engine/testgrid/src/testgrid/collect.py) uses the renamed
+  [collector](../engine/testgrid/src/testgrid/collect.py) defines the
   `Scenario` dataclass.
 - The [sample chart](../examples/sample-product-chart/) shipped with five
   hand-authored scenarios. They covered a minimal install, cert-manager,
@@ -226,7 +226,7 @@ scenario tagged `profile-resources`, or document the limitation.
 
 **Effort.** ~2 days including the metrics-server wiring.
 
-## Original suggested order (historical)
+## Suggested order
 
 If picking up Phase 2 from scratch:
 
@@ -240,7 +240,7 @@ If picking up Phase 2 from scratch:
 7. **#1 (cloud providers)** — biggest, save for when local coverage
    feels insufficient
 
-## Original notes (historical)
+## Notes for picking this back up
 
 - All MVP scripts are at `engine/scripts/`; extension shape is "drop
   another `.sh` and reference it from `run-scenario.sh` or

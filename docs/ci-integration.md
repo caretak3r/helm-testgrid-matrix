@@ -13,8 +13,9 @@ Your chart repository must contain these items:
 
 - `helm-testgrid-matrix.yaml` at the repository root.
 - A local scenario for each [suite filter](spec.md#suite-selection).
-  By default, the PR suite selects `pr-subset` and the nightly suite
-  selects `nightly`. One scenario can carry both tags.
+  By default, the PR suite selects `pr-subset`. The `nightly-full` suite
+  selects scenarios that carry the `nightly` tag. One scenario can carry
+  both tags.
 - A chart at the path specified by each scenario.
 
 To scaffold the config and a minimal scenario for an existing chart, run
@@ -145,7 +146,10 @@ The scenario schema rejects that field and dispatch does not copy it.
 
 Two environment switches on the aggregate step relax the gate:
 
-- `CTS_AGGREGATE_STRICT=0` makes scenario statuses report-only.
-  Input errors and other workflow steps can still fail the job.
+- `CTS_AGGREGATE_STRICT=0` makes scenario statuses report-only. An
+  unparseable `scenarios-snapshot.yaml` still makes `aggregate.sh` exit 1.
+  A malformed `result.yaml` still gives a `FAIL` row with
+  `fail_stage: result-parse`, but the step exits 0. With strict mode on,
+  that row gives exit 1. Other workflow steps can still fail the job.
 - `CTS_AGGREGATE_STRICT_UNTESTED=0`: for a deliberate subset rerun. `UNTESTED`
   scenarios are still listed but do not fail the job.

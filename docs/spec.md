@@ -1,0 +1,236 @@
+# Helm Testgrid Matrix specification
+
+**Current behavior · 2026-12-19.** Use this specification for the engine
+and its bundled copy. The [delivery status](#delivery-status) tracks the
+earlier proposals.
+
+A chart maintainer needs to know which customer configurations work and
+what failed in the others. A **scenario** installs one chart with specific
+values and prerequisites, then checks the result. A **suite** selects
+scenarios for a run. Read the verdict and the depth of each check together.
+For example, a release can deploy successfully while a NetworkPolicy
+still permits forbidden traffic.
+
+## Component map
+
+```mermaid
+flowchart TD
+    Project["Chart project"] --> CI["CI templates"]
+    Project --> Make["Make"]
+    Project --> CLI["CLI"]
+    CI --> Dispatch["Dispatcher"]
+    Make -->|swarm| Dispatch
+    CLI -->|run| Dispatch
+    Dispatch -->|--run| Runner["Scenario runner"]
+    CLI -->|test| Runner
+    Runner --> Helm["Helm and Kubernetes"]
+    Runner --> Checks["Assertions"]
+    Runner --> Reports["Reports"]
+    Reports --> Gate["CI aggregator"]
+    Reports --> View["Dashboard"]
+    Gate -->|refresh| View
+```
+
+- For a new project, follow [Test your own chart](../README.md#test-your-own-chart).
+  Use `helm-testgrid-matrix test --suite pr-subset --no-fix` to run the suite
+  without automatic edits. The CLI reads scenario results and returns its
+  own exit code. It isolates each scenario by default.
+- `make swarm` and `helm-testgrid-matrix run` write agent briefs. Each
+  agent executes its assigned scenarios and returns a result file.
+  Run `make aggregate PROJECT=<project> RUN=<run-id>` from the engine
+  root after the agents finish. Use the same reports root for both steps.
+- The [CI templates](ci-integration.md) run the dispatcher with `--run`,
+  then call the aggregator. They need no agents.
+
+## Consumer contract
+
+Keep the project config and the scenarios with the chart. Run
+`helm-testgrid-matrix init` from the project root to scaffold this layout.
+The command keeps existing scenarios and config. Add optional inputs later.
+
+```text
+project/
+├── helm-testgrid-matrix.yaml     Project paths and suite filters
+├── chart/                        Helm chart (or Chart.yaml at the root)
+└── chart-test/
+    ├── scenarios/                Scenario YAML, grouped in subdirectories
+    ├── fixtures/                 Values files and manifests
+    ├── assertions/               Scripts called by smoke-script
+    ├── asserts/                  Optional type scripts and registry.yaml
+    ├── values-map.yaml           Required when a scenario uses intents
+    ├── versions.yaml             Optional version overrides
+    └── reports/                  Generated evidence
+```
+
+The [project config](project-config.md) uses project-relative paths.
+Version 2 supports `chart_dir`, `scenarios_dir`, additional local
+`scenario_sources` and a `values_map` path. A scenario selects its chart
+with `product.chart`. Keep reports out of the chart package. For a chart
+at the root, exclude `chart-test/` and `helm-testgrid-matrix.yaml` in
+`.helmignore`.
+
+### Suite selection
+
+A suite matches **any** tag in its `tag_filter`. In the
+[sample config](../examples/sample-product-chart/helm-testgrid-matrix.yaml),
+`pr-subset` matches `pr-subset`, `nightly-full` matches `nightly`, and
+`customer-replica` matches `customer-replica`. The
+[minimal scenario](../examples/sample-product-chart/chart-test/scenarios/capability/minimal.yaml)
+has the first two tags. A suite name alone does not add a tag.
+The sample also defines `curated-live` for selected integration checks.
+`max_minutes` is descriptive. The CI job sets its own timeout.
+
+Preview the selection from the engine root without creating a cluster or
+writing reports. Each output row gives the scenario ID and absolute path,
+separated by a tab.
+
+```bash
+bash engine/scripts/dispatch-swarm.sh examples/sample-product-chart pr-subset --dry-run --porcelain
+```
+
+Dispatch excludes GKE, EKS and AKS by default. With `--include-cloud-native`,
+`--run` records these providers as `AUTHORED` without executing them.
+
+## Scenario lifecycle
+
+The sequence shows the direct CI path for a local scenario. The CI job
+calls [dispatch](../engine/scripts/dispatch-swarm.sh) once per suite.
+
+```mermaid
+sequenceDiagram
+    participant CI as CI job
+    participant D as Dispatch
+    participant R as run-scenario
+    participant A as Asserts
+    participant F as Reports
+    participant G as Aggregate
+    participant V as Dashboard
+    CI->>D: Select suite
+    D->>F: Save suite snapshot
+    loop Each local scenario
+        D->>R: Run scenario
+        R->>R: Preflight and install
+        R->>A: Run checks
+        A-->>R: Status, depth, detail
+        R->>F: Write result.yaml
+        F-->>D: Scenario verdict
+    end
+    D-->>CI: Finish dispatch
+    CI->>G: Check run
+    F-->>G: Snapshot and results
+    G->>F: Write CSV and lessons
+    G->>V: Request refresh
+    G-->>CI: Strict exit code
+```
+
+1. Dispatch saves `run-meta.yaml` and `scenarios-snapshot.yaml` under
+   `$REPORTS_DIR/$RUN_ID/`. In a consumer project the default reports root
+   is `chart-test/reports/`. Set `REPORTS_DIR` to use a different root.
+   By default, dispatch runs local scenarios sequentially on
+   separate clusters. With `--profile`, one kind cluster serves the run.
+   Each scenario gets its own product namespace. Dispatch deletes the
+   shared cluster on exit.
+2. The [runner](../engine/scripts/run-scenario.sh) resolves paths and
+   values. Later inputs override earlier ones in this order — chart defaults,
+   `product.values` files in list order, mapped `product.intents`, then
+   `product.set`. An unknown intent stops the run. A declared unsupported
+   intent yields `SKIP` with a reason.
+3. The runner checks local chart values against the chart schema when
+   present. It prepares the cluster, applies prerequisites, installs the
+   chart and records [render drift](scenario-authoring.md#render-drift).
+   Drift is diagnostic. An install failure stops that scenario before assertions.
+4. Each assertion reports a status. Any failed assertion fails the scenario.
+   A skipped assertion alone does not fail it. Inspect the individual
+   results before claiming coverage.
+5. Open `scenario-<id>-<timestamp>/result.yaml` for the status, duration
+   and available failure details. The adjacent `artifacts/` directory holds
+   logs, input copies and manifests as available. Keep credentials out of
+   [copied fixtures](ci-integration.md#secrets). Early failures can leave
+   partial evidence. The run-level summary tracks progress.
+
+## Assertion depth ladder
+
+```mermaid
+flowchart BT
+    R["L0 · Rendered field"]
+    P["L1 · Live object"]
+    S["L2 · Ready pods"]
+    B["L3 · Policy enforced"]
+    R --> P --> S --> B
+```
+
+L0 inspects a Helm render. L1 checks object presence in the cluster.
+L2 checks operational state, such as pod readiness. L3 exercises behavior
+through traffic or enforcement. Depth and status are independent.
+A failed L3 check still records the attempted depth.
+
+- The [registry](../engine/asserts/registry.yaml) declares each type's
+  ceiling. The [sweep](../engine/scripts/sweep-scenarios.sh) validates
+  scenarios, checks engine `# DEPTH:` headers and rejects types missing
+  from the combined registry. Consumer entries take precedence.
+- A rendered-only L1 check with no explicit depth records L0. A fixed
+  type can report less than its ceiling. The dynamic `smoke-script`
+  wrapper records a valid `ASSERTION_DEPTH` from the probe or leaves
+  depth unset.
+- For a policy test, pair `network-policy` (presence) with
+  `network-policy-enforced` (traffic). See [authoring](scenario-authoring.md)
+  for the fields and [assertions](../README.md#assertions) for examples.
+
+## Strict CI exit contract
+
+Dispatch can finish with exit 0 after a scenario fails.
+[Aggregate](../engine/scripts/aggregate.sh) compares the snapshot with
+the scenario or agent results. It writes `scenario-matrix.csv` and
+`lessons-learned.md`, then attempts a dashboard refresh. A dashboard
+build failure does not decide the scenario verdict.
+
+| Evidence | Default aggregate decision |
+|---|---|
+| `PASS` or `SKIP` | Accept. Check the skip reason before counting coverage. |
+| `AUTHORED` | Accept only for a snapshot provider of `gke`, `eks` or `aks`. |
+| Missing result for a snapshot ID | Record `UNTESTED` and fail. |
+| Malformed result YAML | Record `FAIL` at `result-parse`. An unreadable snapshot stops aggregation. |
+| `FAIL`, `PARTIAL`, `INTERRUPTED`, unknown or empty status | Fail. |
+
+One unexpected failing row gives exit 1. The `expected-fail` tag exempts
+a scenario ID from that decision and keeps its row visible.
+`CTS_AGGREGATE_STRICT_UNTESTED=0` allows missing results on a deliberate
+subset rerun. `CTS_AGGREGATE_STRICT=0` disables status-based failure.
+With `CTS_AGGREGATE_STRICT=0`, an unparseable `scenarios-snapshot.yaml`
+still gives exit 1. A malformed `result.yaml` still gives a `FAIL` row
+at `result-parse`, but the step exits 0. See
+[CI integration](ci-integration.md#when-to-fail-the-ci-job).
+
+## Vendored engine
+
+The [generative skill](../engine/skills/helm-testgrid-matrix/SKILL.md)
+ships its own engine. Copy the whole skill directory to keep scripts,
+schemas and primers together. Maintainers edit the source under `engine/`
+and regenerate `engine/skills/helm-testgrid-matrix/engine/` from the
+repository root. The sync excludes skills, caches, build output and the
+lockfile. Include the generated changes with the source changes.
+
+```bash
+bash engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh
+bash engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh --check
+```
+
+## Delivery status
+
+The [original workstreams](spec-universal-chart-matrix.md) described a
+target. The table separates available behavior from remaining work.
+
+| Workstream | Delivered | Deferred |
+|---|---|---|
+| WS1 · Composition | The schema accepts pack references and both legacy aliases. | Pack expansion and conflict checks. The runner rejects unresolved references. |
+| WS2 · Values | Typed intent resolution, map validation and explicit unsupported reasons. | Generate draft maps and turn unsupported intents into chart-gap recommendations. |
+| WS3 · Assertions | Depth registry, structured results, typed checks and behavioral probes. | Enforce minimum depth for composed packs. |
+| WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), axes and exclusion validation. | Generate scenarios from the axes and display version coverage. |
+| WS5 · Lifecycle | Values preflight, render drift and scenario duration. | Upgrade, rollback and idempotency runs. |
+| WS6 · Onboarding | Config v2, project scaffolding, consumer primers and assertion overrides. | Generate a starter matrix and complete headless pack onboarding. |
+| WS7 · Recommendations | Failure categories, deduplication, policy findings and staged chart fixes. | Replace remaining keyword rules with structured causes and add intent-specific advice. |
+
+The [Phase 2 history](phase-2-plan.md) records the original v2 delivery.
+Typed assertions and strict aggregation with expected failures shipped.
+Total duration is available. Phase timings, trend views, PR comments,
+resource and cost profiles, and managed cluster provisioning remain deferred.

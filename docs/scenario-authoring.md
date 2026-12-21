@@ -8,13 +8,13 @@ worked." Scenarios live in your chart repo under
 ## Anatomy
 
 ```yaml
-id: customer-A-istio                          # stable kebab-case identifier
+id: customer-a-istio                          # stable lowercase identifier
 name: "Customer A — Istio mesh + cert-manager"
 description: "Customer A's profile: istio sidecar injection, …"
 labels: { customer: A, mesh: istio }
 
 cluster:
-  provider: kind                              # kind | k3d  (cloud providers: Phase 2)
+  provider: kind                              # local providers: kind | k3d | minikube
   k8s_version: v1.30.0
   config: chart-test/fixtures/kind-istio.yaml # optional --config for the provider
   preinstall:                                 # ordered list, applied before product chart
@@ -37,7 +37,7 @@ product:
   release:   my-product
   namespace: my-product
   values:    chart-test/fixtures/customer-A-values.yaml
-  set:                                        # --set overrides on top of values
+  set:                                        # --set-json overrides on top of values
     image.tag: "v1.2.3"
   subcharts:                                  # informational; surfaces in dashboard rollup
     postgres: internal
@@ -103,15 +103,20 @@ to find it.
 
 ## Built-in assertion types
 
+These examples cover the checks in the sample above. See the
+[registry](../engine/asserts/registry.yaml) for the full list, the
+[schema](../engine/templates/scenario.schema.json) for each type's fields
+and the [depth ladder](spec.md#assertion-depth-ladder) for what each level proves.
+
 | Type | Fields | Passes when |
 |------|--------|-------------|
 | `pods-ready` | `namespace`, `selector?`, `timeout?`, `retries?` | At least one pod matches and all matching pods are Ready |
 | `service-reachable` | `service` (`name.ns`), `port`, `path`, `expect`, `timeout` | HTTP GET from an ephemeral curl pod returns expected status |
 | `helm-status-deployed` | `release`, `namespace` | `helm status -o json` reports `info.status = deployed` |
-| `smoke-script` | `path` | Script exits 0. Receives `RELEASE`, `NAMESPACE`, `KUBECONFIG`, `PROJECT_DIR` env |
+| `smoke-script` | `path` | The probe reports `ASSERTION_RESULT: PASS` or exits 0 without a valid result line. |
 
-For anything more, write a `smoke-script` that calls `kubectl` /
-`helm` / your own probes directly.
+For a custom check, use a `smoke-script` probe or
+[register a consumer assertion](../README.md#consumer-pluggability).
 
 ## Mechanism vocabulary
 
@@ -125,7 +130,7 @@ category. Use these conventions:
 | `mesh:`      | `mesh:istio`, `mesh:linkerd`, `mesh:none` | Service mesh in play |
 | `ingress:`   | `ingress:nginx`, `ingress:istio-gw`, `ingress:traefik` | Ingress controller in play |
 | `customer:`  | `customer:A`, `customer:B` | Replicates a specific customer's setup |
-| `cloud:`     | `cloud:eks`, `cloud:gke` | Cloud-managed K8s flavor (Phase 2) |
+| `cloud:`     | `cloud:eks`, `cloud:gke` | Authored cloud scenario |
 | `version:`   | `version:1.29`, `version:1.30` | K8s version under test |
 
 A scenario can declare any combination. Anything that doesn't match a
@@ -146,7 +151,8 @@ Most scenarios will have several of each.
 2. Reproduce locally: copy `engine/templates/_scenario-template.yaml` from
    your engine checkout to `chart-test/scenarios/`. Fill in the customer's
    preinstalled addons.
-3. Tag with `customer-replica` so it runs nightly. Once the fix lands and
+3. Add both `customer-replica` and `nightly` to match the default filters
+   for those two suites. Once the fix lands and
    the scenario flips green, optionally promote to `pr-subset` so future
    PRs can't regress it.
 4. The YAML file is the test case — versioned with the chart, owned by

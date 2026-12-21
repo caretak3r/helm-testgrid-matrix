@@ -24,10 +24,10 @@ The product being shipped is twofold:
 
 ```
 engine/
-├── scripts/     12 entry scripts: cluster-up/down, run-scenario, dispatch-swarm,
+├── scripts/     Entry scripts: cluster-up/down, run-scenario, dispatch-swarm,
 │                aggregate, build-dashboard, sweep-scenarios, verify, orphan-audit…
 │   └── lib/     prefix-check.sh, output-contract.sh, install-cilium.sh — shared guards + helpers
-├── asserts/     31 assertion runners, tagged with a depth ladder (# DEPTH: L0-L3)
+├── asserts/     Assertion runners with # DEPTH: L0-L3 or dynamic
 │   ├── registry.yaml   declared depth per assert type — enforced by sweep
 │   └── lib/     assert-helpers.sh (wait_with_backoff, selector_for_release,
 │                anchored HTTP parsing)
@@ -44,11 +44,11 @@ A **scenario** = one YAML file: cluster shape + addons + chart values +
 assertions + suite tags. Suites are tag filters: `pr-subset`, `nightly-full`,
 `customer-replica`, `curated-live`.
 
-Execution: `dispatch-swarm.sh <project> <suite> <n> <run-id> --run` resolves the
-suite, runs each scenario on a fresh kind cluster (concurrency-safe names:
-`helm-testgrid-matrix-<run-id-slug>-<idx>`), writes per-scenario `result.yaml`, then
-`aggregate.sh` rolls up CSV + dashboard and **exits non-zero on any unexpected
-FAIL/PARTIAL** — that exit code is the CI contract.
+The [current specification](docs/spec.md) describes the execution paths.
+`dispatch-swarm.sh <project> <suite> <n> <run-id> --run` runs local scenarios
+sequentially with separate clusters by default. A profile shares a kind cluster.
+CI then runs `aggregate.sh` to check the per-scenario results against the suite
+snapshot. Its strict exit code gates the job.
 
 ## Design philosophy (these are load-bearing, not suggestions)
 
@@ -90,16 +90,16 @@ FAIL/PARTIAL** — that exit code is the CI contract.
 
 ```bash
 make verify                          # engine preflight (bash>=4 required — macOS /bin/bash 3.2 will not work)
-bats -r engine/scripts/tests         # hermetic shell suite (640+ tests)
+bats -r engine/scripts/tests         # hermetic shell suite
 bats -r engine/asserts/tests         # assert runner suites
-uv run --directory engine/testgrid pytest   # Python suite (~1000 tests)
+uv run --directory engine/testgrid pytest   # Python suite
 uv run --directory engine/testgrid mypy src && uv run --directory engine/testgrid ruff check
 shellcheck engine/scripts/*.sh engine/scripts/lib/*.sh engine/asserts/*.sh engine/skills/helm-testgrid-matrix/scripts/*.sh init.sh
 engine/skills/helm-testgrid-matrix/scripts/sync-engine.sh --check   # bundle drift
 ```
 
-CI (`engine-ci.yml`): 7 parallel gates — bats, pytest, mypy, ruff, shellcheck
-(pinned 0.11.0), helm lint, bundle drift — on `ubuntu-latest` ONLY (GitHub's
+CI (`engine-ci.yml`): bats, pytest, mypy, ruff, shellcheck
+(pinned 0.11.0), helm lint, yamllint and bundle drift on `ubuntu-latest` (GitHub's
 macOS runners ship bash 3.2; a mac leg fails for reasons that say nothing about
 the code). `template-dogfood.yml` additionally runs the shipped consumer CI
 template end-to-end on real kind clusters whenever templates or engine scripts
@@ -130,9 +130,6 @@ Tracked as beads under the project-foundation epic (`bd show` the epic for ids):
   skill-bundle artifact, so consumers pin `ENGINE_REF` to real releases.
 - **Documentation website** — Nextra site on GitHub Pages: getting started,
   scenario authoring, CI integration, architecture with diagrams.
-- **One canonical spec** — reconcile the WS spec + phase plans into a current
-  spec with mermaid diagrams (component map, scenario lifecycle, depth ladder);
-  kill stale claims.
 - Keep this file truthful: when a design choice changes, update it in the same PR.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->

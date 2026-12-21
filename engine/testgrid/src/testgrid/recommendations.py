@@ -602,6 +602,17 @@ def _generate_fix_prompt(
 # ---------------------------------------------------------------------------
 
 
+def run_order(run: Run) -> tuple[str, str]:
+    """Compare quoted ISO times and YAML datetime strings on the same UTC clock."""
+    try:
+        stamp = datetime.fromisoformat(run.timestamp_utc or "")
+    except ValueError:
+        return "", run.run_id
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    return stamp.astimezone(UTC).isoformat(timespec="microseconds"), run.run_id
+
+
 def latest_scenario_statuses(runs: list[Run]) -> dict[str, str]:
     """Map each scenario id to its status in the newest run containing it.
 
@@ -610,7 +621,7 @@ def latest_scenario_statuses(runs: list[Run]) -> dict[str, str]:
     ``fix-run-*`` prefixes).  Empty timestamps sort oldest.
     """
     latest: dict[str, str] = {}
-    for run in sorted(runs, key=lambda r: (r.timestamp_utc or "", r.run_id)):
+    for run in sorted(runs, key=run_order):
         for s in run.scenarios:
             latest[s.id] = s.status
     return latest

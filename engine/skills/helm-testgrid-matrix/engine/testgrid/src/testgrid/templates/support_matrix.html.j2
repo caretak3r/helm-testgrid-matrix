@@ -1,92 +1,210 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>helm-testgrid-matrix — support matrix</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
+{% extends "_page.html.j2" %}
+{% from "_status.html.j2" import badge, glyph, catalog_summary, count_badges, empty_catalog %}
+{% set page_title = "Support Matrix" %}
 
-<header class="brand">
-  <div>
-    <h1>helm-testgrid-matrix <span style="color:var(--text-muted);font-weight:400">— Support Matrix</span></h1>
-    <p class="hint">Scenario pass rate and support status across all catalog scenarios. Green = passing; red = gap to fix or build next.</p>
+{% macro verdict(status, scenario_id, run_id, latest=false) %}
+  {% set linked = status == "FAIL" and run_id %}
+  {% if linked %}
+  <a class="sm-failure" href="{{ run_id|urlencode }}/index.html#{{ scenario_id|urlencode }}"
+     aria-label="{% if latest %}Latest {% endif %}FAIL for {{ scenario_id }} in {{ run_id }}">
+  {% endif %}
+  {% if latest %}{{ badge(status) }}{% else %}{{ glyph(status) }} {{ status }}{% endif %}
+  {% if linked %}</a>{% endif %}
+{% endmacro %}
+
+{% block content %}
+{% if matrix and matrix.rows %}
+<section class="support-matrix" aria-label="Scenario coverage">
+  <div class="sm-toolbar">
+    {{ catalog_summary(matrix, show_all_counts=false) }}
+    <div class="sm-filters" role="search" aria-label="Filter scenarios" hidden>
+      <input id="sm-search" type="search" aria-label="Search scenarios" placeholder="Search scenarios">
+      <select id="sm-status" aria-label="Latest status">
+        <option value="">All statuses</option>
+        {% for status, count in matrix.statuses.items() %}
+        <option value="{{ status }}">{{ status }} ({{ count }})</option>
+        {% endfor %}
+      </select>
+      <select id="sm-tier" aria-label="Scenario tier">
+        <option value="">All tiers</option>
+        {% for tier in tiers %}<option value="{{ tier }}">{{ tier }}</option>{% endfor %}
+      </select>
+      <select id="sm-sort" aria-label="Sort scenarios by">
+        <option value="failures" selected>Failures first</option>
+        <option value="integration">Integration</option>
+        <option value="id">Scenario id</option>
+      </select>
+      <button type="button" id="sm-clear">Clear</button>
+      <output for="sm-search sm-status sm-tier"></output>
+    </div>
   </div>
-  {% include "_nav.html.j2" %}
-</header>
+  <details class="sm-guide" open>
+    <summary>Legend and grid notes</summary>
+    <div class="sm-guide-body">
+      <div class="sm-legend" role="group" aria-label="Status legend and latest counts">
+        <strong>Legend</strong>
+        {{ count_badges(matrix.statuses, legend_statuses) }}
+      </div>
+      {% if history %}
+      <p class="hint sm-notes">
+        Latest and the legend counts use each scenario’s most recent report.
+        {% if run_count > history|length %}
+        The grid shows the newest {{ history|length }} of {{ run_count }} runs.
+        {% endif %}
+        A dash means no report for that scenario. Select a linked FAIL to see why it failed.
+      </p>
+      {% endif %}
+    </div>
+  </details>
+  {% if not history %}
+  <p class="hint">No runs yet. <a href="getting-started.html">Run your first test</a> to see results here.</p>
+  {% endif %}
 
-<section class="support-matrix-summary">
-  <h2>Run summary</h2>
-  <p class="hint">Counts exclude authored-only (cloud) scenarios.</p>
-  <div class="counts">
-    <span class="badge status-pass">PASS · {{ global_counts.PASS }}</span>
-    <span class="badge status-fail">FAIL · {{ global_counts.FAIL }}</span>
-    <span class="count-label">Run: {{ global_counts.run }}</span>
-  </div>
-</section>
-
-<section class="support-matrix">
-  <h2>Capabilities</h2>
-  <p class="hint">One row per scenario. Cells link to the exact scenario YAML and applied overrides.
-  Authored-only entries are marked <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED</span> and excluded from run counts.</p>
-
-  {% for category, entries in matrix.items() %}
-  <div class="sm-category">
-    <h3>{{ category }}</h3>
+  <div class="scroll-frame">
+  <div class="sm-scroll table-scroll" role="region" aria-label="Scenario results by run" tabindex="0">
     <table class="sm-table">
       <thead>
         <tr>
-          <th class="row-head">Capability / Scenario</th>
-          <th>Tier</th>
-          <th>Status</th>
-          <th>Scenario YAML</th>
-          <th>Applied Overrides</th>
+          <th scope="col" class="row-head">Scenario</th>
+          <th scope="col">Latest</th>
+          {% for column in history %}
+          <th scope="col" data-run-id="{{ column.id }}" title="{{ column.id }}">
+            {% if column.linked %}<a href="{{ column.id|urlencode }}/index.html" aria-label="Run {{ column.id }}">{% endif %}
+            {{ run_time(column.time, stacked=true) if column.time else column.id }}
+            {% if column.linked %}</a>{% endif %}
+          </th>
+          {% endfor %}
         </tr>
       </thead>
       <tbody>
-        {% for entry in entries %}
-        <tr class="sm-row{% if entry.is_authored_only %} authored-row{% endif %}" data-scenario-id="{{ entry.scenario_id }}" data-tier="{{ entry.tier or '' }}">
-          <th class="row-head">
-            <code>{{ entry.scenario_id }}</code>
-            {% if entry.name %}<div class="hint">{{ entry.name }}</div>{% endif %}
-            <div class="hint"><code>{{ entry.category }}/{{ entry.integration_key }}</code></div>
+        {% set labels = {"current": "Failing now", "historical": "Failed in a shown run", "other": "Other scenarios"} %}
+        {% for group, rows in groups.items() %}
+        {% for entry, status in rows %}
+        <tr class="sm-row{% if entry.is_authored_only %} authored-row{% endif %}"
+            data-group="{{ group }}" data-integration="{{ entry.integration_key }}"
+            data-scenario-id="{{ entry.scenario_id }}" data-status="{{ status }}" data-tier="{{ entry.tier or '' }}">
+          <th scope="row" class="row-head">
+            {% if loop.first and (groups.current or groups.historical) %}
+            <strong class="sm-group">{{ labels[group] }}</strong>
+            {% endif %}
+            {% set name = entry.name or entry.scenario_id %}
+            <details>
+              <summary title="{{ name }}"><span title="{{ name }}">{{ name }}</span>
+                <code>{{ entry.scenario_id if name != entry.scenario_id else "Scenario ID" }}</code>
+              </summary>
+              <div class="sm-info">
+                <strong>{{ name }}</strong>
+                <span>{{ entry.category }} / {{ entry.integration_key }}{% if entry.tier %} · {{ entry.tier }}{% endif %}</span>
+                <div>
+                  {% if entry.scenario_href %}<a href="{{ entry.scenario_href }}" data-artifact="scenario">scenario.yaml</a>{% endif %}
+                  {% if entry.overrides_href %}
+                  <a href="{{ entry.overrides_href }}" data-artifact="overrides">applied-overrides.yaml</a>
+                  {% else %}
+                  Overrides unavailable
+                  {% endif %}
+                </div>
+              </div>
+            </details>
           </th>
-          <td>
-            <code>{{ entry.tier or '—' }}</code>
-            {% if entry.is_authored_only %}
-              <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED</span>
-            {% endif %}
+          <td>{{ verdict(status, entry.scenario_id, latest_failures.get(entry.scenario_id), latest=true) }}</td>
+          {% for column in history %}
+          {% set result = column.results.get(entry.scenario_id) %}
+          {% if result %}
+          {% set result = "AUTHORED" if entry.is_authored_only else result %}
+          <td class="sm-result {{ status_class(result) }}" title="{{ column.id }} · {{ result }}">
+            {{ verdict(result, entry.scenario_id, column.id if column.linked else none) }}
           </td>
-          <td>
-            <span class="badge {{ status_class(entry.display_status) }}">{{ entry.display_status }}</span>
-          </td>
-          <td>
-            {% if entry.scenario_href %}
-              <a href="{{ entry.scenario_href }}" data-artifact="scenario">scenario.yaml</a>
-            {% else %}
-              <span class="hint">—</span>
-            {% endif %}
-          </td>
-          <td>
-            {% if entry.overrides_href %}
-              <a href="{{ entry.overrides_href }}" data-artifact="overrides">applied-overrides.yaml</a>
-            {% elif entry.is_authored_only %}
-              <span class="hint" title="{{ cloud_tooltip }}">not run</span>
-            {% else %}
-              <span class="hint">not yet run</span>
-            {% endif %}
-          </td>
+          {% else %}
+          <td class="sm-absent"><span aria-hidden="true">—</span><span class="sr-only">Absent from run</span></td>
+          {% endif %}
+          {% endfor %}
         </tr>
+        {% endfor %}
         {% endfor %}
       </tbody>
     </table>
   </div>
-  {% endfor %}
-
-  {% if not matrix %}
-  <p class="empty-state">0 scenarios in the catalog.</p>
-  {% endif %}
+  </div>
+  <p id="sm-empty" hidden>No matching scenarios. Clear the filters or try another search.</p>
 </section>
+<script>
+(() => {
+  const filters = document.querySelector('.sm-filters');
+  const search = filters.querySelector('input');
+  const status = document.getElementById('sm-status');
+  const tier = document.getElementById('sm-tier');
+  const sort = document.getElementById('sm-sort');
+  const grid = document.querySelector('.sm-scroll');
+  const body = grid.querySelector('tbody');
+  const rows = Array.from(body.rows, row => ({
+    row, text: [row.querySelector('summary span').textContent, row.dataset.scenarioId,
+                row.querySelector('.sm-info span').textContent].join(' ').toLowerCase()
+  }));
+  const headings = Array.from(body.querySelectorAll('.sm-group'), label => ({
+    label, group: label.closest('tr').dataset.group
+  }));
+  // A filter can hide the row that carried a label in the static page.
+  function placeHeadings() {
+    for (const {label, group} of headings) {
+      label.remove();
+      if (sort.value === 'failures') {
+        const first = rows.find(({row}) => !row.hidden && row.dataset.group === group);
+        first?.row.cells[0].prepend(label);
+      }
+    }
+  }
+  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const byId = (a, b) => compare(a.dataset.scenarioId, b.dataset.scenarioId);
+  function sortRows() {
+    const ordered = rows.map(item => item.row);
+    if (sort.value === 'integration') {
+      ordered.sort((a, b) => compare(a.dataset.integration, b.dataset.integration) || byId(a, b));
+    } else if (sort.value === 'id') {
+      ordered.sort(byId);
+    }
+    body.append(...ordered);
+    filter();
+  }
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    let visible = 0;
+    for (const {row, text} of rows) {
+      row.hidden = (status.value && status.value !== row.dataset.status) ||
+                   (tier.value && tier.value !== row.dataset.tier) || !text.includes(query);
+      if (!row.hidden) visible++;
+    }
+    placeHeadings();
+    filters.querySelector('output').textContent = visible + ' of ' + rows.length;
+    document.getElementById('sm-empty').hidden = visible !== 0;
+    grid.scrollTop = 0;
+  }
+  search.addEventListener('input', filter);
+  status.addEventListener('change', filter);
+  tier.addEventListener('change', filter);
+  sort.addEventListener('change', sortRows);
+  document.getElementById('sm-clear').addEventListener('click', () => {
+    search.value = status.value = tier.value = '';
+    sort.value = 'failures';
+    sortRows();
+    search.focus();
+  });
+  filters.hidden = false;
+  if (sort.value === 'failures') filter();
+  else sortRows();
 
-</body>
-</html>
+  const guide = document.querySelector('.sm-guide');
+  const narrow = window.matchMedia('(max-width: 720px)');
+  function setGuideLayout() { guide.open = !narrow.matches; }
+  setGuideLayout();
+  narrow.addEventListener('change', setGuideLayout);
+})();
+</script>
+{% else %}
+{{ empty_catalog(matrix) }}
+{% if run_count %}
+<p><a href="runs.html">View run results</a> without the catalog.</p>
+{% else %}
+<p>No runs yet. <a href="getting-started.html">Run your first test</a>.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

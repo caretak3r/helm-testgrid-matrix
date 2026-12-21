@@ -318,28 +318,31 @@ project, with the consumer winning on conflict:
 served via `helm-testgrid-matrix dashboard`. Consistent top nav bar on all
 pages (Home, Matrix, Runs, Recommendations, Versions).
 
-**Home page** — navigation cards for Support Matrix, Run History,
-Recommendations, and Versions, each showing summary metrics (total
-runs, pass/fail counts, open recommendations, version counts).
+**Home page** — shows the latest run, open recommendations, current
+catalog failures and the five most recent runs. Home and Support Matrix
+show the same pass rate. It counts the scenarios whose latest result is
+PASS and divides by all catalog scenarios, including authored-only ones.
 
-**Support Matrix page** — capability-keyed coverage grid across cluster
-types. AUTHORIZED badges for cloud-authored entries
-(EKS/AKS/GKE tier=authored-only scenarios appear as AUTHORED, excluded
-from pass/fail totals; never applied to real cloud from this repo).
+**Support Matrix page** — compare the latest result for each scenario
+with the five most recent runs. The grid lists current failures first.
+Search by name or ID, or filter by latest status and tier. Cloud scenarios
+marked AUTHORED do not count toward pass or fail totals.
 
 **Run History page** — lists all test runs with links to detail pages.
 
 **Run Detail pages** — per-run view with scenario results and version
 info.
 
-**Recommendations page** — tabbed view (All / Open / In Progress /
-Fixed / Dismissed) with cards showing status badges, category and
-severity tags, FIX and Dismiss buttons, and category/severity filters.
+**Recommendations page** — shows Open and In Progress items first.
+Expand Fixed or Dismissed to review past items. Filter by status,
+category or severity. Copy a fix command to run it in your local project.
+Dismiss hides an item until you restore it or reload the page. It does
+not change the saved report.
 
-**Versions page** — merged view of engine defaults + project overrides
-across 5 sections: kubernetes, cli_tools, preinstalls, product, cloud.
-Edits from the dashboard write to the project file only; version history
-is logged.
+**Versions page** — shows engine defaults, project overrides and any
+read-only CNI version pins. If the build cannot load the configuration,
+the page shows the reason and a recovery step. The static dashboard
+cannot save edits. Change the project file and rebuild the dashboard.
 
 General dashboard features:
 
@@ -469,7 +472,7 @@ directory with no machine-specific paths.
 - 5 sections: kubernetes, cli_tools, preinstalls, product, cloud
 - Deep merge (project values win over engine defaults)
 - JSON schema validation
-- Edit from dashboard writes to project file only
+- The version editor writes only to the project file. Static builds cannot save changes.
 - Version history logging
 
 The project override
@@ -482,8 +485,9 @@ The project override
 
 `engine/testgrid/` includes `catalog.py` (`generate_catalog`,
 `catalog_to_yaml`) for deterministic YAML catalog generation and renders
-`support-matrix.html` with a capability-keyed table showing integration
-coverage across cluster types. The catalog provides a single source of
+`support-matrix.html` with one row per catalog scenario. Expand a row
+to see its integration, scenario YAML and any applied overrides.
+The catalog provides a single source of
 truth for which scenarios exist and which integrations they exercise.
 
 ## CLI

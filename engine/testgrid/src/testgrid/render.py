@@ -1,6 +1,6 @@
 """Render a Run into static HTML + JSON.
 
-The renderer is intentionally JS-free — `<details>` handles expansion.
+Native `<details>` handles expansion. Inline scripts add filters and deep links.
 One sibling stylesheet per output dir; no asset hashing yet.
 """
 
@@ -8,22 +8,29 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import re
+import shlex
 import shutil
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import yaml
 from jinja2 import Environment, PackageLoader, select_autoescape
 
 from .catalog import NOT_YET_RUN, generate_catalog
 from .collect import CLOUD_PROVIDERS, STATUS_RANK, Run, Scenario
+from .recommendations import latest_scenario_statuses, run_order
 from .versions import (
+    VersionRow,
     build_version_rows,
-    get_resolved_config,
+    load_engine_defaults,
     load_project_overrides,
+    merge_configs,
+    validate_config,
 )
 
 STATUS_CSS = {
@@ -32,7 +39,9 @@ STATUS_CSS = {
     "PARTIAL": "status-partial",
     "INCONCLUSIVE": "status-inconclusive",
     "INTERRUPTED": "status-interrupted",
+    "SKIP": "status-skip",
     "UNTESTED": "status-untested",
+    "NOT RUN": "status-not-run",
     "AUTHORED": "status-authored",
     "UNKNOWN": "status-unknown",
 }
@@ -206,11 +215,6 @@ def rollup_status(scenarios: list[Scenario]) -> str:
 CLOUD_TOOLTIP = "authored, not run locally"
 
 
-def _is_cloud_provider(provider: str) -> bool:
-    """Return True if *provider* is a cloud platform (gke, eks, aks)."""
-    return provider in CLOUD_PROVIDERS
-
-
 def _make_env() -> Environment:
     env = Environment(
         loader=PackageLoader("testgrid", "templates"),
@@ -221,9 +225,7 @@ def _make_env() -> Environment:
     env.globals.update(
         status_class=status_class,
         rollup_status=rollup_status,
-        is_cloud_provider=_is_cloud_provider,
         cloud_tooltip=CLOUD_TOOLTIP,
-        cloud_providers=CLOUD_PROVIDERS,
     )
     env.filters["basename"] = lambda p: Path(str(p)).name if p else ""
     return env
@@ -234,6 +236,26 @@ def _write_if_changed(path: Path, text: str) -> None:
     if path.is_file() and path.read_text(encoding="utf-8") == text:
         return
     path.write_text(text, encoding="utf-8")
+
+
+# Match a path root, not a component of e.g. reports/home/demo or /tmp/Users/demo.
+# Serialized run notes may start a new line with a JSON escape before the path.
+_HOME_DIR = re.compile(
+    r"(?:(?<![\w./~-])|(?<=\\[nrt]))(?:(?:file|unix)://)?"
+    r"/(?:Users|home)/(?:[\w.@+-]|\\u[0-9a-f]{4})+"
+)
+
+
+def _scrub_home_paths(text: str) -> str:
+    """Keep the useful path below the home directory without exposing the account."""
+    if "/Users/" not in text and "/home/" not in text:
+        return text
+    return _HOME_DIR.sub("~", text)
+
+
+def _write_public_text(path: Path, text: str) -> None:
+    """Scrub rendered pages and run data, leaving local CLI fix prompts intact."""
+    _write_if_changed(path, _scrub_home_paths(text))
 
 
 def _copy_assets(out_dir: Path) -> None:
@@ -342,6 +364,7 @@ def _copy_artifact_bundle(
 
 # Markers that anchor the "focused window" of a failing log.
 _ERROR_MARKER_RE = re.compile(r"fail|error|fatal|panic|exit code|non-zero", re.IGNORECASE)
+_FAILURE_LINE = re.compile(r"^[ \t]*(?:FAIL(?:ED)?|ERROR|FATAL|PANIC):[ \t]*(\S.*)", re.I | re.M)
 
 
 @dataclass
@@ -377,16 +400,20 @@ class ArtifactBlocks:
 
 @dataclass
 class ErrorBlock:
-    """Embedded error content + focused log snippet for a FAIL scenario."""
+    """One explanation and a focused log, with the report as a fallback."""
 
+    cause: str
+    check: str
     error_content: CodeBlock | None = None
     log_snippet: CodeBlock | None = None
+    logged_notes: set[str] = field(default_factory=set)
 
 
 @dataclass
 class ScenarioBlocks:
-    """Render-only blocks attached to a scenario by id (not serialized to JSON)."""
+    """Render-only blocks for one scenario record (not serialized to JSON)."""
 
+    anchor: str
     artifacts: ArtifactBlocks | None = None
     error: ErrorBlock | None = None
 
@@ -487,7 +514,8 @@ def _resolve_relevant_log(logs_dir: Path, fail_stage: str, asserts: list[Any]) -
       1. First FAIL assert -> ``assert-<idx>-<type>.log`` (then any
          ``assert-*-<type>.log``), else fall through to the stage log.
       2. ``<fail_stage>.log`` when *fail_stage* is set.
-      3. The last-modified ``*.log`` under *logs_dir*.
+      3. An explicit failure in an assertion log if assertions are missing.
+      4. The last-modified ``*.log`` under *logs_dir*.
 
     Returns ``None`` when nothing is resolvable.
     """
@@ -510,9 +538,16 @@ def _resolve_relevant_log(logs_dir: Path, fail_stage: str, asserts: list[Any]) -
         if stage_log.is_file():
             return stage_log
 
+    # Broken result files can leave the aggregate verdict but no assertions.
+    # Check the evidence before falling back to e.g. a successful install log.
+    if not asserts:
+        for path in sorted(logs_dir.glob("assert-*.log")):
+            if path.is_file() and _FAILURE_LINE.search(_extract_log_snippet(path)[0]):
+                return path
+
     log_files = [p for p in logs_dir.glob("*.log") if p.is_file()]
     if log_files:
-        return max(log_files, key=lambda p: p.stat().st_mtime)
+        return max(log_files, key=lambda p: (p.stat().st_mtime_ns, p.name))
     return None
 
 
@@ -538,6 +573,21 @@ def _extract_log_snippet(path: Path, before: int = 20, tail: int = 40) -> tuple[
     return ("\n".join(window), len(lines))
 
 
+def _failure_cause(message: str, notes: str, log: str) -> str:
+    """Select one diagnostic line. Never promote a command or a PASS to a cause."""
+    for text in (message, notes, log):
+        matches: list[str] = _FAILURE_LINE.findall(text)
+        if matches:
+            return matches[-1].strip()
+    if message.startswith("result.yaml had parse errors"):
+        return "The run reported a failure, but the scenario result could not be parsed."
+    for line in reversed((message or notes).splitlines()):
+        line = line.strip()
+        if line and not line.startswith(("exec:", "==>", "PASS:")):
+            return line
+    return "No cause was recorded. Check the runner output."
+
+
 def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
     """Build the error content + focused log snippet for a FAIL scenario.
 
@@ -560,7 +610,7 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
     if error_text:
         content, truncated = _cap_text(error_text)
         error_content = CodeBlock(
-            basename="error",
+            basename="Recorded failure",
             href=None,
             content=content,
             truncated=truncated,
@@ -569,7 +619,11 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
             bytes=len(error_text.encode("utf-8")),
         )
 
+    failed = next((a for a in scenario.asserts if a.status == "FAIL"), None)
+    check = (failed.name or failed.type) if failed else scenario.fail_stage
     log_snippet: CodeBlock | None = None
+    raw = ""
+    window = ""
     if scenario.artifact_dir is not None:
         log_path = _resolve_relevant_log(
             scenario.artifact_dir / "logs", scenario.fail_stage, scenario.asserts
@@ -577,14 +631,14 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
         if log_path is not None and log_path.is_file():
             dst = run_out_dir / scenario.id / "artifacts" / "logs" / log_path.name
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(log_path), str(dst))
+            # Preserve line endings and non-UTF-8 bytes in the downloadable log.
+            raw = log_path.read_bytes().decode("utf-8", errors="surrogateescape")
+            size = dst.write_bytes(_scrub_home_paths(raw).encode("utf-8", errors="surrogateescape"))
             dist_href = f"{scenario.id}/artifacts/logs/{log_path.name}"
-            window, total_lines = _extract_log_snippet(log_path)
+            window, total_lines = _extract_log_snippet(dst)
+            if not check and log_path.name.startswith("assert-") and _FAILURE_LINE.search(window):
+                check = re.sub(r"^assert-\d+-", "", log_path.stem)
             content, truncated = _cap_text(window)
-            try:
-                size = log_path.stat().st_size
-            except OSError:
-                size = 0
             log_snippet = CodeBlock(
                 basename=log_path.name,
                 href=dist_href,
@@ -596,7 +650,17 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
                 label="log snippet",
             )
 
-    return ErrorBlock(error_content=error_content, log_snippet=log_snippet)
+    evidence = raw.replace("\r\n", "\n") if log_snippet else error_text
+    cause = _failure_cause(scenario.fail_msg, failed.notes if failed else "", window)
+    if scenario.fail_stage and cause.startswith("see "):
+        cause = f"The {scenario.fail_stage} stage failed. Check the stage log."
+    return ErrorBlock(
+        cause=cause,
+        check=check,
+        error_content=error_content,
+        log_snippet=log_snippet,
+        logged_notes={a.notes for a in scenario.asserts if a.notes and a.notes in evidence},
+    )
 
 
 def _load_run_versions(run: Run) -> dict[str, Any] | None:
@@ -646,6 +710,23 @@ def _load_run_versions(run: Run) -> dict[str, Any] | None:
     return first
 
 
+def _empty_scenario_columns(scenarios: list[Scenario]) -> list[str]:
+    """Keep the same columns in the standalone table and all variant groups."""
+
+    def has_text(value: str | None) -> bool:
+        return value is not None and str(value).strip() not in ("", "—")
+
+    populated = {
+        "Cluster shape": any(
+            has_text(s.cluster_provider) or any(map(has_text, s.cluster_addons)) for s in scenarios
+        ),
+        "Tags": any(has_text(tag) for s in scenarios for tag in s.tags),
+        "Asserts": any(s.asserts_total for s in scenarios),
+        "Agent": any(s.agent is not None for s in scenarios),
+    }
+    return [label for label, present in populated.items() if not present]
+
+
 def render_run(run: Run, out_dir: Path) -> Path:
     env = _make_env()
     tpl = env.get_template("run.html.j2")
@@ -668,25 +749,28 @@ def render_run(run: Run, out_dir: Path) -> Path:
     # artifact_dir (legacy runs or UNTESTED) are left with an empty dict.
     # Inline codeblocks (embedded file content) are built from the dist copies,
     # never the raw bundle, so they inherit secrets.yaml redaction.
-    artifact_blocks: dict[str, ArtifactBlocks] = {}
-    error_blocks: dict[str, ErrorBlock] = {}
+    # The last occurrence owns the catalog fragment, matching latest_scenario_statuses.
+    # Older snapshot rows must not share its detail target or overwrite its evidence.
+    remaining = Counter(s.id for s in run.scenarios)
+    reserved = set(remaining)
+    blocks: dict[int, ScenarioBlocks] = {}
     for s in run.scenarios:
+        remaining[s.id] -= 1
+        anchor = s.id
+        if remaining[s.id]:
+            anchor = f"{s.id}--previous-{remaining[s.id]}"
+            while anchor in reserved:
+                anchor += "-"
+            reserved.add(anchor)
+        block = blocks[id(s)] = ScenarioBlocks(anchor=anchor)
         if s.artifact_dir is not None and s.artifact_links:
             src_links = s.artifact_links  # bundle-relative locators
-            s.artifact_links = _copy_artifact_bundle(s.id, s.artifact_dir, src_links, run_dir)
-            artifact_blocks[s.id] = _build_artifact_blocks(
-                s.id, run_dir / s.id / "artifacts", src_links
+            s.artifact_links = _copy_artifact_bundle(anchor, s.artifact_dir, src_links, run_dir)
+            block.artifacts = _build_artifact_blocks(
+                anchor, run_dir / anchor / "artifacts", src_links
             )
         if s.status == "FAIL":
-            error_blocks[s.id] = _build_error_block(s, run_dir)
-
-    scenario_blocks = {
-        s.id: ScenarioBlocks(
-            artifacts=artifact_blocks.get(s.id),
-            error=error_blocks.get(s.id),
-        )
-        for s in run.scenarios
-    }
+            block.error = _build_error_block(dataclasses.replace(s, id=anchor), run_dir)
 
     groups, standalone = build_variant_groups(run)
     # Ensure variant group members are sorted lexicographically.
@@ -694,51 +778,81 @@ def render_run(run: Run, out_dir: Path) -> Path:
         g.scenarios.sort(key=lambda s: s.id)
     standalone.sort(key=lambda s: s.id)
 
+    totals = run.status_counts
     html = tpl.render(
         run=run,
+        start_time=run_order(run)[0],
+        counts=sorted(totals.items(), key=lambda item: STATUS_RANK.get(item[0], 99)),
         run_versions=run_versions,
         mechanisms_by_category=mechanisms_by_category(run),
         variant_groups=groups,
         standalone_scenarios=standalone,
-        scenario_blocks=scenario_blocks,
+        hidden_columns=_empty_scenario_columns(run.scenarios),
+        block_for=lambda scenario: blocks[id(scenario)],
+        failures=[s for s in run.scenarios if s.status == "FAIL"],
         VariantGroup=VariantGroup,
         active_page="runs",
         base_path="../",
     )
-    _write_if_changed(run_dir / "index.html", html)
-    _write_if_changed(run_dir / "run.json", _run_to_json(run))
+    _write_public_text(run_dir / "index.html", html)
+    _write_public_text(run_dir / "run.json", _run_to_json(run))
     _copy_assets(run_dir)
     return run_dir / "index.html"
 
 
-def render_index(runs: list[Run], out_dir: Path) -> Path:
-    env = _make_env()
-    tpl = env.get_template("index.html.j2")
+def _result_counts(run: Run) -> dict[str, int]:
+    """Keep the same segment and label order on Home and Run History."""
+    totals = run.status_counts
+    return {s: totals[s] for s in STATUS_CSS if s in totals}
+
+
+def _render_history(runs: list[Run], out_dir: Path, page: str) -> Path:
+    # Keep the optional ID sort case-sensitive regardless of browser locale.
+    ids = sorted((run.run_id for run in runs), reverse=True)
+    id_ranks = {run_id: rank for rank, run_id in enumerate(ids)}
+    rows = []
+    latest_failure = None
+    statuses: set[str] = set()
+    for recency, run in enumerate(sorted(runs, key=run_order, reverse=True)):
+        stamp, run_id = run_order(run)
+        counts = _result_counts(run)
+        statuses.update(counts)
+        if latest_failure is None and "FAIL" in counts:
+            latest_failure = run_id
+        rows.append(
+            {
+                "id": run_id,
+                "suite": run.suite or "Unspecified",
+                "time": stamp,
+                "recency": recency,
+                "id_rank": id_ranks[run_id],
+                "counts": counts,
+                "rank": min((STATUS_RANK.get(s, 99) for s in counts), default=100),
+            }
+        )
+
     out_dir.mkdir(parents=True, exist_ok=True)
-    runs_sorted = sorted(runs, key=lambda r: r.run_id, reverse=True)
-    html = tpl.render(runs=runs_sorted)
-    out_path = out_dir / "index.html"
-    _write_if_changed(out_path, html)
+    tpl = _make_env().get_template(f"{page}.html.j2")
+    html = tpl.render(
+        rows=rows,
+        statuses=sorted(statuses, key=lambda s: STATUS_RANK.get(s, 99)),
+        latest_failure=latest_failure,
+        active_page="runs",
+        base_path="",
+    )
+    out_path = out_dir / f"{page}.html"
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
+
+
+def render_index(runs: list[Run], out_dir: Path) -> Path:
+    return _render_history(runs, out_dir, "index")
 
 
 def render_runs(runs: list[Run], out_dir: Path) -> Path:
-    """Render the run-history page as ``runs.html``.
-
-    This is the renamed successor to ``render_index()``.  Produces
-    ``runs.html`` (not ``index.html``) using the ``runs.html.j2`` template.
-    Runs are sorted in reverse order by run_id (newest first).
-    """
-    env = _make_env()
-    tpl = env.get_template("runs.html.j2")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    runs_sorted = sorted(runs, key=lambda r: r.run_id, reverse=True)
-    html = tpl.render(runs=runs_sorted, active_page="runs", base_path="")
-    out_path = out_dir / "runs.html"
-    _write_if_changed(out_path, html)
-    _copy_assets(out_dir)
-    return out_path
+    """Render run history without overwriting the legacy index."""
+    return _render_history(runs, out_dir, "runs")
 
 
 @dataclass
@@ -774,17 +888,57 @@ class HomeSummary:
     """
 
 
-def render_home(summary: HomeSummary, out_dir: Path) -> Path:
-    """Render the landing page as ``home.html``.
+def _catalog_failures(
+    matrix: MatrixView | None, newest_first: list[Run], out_dir: Path
+) -> list[tuple[str, str, bool]]:
+    """Find each current failure's run, even outside the five visible columns."""
+    failed = {e.scenario_id for e, status in matrix.rows if status == "FAIL"} if matrix else set()
+    failures = []
+    for run in newest_first:
+        if not failed:
+            break
+        linked = (out_dir / run.run_id / "index.html").is_file()
+        for scenario in run.scenarios:
+            if scenario.id in failed:
+                failed.remove(scenario.id)
+                failures.append((scenario.id, run.run_id, linked))
+    return failures
 
-    Produces a page with four navigation cards (Support Matrix, Run History,
-    Recommendations, Versions), each showing a summary metric derived from
-    *summary*.
-    """
+
+def render_home(
+    summary: HomeSummary,
+    out_dir: Path,
+    *,
+    runs: list[Run] | None = None,
+    matrix: MatrixView | None = None,
+) -> Path:
+    """Render run health separately from the latest result per catalog scenario."""
     env = _make_env()
     tpl = env.get_template("home.html.j2")
     out_dir.mkdir(parents=True, exist_ok=True)
+    ordered = sorted(runs or [], key=run_order, reverse=True)
+    history = []
+    for run in ordered[:5]:
+        stamp, run_id = run_order(run)
+        counts = _result_counts(run)
+        # UNKNOWN is not ranked by the collector. Never turn a mixed run green.
+        verdict = rollup_status(run.scenarios)
+        if verdict == "PASS" and "UNKNOWN" in counts:
+            verdict = "UNKNOWN"
+        history.append(
+            {
+                "id": run_id,
+                "linked": (out_dir / run_id / "index.html").is_file(),
+                "time": stamp,
+                "counts": counts,
+                "verdict": verdict,
+                "total": len(run.scenarios),
+            }
+        )
     html = tpl.render(
+        matrix=matrix,
+        history=history,
+        failures=_catalog_failures(matrix, ordered, out_dir)[:4],
         run_count=summary.run_count,
         pass_rate_pct=summary.pass_rate_pct,
         open_rec_count=summary.open_rec_count,
@@ -794,7 +948,7 @@ def render_home(summary: HomeSummary, out_dir: Path) -> Path:
         base_path="",
     )
     out_path = out_dir / "home.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -849,6 +1003,14 @@ def _write_fix_prompt_files(
         _write_if_changed(fix_file, json.dumps(data, indent=2, ensure_ascii=False))
 
 
+def _recommendation_sections(items: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Keep matching tags together in the order they first appear in the severity-sorted list."""
+    sections: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for rec in items:
+        sections[rec.get("category", ""), rec.get("severity", "")].append(rec)
+    return list(sections.values())
+
+
 def render_recommendations(
     out_dir: Path,
     recommendations: list[dict[str, Any]] | None = None,
@@ -856,8 +1018,7 @@ def render_recommendations(
 ) -> Path:
     """Render the recommendations page as ``recommendations.html``.
 
-    Each recommendation is rendered as a card with status badge, category
-    and severity tags, expandable detail section, and action buttons.
+    Group recommendations by status, with urgent items first in each group.
     For open/in_progress recommendations, a ``.fix-prompt.json`` file
     is written to ``reports_dir/fixes/<rec-id>/`` (or ``out_dir/fixes/``
     when *reports_dir* is ``None``) for CLI consumption.
@@ -878,18 +1039,22 @@ def render_recommendations(
     tpl = env.get_template("recommendations.html.j2")
     out_dir.mkdir(parents=True, exist_ok=True)
     recs = recommendations or []
-    status_counts: dict[str, int] = {}
-    for r in recs:
-        st = r.get("status", "open")
-        status_counts[st] = status_counts.get(st, 0) + 1
+    groups: dict[str, list[dict[str, Any]]] = {
+        state: [] for state in ("open", "in_progress", "fixed", "dismissed")
+    }
+    severity = {"high": 0, "medium": 1, "low": 2}
+    for rec in sorted(recs, key=lambda r: severity.get(r.get("severity", ""), 3)):
+        groups.setdefault(rec.get("status", "open"), []).append(rec)
     html = tpl.render(
         active_page="recommendations",
         base_path="",
-        recommendations=recs,
-        status_counts=status_counts,
+        total=len(recs),
+        groups=groups,
+        sections_by_tags=_recommendation_sections,
+        shell_quote=shlex.quote,
     )
     out_path = out_dir / "recommendations.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
 
     # Write .fix-prompt.json files for open/in_progress recommendations
@@ -897,6 +1062,37 @@ def render_recommendations(
     _write_fix_prompt_files(reports_dir or out_dir, recs)
 
     return out_path
+
+
+def _dashboard_version_rows(
+    merged_config: dict[str, Any] | None,
+    project_overrides: dict[str, Any] | None,
+    project_dir: Path | None,
+) -> dict[str, list[VersionRow]]:
+    """Read the installer pins separately from the five editable sections."""
+    if project_overrides is None and project_dir is not None:
+        project_overrides = load_project_overrides(project_dir)
+    if merged_config is None:
+        merged_config = merge_configs(load_engine_defaults(), project_overrides)
+        # The cluster installer reads cni directly. Keep strict validation for
+        # every other key, including unknown sections and misspelled overrides.
+        validate_config({k: v for k, v in merged_config.items() if k != "cni"})
+
+    rows = build_version_rows(merged_config, project_overrides)
+    pins = merged_config.get("cni", {})
+    if not isinstance(pins, dict):
+        raise ValueError("Expected CNI settings to be a mapping")
+    for name, pin in pins.items():
+        if (
+            not isinstance(name, str)
+            or not isinstance(pin, dict)
+            or not isinstance(pin.get("version"), str)
+        ):
+            raise ValueError("Expected a CNI provider with a version string")
+        overridden = name in (project_overrides or {}).get("cni", {})
+        source = "project-override" if overridden else "engine-default"
+        rows.setdefault("cni", []).append(VersionRow("cni", name, pin["version"], source))
+    return {key: values for key, values in rows.items() if values}
 
 
 def render_versions(
@@ -907,8 +1103,8 @@ def render_versions(
 ) -> Path:
     """Render the versions dashboard page as ``versions.html``.
 
-    Displays the merged version config in tables per section (Kubernetes,
-    CLI Tools, Preinstalls, Product, Cloud).  Each row shows the component
+    Displays the merged version config in tables per section, including
+    any read-only CNI pins. Each row shows the component
     name, version, and source (engine-default vs project-override).
     Project overrides are rendered with a visually distinct CSS class.
 
@@ -917,8 +1113,8 @@ def render_versions(
     out_dir:
         Output directory for the rendered HTML and assets.
     merged_config:
-        The fully merged version config dict.  When ``None``, the engine
-        defaults are loaded from the bundled file (no project overrides).
+        The fully merged version config dict. When ``None``, load the engine
+        defaults and apply the project's overrides.
     project_overrides:
         The raw project overrides dict (used for source labeling).  When
         ``None`` and *project_dir* is provided, overrides are loaded from
@@ -927,20 +1123,19 @@ def render_versions(
         Root directory of the project (for loading overrides when
         *project_overrides* is not provided directly).
     """
-    # Load merged config if not provided.
-    if merged_config is None:
-        try:
-            if project_dir is not None:
-                merged_config = get_resolved_config(project_dir=project_dir)
-                project_overrides = load_project_overrides(project_dir)
-            else:
-                merged_config = get_resolved_config()
-                project_overrides = None
-        except Exception:
-            merged_config = {}
-            project_overrides = None
-
-    version_rows = build_version_rows(merged_config, project_overrides)
+    version_rows: dict[str, list[VersionRow]] = {}
+    error = None
+    try:
+        version_rows = _dashboard_version_rows(merged_config, project_overrides, project_dir)
+    except OSError:
+        error = "The build could not read the version configuration."
+    except (yaml.YAMLError, UnicodeError):
+        error = "The build found invalid YAML in the version configuration."
+    except (jsonschema.ValidationError, ValueError):
+        error = "The build found invalid version settings."
+    if error:
+        # Parser messages can contain local paths or fragments of private YAML.
+        logging.getLogger(__name__).warning("Versions unavailable. %s", error)
 
     env = _make_env()
     tpl = env.get_template("versions.html.j2")
@@ -949,11 +1144,13 @@ def render_versions(
         active_page="versions",
         base_path="",
         version_rows=version_rows,
-        merged_config=merged_config,
-        has_project_overrides=(project_overrides is not None and bool(project_overrides)),
+        version_error=error,
+        has_project_overrides=any(
+            row.source == "project-override" for rows in version_rows.values() for row in rows
+        ),
     )
     out_path = out_dir / "versions.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -1006,12 +1203,7 @@ def _resolve_scenario_status(
 
     Returns ``"UNTESTED"`` when no run contains the scenario.
     """
-    latest_status = "UNTESTED"
-    for run in sorted(runs, key=lambda r: (r.timestamp_utc or "", r.run_id)):
-        for s in run.scenarios:
-            if s.id == scenario_id:
-                latest_status = s.status
-    return latest_status
+    return latest_scenario_statuses(runs).get(scenario_id, "UNTESTED")
 
 
 def _copy_catalog_scenario_yaml(
@@ -1080,6 +1272,7 @@ def build_support_matrix(
     """
     catalog_dist_dir.mkdir(parents=True, exist_ok=True)
     catalog = generate_catalog(scenarios_dir, reports_dir=reports_dir)
+    latest = latest_scenario_statuses(runs)
 
     matrix: dict[str, list[SupportMatrixEntry]] = {}
     for category, integrations in catalog.items():
@@ -1107,7 +1300,7 @@ def build_support_matrix(
                             is_authored = True
 
                 # Resolve status from latest run.
-                raw_status = _resolve_scenario_status(scenario_id, runs)
+                raw_status = latest.get(scenario_id, "UNTESTED")
                 status = "AUTHORED" if is_authored else raw_status
 
                 # Copy scenario YAML and overrides into dist tree.
@@ -1159,13 +1352,43 @@ def support_matrix_run_counts(
     """
     counts: dict[str, int] = {"run": 0, "PASS": 0, "FAIL": 0}
     for e in entries:
-        if e.is_authored_only:
+        if e.display_status == "AUTHORED":
             continue
-        if e.status not in ("UNTESTED",):
+        if e.status not in ("UNTESTED", "NOT RUN"):
             counts["run"] += 1
         if e.status in STATUS_RANK:
             counts[e.status] = counts.get(e.status, 0) + 1
     return counts
+
+
+@dataclass
+class MatrixView:
+    """The same latest verdicts and catalog denominator for Home and Matrix."""
+
+    rows: list[tuple[SupportMatrixEntry, str]]
+    statuses: Counter[str]
+    run_count: int
+
+    @property
+    def pass_rate_pct(self) -> float:
+        return round(self.statuses["PASS"] / len(self.rows) * 100, 1) if self.rows else 0.0
+
+
+def matrix_view(matrix: dict[str, list[SupportMatrixEntry]], runs: list[Run]) -> MatrixView:
+    entries = [entry for group in matrix.values() for entry in group]
+    reported = {scenario.id for run in runs for scenario in run.scenarios}
+    rows = [
+        (
+            entry,
+            "NOT RUN"
+            if entry.display_status == "UNTESTED" and entry.scenario_id not in reported
+            else entry.display_status,
+        )
+        for entry in entries
+    ]
+    return MatrixView(
+        rows, Counter(status for _, status in rows), support_matrix_run_counts(entries)["run"]
+    )
 
 
 def render_support_matrix(
@@ -1174,30 +1397,66 @@ def render_support_matrix(
     runs: list[Run],
     out_dir: Path,
 ) -> Path:
-    """Render the support-matrix page into *out_dir*.
+    """Build and render a standalone support matrix."""
+    matrix = build_support_matrix(scenarios_dir, reports_dir, runs, out_dir / "catalog")
+    return render_matrix_page(matrix_view(matrix, runs), runs, out_dir)
 
-    Returns the path to the written ``support-matrix.html``.
-    """
-    catalog_dist_dir = out_dir / "catalog"
-    matrix = build_support_matrix(scenarios_dir, reports_dir, runs, catalog_dist_dir)
 
-    # Compute global counts (excluding authored-only).
-    all_entries: list[SupportMatrixEntry] = []
-    for entries in matrix.values():
-        all_entries.extend(entries)
-    global_counts = support_matrix_run_counts(all_entries)
+def render_matrix_page(matrix: MatrixView | None, runs: list[Run], out_dir: Path) -> Path:
+    """Render the shared catalog view. None means the directory was unavailable."""
+    # Bound the width of the comparison, never the search for the latest result.
+    ordered = sorted(runs, key=run_order, reverse=True)
+    latest_failures = {
+        sid: run_id for sid, run_id, linked in _catalog_failures(matrix, ordered, out_dir) if linked
+    }
+    history = []
+    recent_failures: dict[str, int] = {}
+    for index, run in enumerate(ordered[:5]):
+        stamp, run_id = run_order(run)
+        results = {s.id: s.status for s in run.scenarios}
+        for sid, status in results.items():
+            if status == "FAIL":
+                recent_failures.setdefault(sid, index)
+        history.append(
+            {
+                "id": run_id,
+                "time": stamp,
+                "results": results,
+                "linked": (out_dir / run_id / "index.html").is_file(),
+            }
+        )
+
+    groups: dict[str, list[tuple[SupportMatrixEntry, str]]] = {
+        "current": [],
+        "historical": [],
+        "other": [],
+    }
+    for row in matrix.rows if matrix else []:
+        entry, status = row
+        if status == "FAIL":
+            groups["current"].append(row)
+        elif not entry.is_authored_only and entry.scenario_id in recent_failures:
+            groups["historical"].append(row)
+        else:
+            groups["other"].append(row)
+    # Keep catalog order for ties within the same run.
+    groups["historical"].sort(key=lambda row: recent_failures[row[0].scenario_id])
 
     env = _make_env()
     tpl = env.get_template("support_matrix.html.j2")
     html = tpl.render(
         matrix=matrix,
-        global_counts=global_counts,
-        support_matrix_run_counts=support_matrix_run_counts,
+        groups=groups,
+        history=history,
+        legend_statuses=tuple(STATUS_CSS),
+        latest_failures=latest_failures,
+        run_count=len(runs),
+        tiers=sorted({entry.tier for entry, _ in matrix.rows if entry.tier}) if matrix else [],
         active_page="matrix",
         base_path="",
     )
     out_path = out_dir / "support-matrix.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path
 
@@ -1367,25 +1626,27 @@ def render_getting_started(
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Build PrereqStatus list with hints and display names
+    # Keep both provider checks, but show them under one Kubernetes requirement.
     hints = hints or INSTALL_HINTS
-    prereq_statuses = [
-        PrereqStatus(
-            name=tool,
-            installed=prereqs.get(tool, False),
-            install_hint=hints.get(tool, ""),
-            display_name=TOOL_DISPLAY_NAMES.get(tool, tool),
+    groups: dict[str, list[PrereqStatus]] = {}
+    for tool in REQUIRED_TOOLS:
+        label = TOOL_DISPLAY_NAMES.get(tool, tool)
+        groups.setdefault(label, []).append(
+            PrereqStatus(
+                name=tool,
+                installed=prereqs.get(tool, False),
+                install_hint=hints.get(tool, ""),
+                display_name=label,
+            )
         )
-        for tool in REQUIRED_TOOLS
-    ]
 
     html = tpl.render(
-        prereqs=prereq_statuses,
+        prereq_groups=groups,
         cluster_running=cluster_running,
         active_page="getting-started",
         base_path="",
     )
     out_path = out_dir / "getting-started.html"
-    _write_if_changed(out_path, html)
+    _write_public_text(out_path, html)
     _copy_assets(out_dir)
     return out_path

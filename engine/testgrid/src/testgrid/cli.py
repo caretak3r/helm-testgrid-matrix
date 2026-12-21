@@ -6,7 +6,6 @@ import argparse
 import contextlib
 import sys
 from pathlib import Path
-from typing import Any
 
 from .catalog import catalog_to_yaml, generate_catalog
 from .collect import OrphanRunError, Run, collect_run, list_runs
@@ -22,17 +21,16 @@ from .render import (
     build_support_matrix,
     check_cluster_status,
     detect_prerequisites,
+    matrix_view,
     render_getting_started,
     render_home,
     render_index,
+    render_matrix_page,
     render_recommendations,
     render_run,
     render_runs,
-    render_support_matrix,
     render_versions,
-    support_matrix_run_counts,
 )
-from .versions import get_resolved_config, load_project_overrides
 
 # helm-testgrid-matrix repo root: cli.py is at engine/testgrid/src/testgrid/cli.py
 DEFAULT_ROOT = Path(__file__).resolve().parents[4]
@@ -68,30 +66,23 @@ def cmd_build(args: argparse.Namespace) -> int:
         passed = sum(1 for s in run.scenarios if s.status == "PASS")
         print(f"  {rid:30s}  {passed}/{len(run.scenarios)} scenarios PASS  →  {path}")
 
-    if all_runs:
-        index_path = render_index(all_runs, out)
-        print(f"  {'index':30s}  ({len(all_runs)} run(s))             →  {index_path}")
-        runs_path = render_runs(all_runs, out)
-        print(f"  {'runs':30s}  ({len(all_runs)} run(s))             →  {runs_path}")
-    else:
+    if not all_runs:
         print(f"no runs under {reports}/", file=sys.stderr)
+    index_path = render_index(all_runs, out)
+    print(f"  {'index':30s}  ({len(all_runs)} run(s))             →  {index_path}")
+    runs_path = render_runs(all_runs, out)
+    print(f"  {'runs':30s}  ({len(all_runs)} run(s))             →  {runs_path}")
 
-    # f12-5: render support matrix if scenarios_dir is provided.
-    # This is rendered even when there are no runs — the matrix shows
-    # all catalog scenarios with UNTESTED/AUTHORED status.
-    pass_rate_pct = 0.0
+    # Every page links to the matrix. Replace stale coverage even if the
+    # scenario directory disappeared between builds.
+    matrix = None
     if scenarios_dir and scenarios_dir.is_dir():
-        sm_path = render_support_matrix(
-            scenarios_dir=scenarios_dir,
-            reports_dir=reports if reports.is_dir() else None,
-            runs=all_runs,
-            out_dir=out,
+        catalog = build_support_matrix(
+            scenarios_dir, reports if reports.is_dir() else None, all_runs, out / "catalog"
         )
-        print(f"  {'support-matrix':30s}  →  {sm_path}")
-        # Compute the scenario pass rate for the home page from the support-matrix output.
-        pass_rate_pct = _compute_pass_rate_pct(
-            scenarios_dir, reports if reports.is_dir() else None, all_runs
-        )
+        matrix = matrix_view(catalog, all_runs)
+    sm_path = render_matrix_page(matrix, all_runs, out)
+    print(f"  {'support-matrix':30s}  →  {sm_path}")
 
     # f3-1: Generate recommendations from FAIL scenario results across all runs.
     existing_recs = load_recommendations(reports)
@@ -121,12 +112,12 @@ def cmd_build(args: argparse.Namespace) -> int:
     # f1-1: render home page as the new landing page.
     summary = HomeSummary(
         run_count=len(all_runs),
-        pass_rate_pct=pass_rate_pct,
+        pass_rate_pct=matrix.pass_rate_pct if matrix else 0.0,
         open_rec_count=open_rec_count,
         fixed_rec_count=fixed_rec_count,
         version_status=version_status,
     )
-    home_path = render_home(summary, out)
+    home_path = render_home(summary, out, runs=all_runs, matrix=matrix)
     print(f"  {'home':30s}  →  {home_path}")
 
     # Render recommendations page with recommendation data.
@@ -136,25 +127,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     recs_path = render_recommendations(out, recommendations=rec_dicts, reports_dir=reports)
     print(f"  {'recommendations':30s}  →  {recs_path}")
 
-    # Versions dashboard — pass merged config + project overrides for full display.
-    versions_project_dir: Path | None = None
-    versions_merged: dict[str, Any] | None = None
-    versions_overrides: dict[str, Any] | None = None
-    if scenarios_dir is not None:
-        # project_dir is two levels up from scenarios (scenarios → chart-test → project)
-        versions_project_dir = scenarios_dir.parent.parent
-        try:
-            versions_merged = get_resolved_config(project_dir=versions_project_dir)
-            versions_overrides = load_project_overrides(versions_project_dir)
-        except Exception:
-            versions_merged = None
-            versions_overrides = None
-    vers_path = render_versions(
-        out,
-        merged_config=versions_merged,
-        project_overrides=versions_overrides,
-        project_dir=versions_project_dir,
-    )
+    # Resolve versions once, using the same project as the scenario catalog.
+    project_dir = scenarios_dir.parent.parent if scenarios_dir is not None else None
+    vers_path = render_versions(out, project_dir=project_dir)
     print(f"  {'versions':30s}  →  {vers_path}")
 
     # f-gs-1: Render Getting Started page with prerequisite detection and cluster status.
@@ -200,11 +175,7 @@ def _compute_pass_rate_pct(
         catalog_dist = Path(tmp) / "catalog"
         matrix = build_support_matrix(scenarios_dir, reports_dir, runs, catalog_dist)
 
-    all_entries = [e for entries in matrix.values() for e in entries]
-    counts = support_matrix_run_counts(all_entries)
-    if len(all_entries) == 0:
-        return 0.0
-    return round(counts.get("PASS", 0) / len(all_entries) * 100, 1)
+    return matrix_view(matrix, runs).pass_rate_pct
 
 
 def cmd_catalog(args: argparse.Namespace) -> int:

@@ -1,5 +1,9 @@
-{% macro codeblock(cb, kind="artifact", error=false, open=false) %}
-<details class="codeblock-details{% if error %} codeblock-error{% endif %}"{% if open %} open{% endif %}>
+{% extends "_page.html.j2" %}
+{% from "_status.html.j2" import badge %}
+{% set page_title = run.run_id %}
+
+{% macro codeblock(cb, kind="artifact", error=false) %}
+<details class="codeblock-details{% if error %} codeblock-error{% endif %}">
   <summary class="codeblock-summary">
     <span class="codeblock-name">{{ cb.basename }}</span>
     <span class="codeblock-meta">{{ cb.bytes }} B · {{ cb.total_lines }} ln</span>
@@ -13,27 +17,17 @@
     </div>
     <pre class="codeblock-pre"><code>{{ cb.content }}</code></pre>
     {% if cb.truncated %}
-    <div class="codeblock-trunc">Truncated — {{ cb.shown_lines }} of {{ cb.total_lines }} lines.{% if cb.href %} <a href="{{ cb.href }}"{% if not error %} data-artifact="{{ kind }}"{% endif %}>View full {{ 'log' if error else 'file' }}</a>{% endif %}</div>
+    <div class="codeblock-trunc">Truncated — {{ cb.shown_lines }} of {{ cb.total_lines }} lines.</div>
     {% endif %}
   </div>
 </details>
 {% endmacro %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>helm-testgrid-matrix — {{ run.run_id }}</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
 
-<header class="run-header">
-  <div class="brand">
-    <h1>helm-testgrid-matrix <span style="color:var(--text-muted);font-weight:400">— {{ run.run_id }}</span></h1>
-    {% include "_nav.html.j2" %}
-  </div>
+{% block content %}
+<details class="run-header">
+  <summary>Run information{% if run.suite %} · {{ run.suite }}{% endif %}{% if start_time %} · {{ run_time(start_time) }}{% endif %}</summary>
   <dl>
-    <dt>Time (UTC)</dt><dd>{{ run.timestamp_utc or '—' }}</dd>
+    <dt>Time (UTC)</dt><dd>{{ run_time(start_time) if start_time else '—' }}</dd>
     <dt>Project</dt><dd>{{ run.project_name or '—' }}</dd>
     <dt>Chart</dt><dd><code>{{ run.chart_name or '—' }}{% if run.chart_version %}:{{ run.chart_version }}{% endif %}</code></dd>
     <dt>Suite</dt><dd>{{ run.suite or '—' }}</dd>
@@ -53,16 +47,39 @@
     {% endif %}
     <dt>Agents</dt><dd>{{ run.num_agents }}</dd>
   </dl>
-  <div class="counts">
-    {% for s, n in run.status_counts.items() %}
-      <span class="badge {{ status_class(s) }}">{{ s }} · {{ n }}</span>
+</details>
+
+{% if run.scenarios %}
+<div class="scroll-frame">
+  <div class="run-filters" role="group" aria-label="Filter scenarios by status">
+    <button type="button" data-filter="" aria-pressed="true" disabled>All · {{ run.scenarios|length }}</button>
+    {% for status, count in counts %}
+    <button type="button" data-filter="{{ status }}" aria-pressed="false" disabled>{{ badge(status, count) }}</button>
     {% endfor %}
   </div>
-</header>
+</div>
+{% if failures %}
+<section class="run-failures" data-status="FAIL">
+  <h2>Failures</h2>
+  <ul>
+    {% for s in failures %}
+    {% set sb = block_for(s) %}
+    <li><a href="#{{ sb.anchor|urlencode }}">
+      <strong>{{ s.name or s.id }}</strong>
+      <span class="failure-cause" title="{{ sb.error.cause }}">{{ sb.error.cause }}</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<p class="hint">No failures recorded in this run. <a href="../support-matrix.html">Check coverage across runs</a>.</p>
+{% endif %}
+{% endif %}
 
-<section class="mechanism-rollup">
-  <h2>Mechanism coverage</h2>
-  <p class="hint">Worst status across all scenarios that exercise each mechanism. Covers: addons (cert-manager, istio, gatekeeper, …), subchart variants, customer profiles.</p>
+{% if mechanisms_by_category %}
+<details class="mechanism-rollup">
+  <summary>Mechanism coverage</summary>
+  <p class="hint">Worst status across all scenarios that exercise each mechanism.</p>
   {% for category, items in mechanisms_by_category.items() %}
     <div class="mech-group">
       <h3>{{ category }}</h3>
@@ -71,127 +88,125 @@
           {% set st = rollup_status(ss) %}
           <li>
             <span class="mech-name"><code>{{ m }}</code></span>
-            <span class="mech-status {{ status_class(st) }}">{{ st }}</span>
+            {{ badge(st, extra="mech-status") }}
             <span class="mech-caps">
-              {% for s in ss %}<a href="#{{ s.id }}">{{ s.id }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+              {% for s in ss %}<a href="#{{ block_for(s).anchor|urlencode }}">{{ s.id }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
             </span>
           </li>
         {% endfor %}
       </ul>
     </div>
   {% endfor %}
-</section>
+</details>
+{% endif %}
 
-<section class="matrix">
+<section class="scenario-results" aria-label="Scenario results">
   <h2>Scenarios</h2>
-  <p class="hint">One row per scenario. Cell value: <code>passed / total</code> asserts.
-  {% if variant_groups %}Groups with 3+ variants per integration are collapsed — click the header to expand.{% endif %}</p>
+  {% if run.scenarios %}
+  <p class="hint">Select a scenario for details.
+    {% if "Asserts" not in hidden_columns %} Asserts show passes out of all checks.{% endif %}
+    {% if variant_groups %} Group totals include all variants in this run.{% endif %}
+    {% if hidden_columns %}<br>Hidden empty columns — {{ hidden_columns | join(", ") }}.{% endif %}
+  </p>
+  {% endif %}
 
-  {% if standalone_scenarios %}
-  <table class="standalone-table">
+  {% macro scenario_table(scenarios, variant=false) %}
+  <table class="{{ 'variant-sub-table' if variant else 'standalone-table' }}">
     <thead>
       <tr>
-        <th class="row-head">Scenario</th>
-        <th>Cluster shape</th>
-        <th>Tags</th>
-        <th>Asserts</th>
-        <th>Status</th>
-        <th>Agent</th>
+        <th scope="col" class="scenario-status">Status</th>
+        <th class="row-head" scope="col">Scenario</th>
+        {% for label in ["Cluster shape", "Tags", "Asserts", "Agent"] if label not in hidden_columns %}
+        <th scope="col">{{ label }}</th>
+        {% endfor %}
       </tr>
     </thead>
     <tbody>
-      {% for s in standalone_scenarios %}
-      <tr{% if s.status == "UNTESTED" and not s.asserts_total %} class="untested-row"{% endif %}>
-        <th class="row-head">
-          <a href="#{{ s.id }}"><code>{{ s.id }}</code></a>
-          {% if s.name %}<div class="hint">{{ s.name }}</div>{% endif %}
+      {% for s in scenarios %}
+      <tr data-status="{{ s.status }}"{% if variant %} class="variant-row"{% elif s.status == "UNTESTED" and not s.asserts_total %} class="untested-row"{% endif %}>
+        <td class="scenario-status">{{ badge(s.status) }}</td>
+        <th class="row-head" scope="row">
+          <a href="#{{ block_for(s).anchor|urlencode }}">
+            <code title="{{ s.id }}">{{ s.id }}</code>
+            {% if s.name %}<span class="hint" title="{{ s.name }}">{{ s.name }}</span>{% endif %}
+          </a>
         </th>
+        {% if "Cluster shape" not in hidden_columns %}
         <td>
           <code>{{ s.cluster_provider or '—' }}</code>
-          {% if is_cloud_provider(s.cluster_provider) %}
-            <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED ONLY</span>
-          {% endif %}
           {% if s.cluster_addons %}<div class="hint">+ {{ s.cluster_addons | join(', ') }}</div>{% endif %}
         </td>
+        {% endif %}
+        {% if "Tags" not in hidden_columns %}
         <td>{% for t in s.tags %}<code class="mech-tag">{{ t }}</code>{% endfor %}</td>
+        {% endif %}
+        {% if "Asserts" not in hidden_columns %}
         <td class="cell {{ status_class(s.status) }}">{{ s.asserts_passed }}/{{ s.asserts_total }}</td>
-        <td><span class="badge {{ status_class(s.status) }}">{{ s.status }}</span></td>
+        {% endif %}
+        {% if "Agent" not in hidden_columns %}
         <td>{{ s.agent if s.agent is not none else '—' }}</td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  {% endmacro %}
+
+  {% if standalone_scenarios %}
+  <div class="scroll-frame">
+    <section class="matrix" aria-label="Standalone scenarios" tabindex="0">
+      {{ scenario_table(standalone_scenarios) }}
+    </section>
+  </div>
   {% endif %}
 
   {# Integration groups (3+ variants of the same integration) — each is a <details> block #}
   {% for group in variant_groups %}
-  <details class="integration-group matrix-details" id="{{ group.anchor }}" open>
-    <summary class="integration-header">
-      <span class="badge {{ status_class(group.rolled_status) }}">{{ group.rolled_status }}</span>
-      <span class="variant-summary">{{ group.variant_count }} variants: {{ group.status_breakdown }}</span>
-      <span class="group-label"><code>{{ group.category }}/{{ group.integration }}</code></span>
-    </summary>
-    <table class="variant-sub-table">
-      <thead class="sr-only">
-        <tr>
-          <th class="row-head">Scenario</th>
-          <th>Cluster shape</th>
-          <th>Tags</th>
-          <th>Asserts</th>
-          <th>Status</th>
-          <th>Agent</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for s in group.scenarios %}
-        <tr class="variant-row">
-          <th class="row-head">
-            <a href="#{{ s.id }}"><code>{{ s.id }}</code></a>
-            {% if s.name %}<div class="hint">{{ s.name }}</div>{% endif %}
-          </th>
-          <td>
-            <code>{{ s.cluster_provider or '—' }}</code>
-            {% if is_cloud_provider(s.cluster_provider) %}
-              <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED ONLY</span>
-            {% endif %}
-            {% if s.cluster_addons %}<div class="hint">+ {{ s.cluster_addons | join(', ') }}</div>{% endif %}
-          </td>
-          <td>{% for t in s.tags %}<code class="mech-tag">{{ t }}</code>{% endfor %}</td>
-          <td class="cell {{ status_class(s.status) }}">{{ s.asserts_passed }}/{{ s.asserts_total }}</td>
-          <td><span class="badge {{ status_class(s.status) }}">{{ s.status }}</span></td>
-          <td>{{ s.agent if s.agent is not none else '—' }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </details>
+  <div class="scroll-frame">
+    <details class="integration-group matrix-details" id="{{ group.anchor }}" open>
+      <summary class="integration-header">
+        {{ badge(group.rolled_status) }}
+        <span class="variant-summary">{{ group.variant_count }} variants: {{ group.status_breakdown }}</span>
+        <span class="group-label"><code>{{ group.category }}/{{ group.integration }}</code></span>
+      </summary>
+      {{ scenario_table(group.scenarios, variant=true) }}
+    </details>
+  </div>
   {% endfor %}
 
   {% if not standalone_scenarios and not variant_groups %}
-  <p class="empty-state">0 scenarios in this run</p>
+  <p class="empty-state">0 scenarios in this run. <a href="../runs.html">Choose another run</a>.</p>
   {% endif %}
 </section>
 
-<section class="cap-details">
-  <h2>Scenarios — details</h2>
+{% if run.scenarios %}
+<details class="cap-details">
+  <summary>Scenario details</summary>
   {% for s in run.scenarios %}
-  {% set sb = scenario_blocks[s.id] %}
-  <details id="{{ s.id }}" class="cap" data-status="{{ s.status }}" data-run-id="{{ run.run_id }}">
+  {% set sb = block_for(s) %}
+  {% set eb = sb.error %}
+  <details id="{{ sb.anchor }}" class="cap" data-status="{{ s.status }}" data-run-id="{{ run.run_id }}">
     <summary>
       <span class="cap-id"><code>{{ s.id }}</code></span>
       <span class="cap-name">{{ s.name }}</span>
-      {% if is_cloud_provider(s.cluster_provider) %}
-        <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED ONLY</span>
-      {% endif %}
-      <span class="badge {{ status_class(s.status) }}">{{ s.status }}</span>
+      {{ badge(s.status) }}
     </summary>
+    {% if eb %}
+    <div class="error-summary">
+      <h3>Why it failed</h3>
+      {% if eb.check %}<strong>{{ eb.check }}:</strong> {% endif %}{{ eb.cause }}
+    </div>
+    {% set evidence = eb.log_snippet or eb.error_content %}
+    {% if evidence %}
+    <div class="error-snippet">{{ codeblock(evidence, "log", error=true) }}</div>
+    {% endif %}
+    {% endif %}
     <dl>
-      {% if s.description %}<dt>Description</dt><dd>{{ s.description }}</dd>{% endif %}
-      <dt>Cluster</dt><dd><code>{{ s.cluster_provider or '—' }}</code>
-      {% if is_cloud_provider(s.cluster_provider) %}
-        <span class="badge cloud" title="{{ cloud_tooltip }}" aria-label="{{ cloud_tooltip }}">☁ AUTHORED ONLY</span>
+      {% if eb and s.log_dir %}
+      <dt class="error-log">Log directory</dt><dd class="error-log"><code>{{ s.log_dir }}</code></dd>
       {% endif %}
-      </dd>
+      {% if s.description %}<dt>Description</dt><dd>{{ s.description }}</dd>{% endif %}
+      <dt>Cluster</dt><dd><code>{{ s.cluster_provider or '—' }}</code></dd>
       {% if s.cluster_addons %}
       <dt>Preinstalled</dt><dd>{% for a in s.cluster_addons %}<code>{{ a }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
       {% endif %}
@@ -199,23 +214,6 @@
       <dt>Tags</dt><dd>{% for t in s.tags %}<code class="mech-tag">{{ t }}</code>{% endfor %}</dd>
       {% if s.labels %}
       <dt>Labels</dt><dd>{% for k, v in s.labels.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</dd>
-      {% endif %}
-      {% if s.status == "FAIL" %}
-      {% set eb = sb.error %}
-      {% if eb and eb.error_content %}
-      <dt class="error-summary">Error</dt>
-      <dd class="error-summary pitfall">{{ codeblock(eb.error_content, "error", error=true, open=true) }}</dd>
-      {% endif %}
-      {% if eb and eb.log_snippet %}
-      <dt class="error-snippet-label">Log snippet</dt>
-      <dd class="error-snippet">{{ codeblock(eb.log_snippet, "log", error=true, open=true) }}</dd>
-      {% endif %}
-      {% if s.log_dir %}
-      <dt class="error-log">Log</dt><dd class="error-log"><code>{{ s.log_dir }}</code>{% if eb and eb.log_snippet and eb.log_snippet.href %} <a href="{{ eb.log_snippet.href }}" data-log="full">View full log</a>{% endif %}</dd>
-      {% endif %}
-      {% if s.fail_stage and not (eb and eb.error_content) %}
-      <dt>Failed at</dt><dd class="pitfall">{{ s.fail_stage }}</dd>
-      {% endif %}
       {% endif %}
     </dl>
     {% if sb.artifacts %}
@@ -262,23 +260,62 @@
       <ul class="asserts">
       {% for a in s.asserts %}
         <li class="{{ status_class(a.status) }}">
-          <span class="badge {{ status_class(a.status) }}">{{ a.status }}</span>
+          {{ badge(a.status) }}
           <code>{{ a.name if a.name else a.type }}</code>
-          {% if a.notes %}<details class="notes"><summary>notes</summary><pre>{{ a.notes }}</pre></details>{% endif %}
+          {% if a.notes and (not eb or a.notes not in eb.logged_notes) %}<details class="notes"><summary>notes</summary><pre>{{ a.notes }}</pre></details>{% endif %}
         </li>
       {% endfor %}
       </ul>
-      {% if s.log_dir %}<p class="log-path">Logs: <code>{{ s.log_dir }}</code></p>{% endif %}
+      {% if s.log_dir and not eb %}<p class="log-path">Logs: <code>{{ s.log_dir }}</code></p>{% endif %}
     </div>
     {% else %}
-    <p class="no-results">⚠ {% if s.status == 'AUTHORED' %}authored only — not run locally{% else %}no agent reported on this scenario — UNTESTED{% endif %}</p>
+    <p class="no-results">{% if s.status == 'AUTHORED' %}Authored only. No local run.{% else %}No assertion results were recorded.{% endif %}</p>
     {% endif %}
   </details>
   {% endfor %}
-</section>
+</details>
+{% endif %}
 
 <script>
 (function () {
+  const filters = document.querySelectorAll(".run-filters button");
+  const coverage = document.querySelector(".mechanism-rollup");
+  function filter(status) {
+    filters.forEach(button => button.setAttribute("aria-pressed", button.dataset.filter === status));
+    document.querySelectorAll("[data-status]").forEach(item => {
+      item.hidden = status !== "" && item.dataset.status !== status;
+    });
+    document.querySelectorAll(".standalone-table, .integration-group").forEach(group => {
+      group.hidden = !group.querySelector("tr[data-status]:not([hidden])");
+    });
+    if (coverage) coverage.hidden = status !== "";
+  }
+  filters.forEach(button => {
+    button.disabled = false;
+    button.addEventListener("click", () => filter(button.dataset.filter));
+  });
+
+  function revealScenario() {
+    const details = document.querySelector(".cap:target");
+    if (!details) return;
+    if (details.hidden) filter("");
+    details.closest(".cap-details").open = true;
+    details.open = true;
+    details.querySelector("summary").focus({preventScroll: true});
+    details.scrollIntoView();
+  }
+  window.addEventListener("hashchange", revealScenario);
+  document.querySelectorAll('main a[href^="#"]').forEach(link => {
+    link.addEventListener("click", event => {
+      // Reopening the current fragment does not fire hashchange.
+      if (link.hash !== location.hash || event.ctrlKey || event.metaKey ||
+          event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      revealScenario();
+    });
+  });
+  revealScenario();
+
   function flash(btn) {
     var orig = btn.textContent;
     btn.textContent = "Copied!";
@@ -320,5 +357,4 @@
 })();
 </script>
 
-</body>
-</html>
+{% endblock %}

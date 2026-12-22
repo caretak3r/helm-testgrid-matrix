@@ -90,6 +90,26 @@ def project_config(project: Path) -> dict[str, Any]:
     return data
 
 
+def product_defaults(project_root: Path, config: dict[str, Any]) -> tuple[str, str]:
+    """Return ``(chart, release)`` for the scenario ``product`` block.
+
+    release = ``project.name`` from ``helm-testgrid-matrix.yaml`` when present;
+    chart = v2 ``chart_dir``, otherwise infer from ``Chart.yaml``.
+    Anything not found keeps the historical default (``./chart``, ``sample``).
+    """
+    chart, release = "./chart", "sample"
+    if (project_root / "chart" / "Chart.yaml").is_file():
+        chart = "./chart"
+    elif (project_root / "Chart.yaml").is_file():
+        chart = "."
+    chart = config.get("chart_dir", chart)
+    project = config.get("project")
+    name = project.get("name") if isinstance(project, dict) else None
+    if isinstance(name, str) and name:
+        release = name
+    return chart, release
+
+
 def scenario_output_dir(project: Path, config: dict[str, Any]) -> Path:
     """Write only to the primary v2 directory. Keep legacy scaffold destinations."""
     if config.get("schema_version") == 2:

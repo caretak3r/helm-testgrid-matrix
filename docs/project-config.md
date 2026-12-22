@@ -28,7 +28,7 @@ scenarios. For a chart in a different directory, run
 
 The commands find the project directory in different ways.
 
-- `new`, `list`, `generate pick`, `test`, `run`, and `fix` use
+- `new`, `list`, `generate pick`, `generate matrix`, `test`, `run`, and `fix` use
   `--project-dir`, then the `PROJECT_DIR` environment variable. Then they walk
   up from the current directory to the first one that holds
   `helm-testgrid-matrix.yaml`. If they find none, they exit with 2 and print
@@ -67,8 +67,8 @@ To upgrade a version 1 or unversioned config, set `schema_version: 2`.
 The [project schema](../engine/templates/project.schema.json) lists the
 accepted fields. The scenario and values map formats keep their own versions.
 
-- `init` and `new` write scenarios to `scenarios_dir`. They use `chart_dir`
-  for `product.chart`. An existing scenario keeps its explicit chart.
+- `init` and `new` write scenarios to `scenarios_dir`. `generate matrix` writes
+  to its `generated/` subdirectory. All three use `chart_dir` for `product.chart`.
 - `run`, `test`, `list variants` and `generate pick` search the primary
   directory and each extra source recursively for `*.yaml` and `*.yml`.
   Each directory must exist. Overlapping directories include each file once.
@@ -163,7 +163,7 @@ axes:
   k8s_version: [v1.31.0, v1.32.0]
   capabilities: [certificates/cert-manager, service-mesh/istio]
   configurations: [security-context/restricted, network-policy/default-deny]
-strategy: pairwise
+strategy: full
 exclude:
   - capabilities: [service-mesh/istio]
     k8s_version: v1.31.0
@@ -181,6 +181,33 @@ For `capabilities` or `configurations`, supply a list. Each value must
 occur on its axis. A rule matches when all its selected axes match.
 Any entry in a pack list can match. The example excludes Istio on
 Kubernetes v1.31.0 for both configurations.
+
+### Generate matrix scenarios
+
+Run `helm-testgrid-matrix generate matrix` from the project. Select a strategy
+explicitly.
+
+- `full` combines every capability with every configuration for each version.
+  The example produces six scenarios after exclusions.
+- `curated` pairs the first capability with the first configuration, the
+  second with the second, and so on. Supply equal list lengths. The command
+  repeats these pairs for each version and applies the same exclusions.
+  With this strategy the example produces three scenarios.
+- `pairwise` is the schema default. Multi-pack generation is pending.
+  Omitting the strategy or selecting `pairwise` gives exit 2 and preserves
+  the previous output.
+
+Each file in `chart-test/scenarios/generated/` has one `cluster.k8s_version`,
+two pack references, the `matrix` tag and a `generated_by` record. The
+command uses the project name for both release and namespace, or `sample`
+if the name is absent. The runner rejects unresolved pack references before
+cluster setup. Generation alone does not test the chart.
+
+The same inputs produce identical files. Regeneration removes obsolete
+files only when their names and contents match the generated checksum.
+Keep manual edits in a separate scenario with its own ID and file name.
+The command stops before publication if it finds a modified stamped file
+or a hand-written file at a target path.
 
 ## Reports directory
 

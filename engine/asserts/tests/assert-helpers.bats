@@ -400,6 +400,9 @@ STUB
 # ═══════════════════════════════════════════════════════════════════════
 
 @test "VAL-STRICT-034: schema accepts retries: 3 on pods-ready assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-retries-valid.yaml"
   cat > "$s" <<'EOF'
 id: schema-retries-valid
@@ -420,6 +423,9 @@ EOF
 }
 
 @test "VAL-STRICT-034: schema accepts retries: 0 on service-reachable assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-retries-zero.yaml"
   cat > "$s" <<'EOF'
 id: schema-retries-zero
@@ -444,6 +450,9 @@ EOF
 # ═══════════════════════════════════════════════════════════════════════
 
 @test "VAL-STRICT-035: schema rejects retries as string" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-retries-string.yaml"
   cat > "$s" <<'EOF'
 id: schema-retries-string
@@ -463,6 +472,9 @@ EOF
 }
 
 @test "VAL-STRICT-035: schema rejects retries as float" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-retries-float.yaml"
   cat > "$s" <<'EOF'
 id: schema-retries-float
@@ -486,6 +498,9 @@ EOF
 # ═══════════════════════════════════════════════════════════════════════
 
 @test "VAL-STRICT-036: schema rejects retries: -1" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-retries-neg.yaml"
   cat > "$s" <<'EOF'
 id: schema-retries-neg
@@ -509,6 +524,9 @@ EOF
 # ═══════════════════════════════════════════════════════════════════════
 
 @test "VAL-STRICT-037: schema validates scenario without retries (backward compat)" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-no-retries.yaml"
   cat > "$s" <<'EOF'
 id: schema-no-retries
@@ -528,6 +546,9 @@ EOF
 }
 
 @test "VAL-STRICT-037: schema validates scenario with both timeout and retries" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-both.yaml"
   cat > "$s" <<'EOF'
 id: schema-both

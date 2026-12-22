@@ -44,6 +44,9 @@ _start_at() {
 }
 
 @test "result schema accepts legacy results and fractional seconds but rejects negative or quoted times" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local schema="$engine/templates/result.schema.json"
   result_init "$result" probe scenario project kind
   result_finalize "$result" PASS logs

@@ -28,7 +28,8 @@ _RULES = {
 _PATH = r"\$?\.Values\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)"
 _REF = re.compile(rf"(?<![\w.]){_PATH}(?=[\s|)]|$)")
 # A bool in an annotation, a negated condition or a comparison is not an enable switch.
-_GATE = re.compile(rf"(?:if|with)\s+(?:(?:and|or)(?:\s+{_PATH})+|{_PATH})")
+_GATE = re.compile(rf"(?:if|with)\s+{_PATH}")
+_BLOCK = re.compile(r"(?:if|with|range|define|block|else|end)\b")
 
 
 def _references(chart: Path) -> dict[str, set[str]]:
@@ -46,13 +47,18 @@ def _references(chart: Path) -> dict[str, set[str]]:
             if not kind:
                 continue
             paths = refs[kind[1]]
+            actions = []
             for action in re.finditer(r"{{-?(.*?)-?}}", doc, flags=re.S):
                 # A quoted example or a string passed to printf is not a reference.
                 code = re.sub(r'"(?:\\.|[^"\\])*"|`[^`]*`', '""', action[1]).strip()
+                actions.append((action.start(), code))
+            blocks = [a for a in actions if a[0] < kind.start() and _BLOCK.match(a[1])]
+            # An enable switch counts only as the one direct gate before `kind:`.
+            # Any else, end, outer block or and/or condition leaves the intent unresolved.
+            gate = blocks[0] if len(blocks) == 1 and _GATE.fullmatch(blocks[0][1]) else None
+            for start, code in actions:
                 for path in _REF.findall(code):
-                    if path.endswith((".enabled", ".create")) and (
-                        action.start() > kind.start() or not _GATE.fullmatch(code)
-                    ):
+                    if path.endswith((".enabled", ".create")) and (start, code) != gate:
                         continue
                     paths.add(path)
     return refs

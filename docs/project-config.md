@@ -92,7 +92,9 @@ resolve indirect lookups or prove how Helm renders a resource.
 
 The draft covers Ingress, NetworkPolicy, RBAC, PodDisruptionBudget,
 pod and container security contexts, node selectors and readiness probes.
-Only direct positive conditions qualify as enable switches. The v1
+Only a direct single positive gate qualifies as an enable switch: one
+`if .Values.x.enabled` or `with` before `kind:`. Conditions with `and` or `or`,
+`else` branches, nested gates and closed blocks stay unresolved. The v1
 `product.intents` field accepts strings, numbers and booleans. For a
 mapping such as `nodeSelector`, use the draft path in a values file
 and supply that file through `product.values`.

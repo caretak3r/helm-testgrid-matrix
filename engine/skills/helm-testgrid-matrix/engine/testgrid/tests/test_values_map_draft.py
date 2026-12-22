@@ -132,6 +132,60 @@ def test_boolean_references_must_enable_the_resource(tmp_path: Path, action: str
     assert "ingress.enable" in {gap["intent"] for gap in draft["unsupported"]}
 
 
+_INGRESS = "kind: Ingress\n"
+_INGRESS_VALUES = "ingress: {enabled: false}\ntls: false\nglobal: {enabled: false}\n"
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{{- if and .Values.ingress.enabled .Values.tls }}\n" + _INGRESS + "{{- end }}\n",
+        "{{- if or .Values.ingress.enabled .Values.tls }}\n" + _INGRESS + "{{- end }}\n",
+        "{{- if or .Values.tls .Values.ingress.enabled }}\n" + _INGRESS + "{{- end }}\n",
+        "{{- if .Values.ingress.enabled }}\nx: y\n{{- else }}\n" + _INGRESS + "{{- end }}\n",
+        "{{- if .Values.ingress.enabled }}\n{{- else }}\n" + _INGRESS + "{{- end }}\n",
+        "{{- if .Values.ingress.enabled }}\n{{- else if .Values.tls }}\n"
+        + _INGRESS
+        + "{{- end }}\n",
+        "{{- if .Values.ingress.enabled -}}\n{{- else -}}\n" + _INGRESS + "{{- end -}}\n",
+        "{{- if .Values.global.enabled }}\n{{- if .Values.ingress.enabled }}\n"
+        + _INGRESS
+        + "{{- end }}\n{{- end }}\n",
+        "{{- if .Values.ingress.enabled }}\n# helper\n{{- end }}\n" + _INGRESS,
+    ],
+    ids=[
+        "and",
+        "or",
+        "or-second",
+        "else",
+        "empty-then",
+        "else-if",
+        "trimmed-else",
+        "nested",
+        "closed",
+    ],
+)
+def test_enable_switch_must_be_one_direct_gate(tmp_path: Path, template: str) -> None:
+    _chart(tmp_path, _INGRESS_VALUES, template)
+    _init(tmp_path)
+    draft = yaml.safe_load((tmp_path / MAP).read_text())
+    assert "ingress.enable" not in draft["intents"]
+    reasons = {gap["intent"]: gap["reason"] for gap in draft["unsupported"]}
+    assert reasons["ingress.enable"]
+
+
+@pytest.mark.parametrize("gate", ["if", "with"])
+def test_direct_gate_maps_the_enable_switch(tmp_path: Path, gate: str) -> None:
+    _chart(
+        tmp_path,
+        _INGRESS_VALUES,
+        "{{- " + gate + " .Values.ingress.enabled }}\nkind: Ingress\n{{- end }}\n",
+    )
+    _init(tmp_path)
+    draft = yaml.safe_load((tmp_path / MAP).read_text())
+    assert draft["intents"]["ingress.enable"] == {"path": "ingress.enabled", "value": True}
+
+
 def _ambiguous(project: Path) -> None:
     _chart(
         project,

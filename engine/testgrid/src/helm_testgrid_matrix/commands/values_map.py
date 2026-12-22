@@ -42,7 +42,15 @@ def _references(chart: Path) -> dict[str, set[str]]:
         if not file.resolve().is_relative_to(chart):
             raise ValueError("template path escapes the chart")
         source = re.sub(r"{{-?\s*/\*.*?\*/\s*-?}}", "", file.read_text(), flags=re.S)
-        source = re.sub(r"(?m)(?:^|[ \t])#.*$", "", source)
+        # Helm runs an action inside a YAML comment, so a hidden block makes the gates unreadable.
+        hidden = re.search(rf"(?m)(?:^|[ \t])#.*{{{{-?\s*{_BLOCK.pattern}", source)
+        # A `#` inside an action string does not start a comment.
+        source = re.sub(
+            r"{{.*?}}|(?m:(?:^|[ \t])#[^\n]*$)",
+            lambda m: m[0] if m[0].startswith("{{") else "",
+            source,
+            flags=re.S,
+        )
         # An outer block can open in one document and close in a later one.
         open_blocks = 0
         found: list[tuple[str, str, bool]] = []
@@ -71,7 +79,7 @@ def _references(chart: Path) -> dict[str, set[str]]:
                     found.append((kind[1], path, (start, code) == gate))
         for kind_name, path, is_gate in found:
             # A file that does not close every block cannot be read; leave its gates out.
-            if is_gate and open_blocks:
+            if is_gate and (open_blocks or hidden):
                 continue
             if is_gate or not path.endswith((".enabled", ".create")):
                 refs[kind_name].add(path)

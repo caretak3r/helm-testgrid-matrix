@@ -154,6 +154,13 @@ _INGRESS_VALUES = "ingress: {enabled: false}\ntls: false\nglobal: {enabled: fals
         "{{- if .Values.ingress.enabled }}\n# helper\n{{- end }}\n" + _INGRESS,
         "{{- if .Values.global.enabled }}\nkind: Service\n---\n"
         "{{- if .Values.ingress.enabled }}\n" + _INGRESS + "{{- end }}\n{{- end }}\n",
+        "# {{- if .Values.global.enabled }}\n{{- if .Values.ingress.enabled }}\n"
+        + _INGRESS
+        + "{{- end }}\n# {{- end }}\n",
+        '{{- $s := "a #b" }}\n{{- if .Values.global.enabled }}\n'
+        "{{- if .Values.ingress.enabled }}\n" + _INGRESS + '{{- end }}\n{{- $t := "c #d" }}\n'
+        "{{- end }}\n",
+        "{{- if .Values.ingress.enabled }}\n# {{- else }}\n" + _INGRESS + "{{- end }}\n",
     ],
     ids=[
         "and",
@@ -166,6 +173,9 @@ _INGRESS_VALUES = "ingress: {enabled: false}\ntls: false\nglobal: {enabled: fals
         "nested",
         "closed",
         "spans-documents",
+        "comment-hides-outer-gate",
+        "hash-in-action-string",
+        "comment-hides-else",
     ],
 )
 def test_enable_switch_must_be_one_direct_gate(tmp_path: Path, template: str) -> None:
@@ -183,6 +193,19 @@ def test_direct_gate_maps_the_enable_switch(tmp_path: Path, gate: str) -> None:
         tmp_path,
         _INGRESS_VALUES,
         "{{- " + gate + " .Values.ingress.enabled }}\nkind: Ingress\n{{- end }}\n",
+    )
+    _init(tmp_path)
+    draft = yaml.safe_load((tmp_path / MAP).read_text())
+    assert draft["intents"]["ingress.enable"] == {"path": "ingress.enabled", "value": True}
+
+
+def test_comment_without_an_action_keeps_the_direct_gate(tmp_path: Path) -> None:
+    _chart(
+        tmp_path,
+        _INGRESS_VALUES,
+        "# note: enable the ingress\n{{- if .Values.ingress.enabled }}\n"
+        + _INGRESS
+        + "{{- end }}\n",
     )
     _init(tmp_path)
     draft = yaml.safe_load((tmp_path / MAP).read_text())

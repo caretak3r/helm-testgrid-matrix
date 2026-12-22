@@ -57,6 +57,19 @@ from .collect import FailureCause, Run, Scenario
 _UNTRUSTED_BEGIN = "<<<UNTRUSTED_CLUSTER_DATA"
 _UNTRUSTED_END = "UNTRUSTED_CLUSTER_DATA>>>"
 _UNTRUSTED_CAP = 4000
+
+# Chart-context block of a fix prompt (bead dbd.3). Each file has a byte limit for
+# the read and a char cap for the prompt, so a hostile or huge file stays bounded.
+_CHART_README_READ = 8192
+_CHART_README_CAP = 3000
+_CHART_SCHEMA_READ = 262144  # larger schemas are skipped: a cut JSON text cannot be parsed
+_CHART_SCHEMA_CAP = 3000
+_CHART_VALUES_MAP_READ = 65536  # larger maps are skipped: a cut YAML text cannot be parsed
+_CHART_VALUES_MAP_CAP = 1500
+_CHART_DETAIL_CAP = 1500
+_CHART_SCHEMA_HITS = 20  # schema properties kept when the DETAIL names keys
+_CHART_WALK_NODES = 2000
+_CHART_WALK_DEPTH = 12
 """Max chars of fenced detail. Large enough to diagnose a real failure, small
 enough that a flood of crafted text cannot bury the genuine instructions or
 blow the model's context/token budget."""
@@ -91,6 +104,10 @@ def fence_untrusted(text: str, *, cap: int = _UNTRUSTED_CAP) -> str:
         f"{cleaned}\n"
         f"{_UNTRUSTED_END}"
     )
+
+
+# C0 controls except tab, newline and carriage return (NUL breaks tools downstream).
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _sanitize_inline(text: str, *, cap: int = 200) -> str:
@@ -503,17 +520,209 @@ def _generate_detail(scenario: Scenario) -> str:
     return "\n".join(parts)
 
 
+def _chart_file(root: Path, rel: str, limit: int, *, whole: bool = False) -> str | None:
+    """Text of *rel* under the resolved directory *root*, or ``None`` to skip it.
+
+    Skips a missing, unreadable or non-regular file and any path (symlink or
+    ``..``) that resolves outside *root*. Reads at most *limit* bytes; with
+    *whole*, a file larger than *limit* is skipped instead of cut.
+    """
+    try:
+        path = (root / rel).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            return None
+        with path.open("rb") as fh:
+            raw = fh.read(limit + 1)
+    except (OSError, ValueError):
+        return None
+    if whole and len(raw) > limit:
+        return None
+    return _CONTROL_RE.sub("", raw[:limit].decode("utf-8", errors="replace"))
+
+
+def _json_names(values: list[object]) -> set[str]:
+    """Keys, string values and the words of short string values in decoded JSON."""
+    names: set[str] = set()
+    stack: list[tuple[object, int]] = [(v, 0) for v in values]
+    visited = 0
+    while stack and visited < _CHART_WALK_NODES:
+        node, depth = stack.pop()
+        visited += 1
+        if isinstance(node, str):
+            names.add(node)
+            if len(node) <= 500:
+                names.update(re.findall(r"[A-Za-z_][\w.\-]*", node))
+        elif depth < _CHART_WALK_DEPTH:
+            if isinstance(node, dict):
+                names.update(k for k in node if isinstance(k, str))
+                stack.extend((v, depth + 1) for v in node.values())
+            elif isinstance(node, list):
+                stack.extend((v, depth + 1) for v in node)
+    return names
+
+
+def _schema_matches(schema: object, names: set[str]) -> dict[str, object]:
+    """Schema properties whose key or dotted path appears in *names*."""
+    found: dict[str, object] = {}
+    stack: list[tuple[str, object, int]] = [("", schema, 0)]
+    while stack and len(found) < _CHART_SCHEMA_HITS:
+        prefix, node, depth = stack.pop()
+        props = node.get("properties") if isinstance(node, dict) else None
+        if not isinstance(props, dict) or depth >= _CHART_WALK_DEPTH:
+            continue
+        for key, sub in props.items():
+            if not isinstance(key, str):
+                continue
+            path = f"{prefix}{key}"
+            if key in names or path in names:
+                found[path] = sub
+            else:
+                stack.append((f"{path}.", sub, depth + 1))
+    return dict(sorted(found.items()))
+
+
+def _schema_section(chart: Path, names: set[str]) -> str | None:
+    text = _chart_file(chart, "values.schema.json", _CHART_SCHEMA_READ, whole=True)
+    if text is None:
+        return None
+    try:
+        schema = json.loads(text)
+        hits = _schema_matches(schema, names) if names else {}
+        return json.dumps(hits or schema, ensure_ascii=False)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _intent_matches(intent: str, path: str, terms: list[str], names: set[str]) -> bool:
+    """An intent matches by name prefix against the failing type or requested intents, or
+    when the DETAIL names the intent or its values path exactly."""
+    if intent in names or path in names:
+        return True
+    head = _norm(intent.split(".", 1)[0])
+    for term in terms:
+        t = _norm(term)
+        if t == _norm(intent) or (len(head) >= 3 and len(t) >= 3 and t.startswith(head)):
+            return True
+    return False
+
+
+def _values_map_section(project: Path, terms: list[str], names: set[str]) -> str | None:
+    """The values-map entries for the failing type, as validated scalars only."""
+    text = _chart_file(project, "chart-test/values-map.yaml", _CHART_VALUES_MAP_READ, whole=True)
+    if text is None:
+        return None
+    try:
+        doc = yaml.safe_load(text)
+    except (yaml.YAMLError, ValueError, RecursionError):
+        return None
+    if not isinstance(doc, dict) or doc.get("schema_version") != 1:
+        return None
+    intents: dict[str, dict[str, object]] = {}
+    raw = doc.get("intents")
+    for intent, entry in (raw if isinstance(raw, dict) else {}).items():
+        path = entry.get("path") if isinstance(entry, dict) else None
+        if (
+            isinstance(intent, str)
+            and isinstance(path, str)
+            and _intent_matches(intent, path, terms, names)
+        ):
+            item: dict[str, object] = {"path": path}
+            value = entry.get("value")
+            if isinstance(value, str | int | float | bool):
+                item["value"] = value
+            intents[intent] = item
+    unsupported = []
+    raw_unsupported = doc.get("unsupported")
+    for entry in raw_unsupported if isinstance(raw_unsupported, list) else []:
+        if (
+            isinstance(entry, dict)
+            and isinstance(entry.get("intent"), str)
+            and isinstance(entry.get("reason"), str)
+            and _intent_matches(entry["intent"], "", terms, names)
+        ):
+            unsupported.append({"intent": entry["intent"], "reason": entry["reason"]})
+    selected: dict[str, object] = {}
+    if intents:
+        selected["intents"] = intents
+    if unsupported:
+        selected["unsupported"] = unsupported
+    if not selected:
+        return None
+    return yaml.safe_dump(selected, sort_keys=False, allow_unicode=True)
+
+
+def _chart_context(
+    scenario: Scenario, fail_type: str, project_dir: Path | None, chart_path: str
+) -> str:
+    """Markdown block with the chart's README, schema, values map and DETAIL json.
+
+    Returns ``""`` unless the chart directory exists inside *project_dir* and at
+    least one source yields text, so a prompt without chart files is unchanged.
+    Every part is untrusted and goes through :func:`fence_untrusted`.
+    """
+    if project_dir is None:
+        return ""
+    try:
+        project = project_dir.resolve()
+        chart = (project / chart_path).resolve()
+        if not chart.is_relative_to(project) or not chart.is_dir():
+            return ""
+    except (OSError, ValueError):
+        return ""
+
+    causes = [c for c in scenario.failure_causes if c.detail_json is not None]
+    own = [c for c in causes if fail_type in (c.assert_type, c.stage)]
+    causes = own or causes
+    names = _json_names([c.detail_json for c in causes])
+    terms = [fail_type, *scenario.unsupported_intents]
+
+    sections: list[tuple[str, str | None, int]] = [
+        (
+            "Chart README",
+            _chart_file(chart, "README.md", _CHART_README_READ),
+            _CHART_README_CAP,
+        ),
+        ("Chart values.schema.json", _schema_section(chart, names), _CHART_SCHEMA_CAP),
+        (
+            "Chart values map",
+            _values_map_section(project, terms, names),
+            _CHART_VALUES_MAP_CAP,
+        ),
+        (
+            "Failing assertion DETAIL json",
+            "\n".join(
+                f"{c.assert_type or c.stage}: "
+                f"{json.dumps(c.detail_json, sort_keys=True, ensure_ascii=False, default=str)}"
+                for c in causes
+            ),
+            _CHART_DETAIL_CAP,
+        ),
+    ]
+    blocks = [
+        f"### {title}\n\n{fence_untrusted(text, cap=cap)}\n\n"
+        for title, text, cap in sections
+        if text and text.strip()
+    ]
+    return "## Chart Context\n\n" + "".join(blocks) if blocks else ""
+
+
 def _generate_fix_prompt(
     scenario: Scenario,
     category: str,
     fail_type: str,
     chart_path: str,
+    project_dir: Path | None = None,
 ) -> str:
     """Generate an LLM-ready fix prompt with full chart context.
 
     The prompt is structured for consumption by ``helm-testgrid-matrix generate
     author`` and includes the scenario name, failure type, affected objects,
-    full failure detail, and category-specific actionable instructions.
+    full failure detail, the chart context (when the chart is readable under
+    *project_dir*), and category-specific actionable instructions.
 
     Parameters
     ----------
@@ -525,6 +734,9 @@ def _generate_fix_prompt(
         The primary failure type (assert type or fail_stage).
     chart_path:
         Path to the chart root (relative to project), e.g. ``"chart"``.
+    project_dir:
+        Project root that holds *chart_path* and ``chart-test/values-map.yaml``;
+        ``None`` leaves the chart context out.
 
     Returns
     -------
@@ -614,6 +826,7 @@ def _generate_fix_prompt(
             f"before you change any file in `{chart_path}/`."
         )
 
+    context = _chart_context(scenario, fail_type, project_dir, chart_path)
     return (
         f"# Fix Recommendation: {scenario.id}\n\n"
         f"**Scenario:** `{scenario.id}`\n"
@@ -622,6 +835,7 @@ def _generate_fix_prompt(
         f"**Affected objects:** {affected_str}\n\n"
         f"## Failure Detail\n\n"
         f"{detail}\n\n"
+        f"{context}"
         f"## Suggested Fix\n\n"
         f"{action}\n\n"
         f"**Chart path:** `{chart_path}`\n"
@@ -807,6 +1021,8 @@ def generate_recommendations(
     """
     now = datetime.now(UTC).isoformat()
     latest = latest_scenario_statuses(runs)
+    # chart-test/scenarios -> project root, as the CLI derives it for versions.
+    project_dir = scenarios_dir.parent.parent if scenarios_dir is not None else None
 
     # Build a lookup from existing recommendations by ID.
     existing_by_id: dict[str, Recommendation] = {}
@@ -839,7 +1055,7 @@ def generate_recommendations(
         detail = _generate_detail(scenario)
         affected_objects = _extract_affected_objects(scenario)
         rec_chart = _resolve_chart_path(scenario.id, scenarios_dir, chart_path)
-        fix_prompt = _generate_fix_prompt(scenario, category, fail_type, rec_chart)
+        fix_prompt = _generate_fix_prompt(scenario, category, fail_type, rec_chart, project_dir)
 
         # Preserve status/reason/created_at from existing recommendation.
         existing_rec = existing_by_id.get(rec_id)

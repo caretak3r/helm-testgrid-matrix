@@ -34,7 +34,7 @@ See [byo-chart-check.md](byo-chart-check.md).
 1. Pin the engine: until the first release ships (bead
    `chart-test-swarm-ayf.1`), set `ENGINE_REF` to a full commit SHA of the
    engine repo or your mirror (`git ls-remote <engine-repo> main`). Once
-   releases exist, pin the release tag instead.
+   releases exist, pin the published tag. See the [release process](../RELEASING.md).
 2. Copy both templates into your chart repo's `.github/workflows/`.
 3. Edit `ENGINE_REPO` to point at your fork / mirror, and `ENGINE_REF` to the
    SHA from step 1. The shipped `REPLACE_WITH_ENGINE_COMMIT_SHA` placeholder

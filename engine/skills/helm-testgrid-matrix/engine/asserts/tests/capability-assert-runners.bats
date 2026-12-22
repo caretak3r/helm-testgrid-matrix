@@ -381,6 +381,9 @@ EOF
 # ═══════════════════════════════════════════════════════════════════════
 
 @test "schema validates labels-present assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-lbl.yaml"
   cat > "$s" <<'EOF'
 id: schema-lbl
@@ -400,6 +403,9 @@ EOF
 }
 
 @test "schema validates annotations-present assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-ann.yaml"
   cat > "$s" <<'EOF'
 id: schema-ann
@@ -419,6 +425,9 @@ EOF
 }
 
 @test "schema validates scheme-enforced assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-scheme.yaml"
   cat > "$s" <<'EOF'
 id: schema-scheme
@@ -437,6 +446,9 @@ EOF
 }
 
 @test "schema validates rbac-objects assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-rbac.yaml"
   cat > "$s" <<'EOF'
 id: schema-rbac
@@ -455,6 +467,9 @@ EOF
 }
 
 @test "schema allows unknown assertion type (consumer-custom passthrough)" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-custom-type.yaml"
   cat > "$s" <<'EOF'
 id: schema-custom-type
@@ -475,6 +490,9 @@ EOF
 }
 
 @test "schema rejects labels-present without required namespace" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-no-lbl-ns.yaml"
   cat > "$s" <<'EOF'
 id: schema-no-lbl-ns
@@ -494,6 +512,9 @@ EOF
 }
 
 @test "schema rejects scheme-enforced without required scheme" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-no-scheme.yaml"
   cat > "$s" <<'EOF'
 id: schema-no-scheme
@@ -512,6 +533,9 @@ EOF
 }
 
 @test "schema rejects rbac-objects without expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/schema-no-expect.yaml"
   cat > "$s" <<'EOF'
 id: schema-no-expect
@@ -909,6 +933,9 @@ EOF
 }
 
 @test "security-context: schema rejects security-context without expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/secctx-schema-noexpect.yaml"
   cat > "$s" <<'EOF'
 id: secctx-schema-noexpect
@@ -1080,6 +1107,9 @@ EOF
 }
 
 @test "network-policy: schema rejects network-policy without expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/netpol-schema-noexpect.yaml"
   cat > "$s" <<'EOF'
 id: netpol-schema-noexpect
@@ -1181,6 +1211,9 @@ EOF
 }
 
 @test "resources-present: schema validates resources-present assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/res-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: res-schema-valid
@@ -1206,6 +1239,9 @@ EOF
 }
 
 @test "resources-present: schema rejects resources-present without expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/res-schema-noexpect.yaml"
   cat > "$s" <<'EOF'
 id: res-schema-noexpect
@@ -1304,6 +1340,9 @@ EOF
 }
 
 @test "imagepullsecrets-present: schema validates imagepullsecrets-present assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/ips-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: ips-schema-valid
@@ -1328,6 +1367,9 @@ EOF
 }
 
 @test "imagepullsecrets-present: schema rejects imagepullsecrets-present without expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/ips-schema-noexpect.yaml"
   cat > "$s" <<'EOF'
 id: ips-schema-noexpect
@@ -1432,6 +1474,9 @@ EOF
 }
 
 @test "serviceaccount-annotations: schema validates serviceaccount-annotations assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/saann-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: saann-schema-valid
@@ -1455,6 +1500,9 @@ EOF
 }
 
 @test "serviceaccount-annotations: schema rejects serviceaccount-annotations without expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/saann-schema-noexpect.yaml"
   cat > "$s" <<'EOF'
 id: saann-schema-noexpect
@@ -1648,6 +1696,9 @@ EOF
 }
 
 @test "scheduling-present: schema validates scheduling-present assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/sched-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: sched-schema-valid
@@ -1671,6 +1722,9 @@ EOF
 }
 
 @test "scheduling-present: schema rejects scheduling-present without expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/sched-schema-noexpect.yaml"
   cat > "$s" <<'EOF'
 id: sched-schema-noexpect
@@ -1766,6 +1820,9 @@ EOF
 }
 
 @test "priority-class-present: schema validates priority-class-present assertion" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/pc-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: pc-schema-valid
@@ -1788,6 +1845,9 @@ EOF
 }
 
 @test "priority-class-present: schema rejects priority-class-present without expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/pc-schema-noexpect.yaml"
   cat > "$s" <<'EOF'
 id: pc-schema-noexpect

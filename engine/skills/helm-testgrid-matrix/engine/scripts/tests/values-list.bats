@@ -179,6 +179,9 @@ recorded_values() {
 }
 
 @test "schema: product.values accepts a string and a non-empty list, rejects an empty list" {
+  if ! command -v uv >/dev/null 2>&1; then
+    skip "uv not installed"
+  fi
   schema="$ENGINE_DIR/templates/scenario.schema.json"
   check() { uv run --quiet --directory "$ENGINE_DIR/testgrid" check-jsonschema --schemafile "$schema" "$1"; }
 

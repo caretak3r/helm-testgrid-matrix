@@ -38,6 +38,7 @@ from typing import Any
 import yaml
 
 from .collect import FailureCause, Run, Scenario
+from .intent_surfaces import INTENT_SURFACES
 
 # ---------------------------------------------------------------------------
 # Prompt-injection defense (bead dij)
@@ -897,6 +898,21 @@ def _resolve_chart_path(
     return default
 
 
+_TYPE_WORDS = {"bool": "boolean", "str": "string", "map": "map"}
+
+
+def _expected_surface(intent: str) -> tuple[list[str], str]:
+    """Kinds and prompt line for a catalog intent. Empty for any other name."""
+    if intent not in INTENT_SURFACES:
+        return [], ""
+    kinds, suffixes, tag = INTENT_SURFACES[intent]
+    return list(kinds), (
+        f"Expected surface: a template manifest of kind {', '.join(kinds)} under templates/ "
+        f"and a values key ending in {' or '.join(suffixes)}, "
+        f"declared in values.yaml as {_TYPE_WORDS[tag]}.\n"
+    )
+
+
 def _chart_gap_recommendations(
     runs: list[Run],
     existing: dict[str, Recommendation],
@@ -939,6 +955,7 @@ def _chart_gap_recommendations(
         evidence = fence_untrusted(
             f"Scenario: {sid}\nChart: {charts[sid]}\nIntent: {intent}\nReason: {reason}"
         )
+        kinds, surface = _expected_surface(intent)
         gaps[rec_id] = Recommendation(
             id=rec_id,
             scenario_id=sid,
@@ -947,7 +964,7 @@ def _chart_gap_recommendations(
             severity="low",
             title=f"Review unsupported intent '{_sanitize_inline(intent)}' in scenario '{sid}'",
             detail=reason,
-            affected_objects=[],
+            affected_objects=kinds,
             run_refs=list(dict.fromkeys(history + refs[sid, intent])),
             status=status,
             dismissed_reason=old.dismissed_reason if old else "",
@@ -957,6 +974,7 @@ def _chart_gap_recommendations(
             fix_prompt=(
                 "The values map marks this intent unsupported. The scenario was skipped.\n"
                 f"{evidence}\n\n"
+                f"{surface}"
                 "Check the chart values and templates for existing support first. "
                 "If a mapping is ambiguous, ask the maintainer to confirm the path. "
                 "Do not guess. Add chart support only if it is missing. "

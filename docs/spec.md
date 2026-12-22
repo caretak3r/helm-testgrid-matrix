@@ -247,7 +247,9 @@ sequenceDiagram
    `unsupported_intents`. The CSV keeps the first reason.
    During a dashboard build, the engine writes one `chart-gap` entry per
    scenario and intent to `recommendations.json`. Read `detail` for the
-   latest reason. [Check the mapping](project-config.md#review-the-values-map)
+   latest reason. For a known intent, `affected_objects` and the fix prompt
+   name the resource kinds and values keys that the engine rule looks for.
+   [Check the mapping](project-config.md#review-the-values-map)
    before changing the chart. A later `PASS` resolves open gaps.
 3. The runner checks local chart values against the chart schema when
    present. It prepares the cluster, applies prerequisites, installs or
@@ -345,7 +347,7 @@ target. The table separates available behavior from remaining work.
 | WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), validation, exclusions and deterministic full and curated generation for each Kubernetes version. | Pairwise multi-pack generation and dashboard version coverage. |
 | WS5 · Lifecycle | Values preflight, render drift, scenario duration and [upgrade, idempotency and rollback](scenario-authoring.md#product-lifecycle) with stubbed tests. | Live upgrade and rollback verification requires Docker. |
 | WS6 · Onboarding | Config v2, project scaffolding, consumer primers and assertion overrides. | Generate a starter matrix and complete headless pack onboarding. |
-| WS7 · Recommendations | Failure classification by stage, assertion type, depth and JSON detail, with a text fallback for unresolved causes. Deduplication, policy findings, advice for unsupported intents and staged chart fixes. Fix prompts carry the chart README, values schema, values map entries and assertion detail JSON. | Identify the exact missing template or value for each intent. |
+| WS7 · Recommendations | Failure classification by stage, assertion type, depth and JSON detail, with a text fallback for unresolved causes. Deduplication, policy findings, advice for unsupported intents and staged chart fixes. Fix prompts carry the chart README, values schema, values map entries and assertion detail JSON. Chart-gap recommendations name the resource kinds and values keys that a known intent needs. | — |
 
 The [Phase 2 history](phase-2-plan.md) records the original v2 delivery.
 Typed assertions and strict aggregation with expected failures shipped.

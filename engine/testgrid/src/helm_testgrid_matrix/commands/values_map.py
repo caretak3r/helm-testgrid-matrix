@@ -7,24 +7,8 @@ from pathlib import Path
 
 import yaml
 
-_PODS = ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "ReplicaSet", "Pod")
-_RBAC = ("Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding")
-# An intent needs a matching resource, an exact path suffix and a compatible default.
-_RULES = {
-    "ingress.enable": (("Ingress",), ("ingress.enabled",), "bool"),
-    "ingress.className": (("Ingress",), ("ingress.className", "ingress.ingressClassName"), "str"),
-    "networkPolicy.enable": (("NetworkPolicy",), ("networkPolicy.enabled",), "bool"),
-    "rbac.create": (_RBAC, ("rbac.create",), "bool"),
-    "pdb.enable": (
-        ("PodDisruptionBudget",),
-        ("pdb.enabled", "podDisruptionBudget.enabled"),
-        "bool",
-    ),
-    "securityContext.pod": (_PODS, ("podSecurityContext",), "map"),
-    "securityContext.container": (_PODS, ("securityContext", "containerSecurityContext"), "map"),
-    "scheduling.nodeSelector": (_PODS, ("nodeSelector",), "map"),
-    "probes.readiness": (_PODS, ("readinessProbe",), "map"),
-}
+from testgrid.intent_surfaces import INTENT_SURFACES
+
 _PATH = r"\$?\.Values\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)"
 _REF = re.compile(rf"(?<![\w.]){_PATH}(?=[\s|)]|$)")
 # A bool in an annotation, a negated condition or a comparison is not an enable switch.
@@ -133,7 +117,7 @@ def draft_values_map(chart: Path, *, interactive: bool = False) -> str:
         raise ValueError("expected one mapping in values.yaml")
 
     candidates: dict[str, list[str]] = {}
-    for name, (kinds, suffixes, tag) in _RULES.items():
+    for name, (kinds, suffixes, tag) in INTENT_SURFACES.items():
         candidates[name] = sorted(
             {
                 path
@@ -148,7 +132,7 @@ def draft_values_map(chart: Path, *, interactive: bool = False) -> str:
     intents: dict[str, dict[str, str | bool]] = {}
     unsupported = []
     for name, paths in candidates.items():
-        kinds, suffixes, tag = _RULES[name]
+        kinds, suffixes, tag = INTENT_SURFACES[name]
         if len(paths) == 1 or name in confirmed:
             intents[name] = {"path": confirmed.get(name, paths[0])}
             if tag == "bool":

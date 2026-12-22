@@ -34,10 +34,16 @@ list. The schema checks the references only for syntax. Use the scenario
 sweep to validate the packs and check for duplicate Helm release names
 in the same namespace. This check includes the product release.
 
-With `--preinstall-only`, the installer applies `cluster.preinstall` first.
-It then applies each pack's prerequisites in declaration order across
-both lists. For a full run, supply the cluster, preinstalls, values and
-assertions explicitly and remove the pack references.
+If you omit `cluster`, the runner uses `kind`. It applies
+`cluster.preinstall` first, then the prerequisites in declaration order
+across both lists. Use `--preinstall-only` to stop after these steps.
+
+For a full run, map each pack intent in the project's values map. Repeated
+requests for an intent must agree in type and value, including requests
+from `product.intents`. Explicit `product.set` overrides apply last.
+The runner executes the pack assertions first, then the scenario assertions.
+Each pack assertion result has a `pack` field in `axis/category/name` form.
+The replay bundle includes the resolved inputs.
 
 ## Provenance field (`generated_by`)
 

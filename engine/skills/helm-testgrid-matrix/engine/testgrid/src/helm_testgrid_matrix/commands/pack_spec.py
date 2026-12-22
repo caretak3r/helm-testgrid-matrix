@@ -1,4 +1,4 @@
-"""Validate WS1 packs and compose their preinstalls before cluster access."""
+"""Expand WS1 packs into an executable scenario before cluster access."""
 
 import json
 import os
@@ -19,6 +19,10 @@ _TEMPLATES = _ENGINE / "templates"
 _SCENARIO = json.loads((_TEMPLATES / "scenario.schema.json").read_text())
 _REF = _SCENARIO["$defs"]["pack_ref"]["properties"]["ref"]["pattern"]
 _AXES = ("capabilities", "configurations")
+_ASSERTION_FILES = {
+    "smoke-script": ("path",),
+    "policy-denies-violation": ("violating_fixture", "compliant_fixture"),
+}
 # Resolve the same local references as check-jsonschema, without a network resolver.
 _VALIDATOR = jsonschema.Draft202012Validator(
     json.loads((_TEMPLATES / "pack.schema.json").read_text()),
@@ -106,11 +110,8 @@ def _fixtures(directory: Path, pack: Pack) -> dict[str, Path]:
         elif isinstance(item.get("values"), str):
             add(item["values"])
     for assertion in pack.asserts:
-        if assertion["type"] == "policy-denies-violation":
-            add(assertion["violating_fixture"])
-            add(assertion["compliant_fixture"])
-        elif assertion["type"] == "smoke-script":
-            add(assertion["path"], executable=True)
+        for field in _ASSERTION_FILES.get(assertion["type"], ()):
+            add(assertion[field], executable=assertion["type"] == "smoke-script")
     return fixtures
 
 
@@ -153,17 +154,33 @@ def _release_key(item: dict[str, Any], source: str) -> tuple[str, str]:
     return key
 
 
-def merge_preinstalls(project: Path, scenario: dict[str, Any]) -> list[dict[str, Any]]:
-    """Keep explicit prerequisites first, then follow the authored axis and list order."""
+def _validate_scenario(scenario: dict[str, Any]) -> None:
     try:
         jsonschema.Draft202012Validator(_SCENARIO).validate(scenario)
     except jsonschema.ValidationError as exc:
         raise ValueError(f"invalid scenario field at {exc.json_path}") from exc
 
+
+def compose_scenario(project: Path, scenario: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Return a standalone scenario and the pack owning each leading assertion."""
+    _validate_scenario(scenario)
+    project = project.resolve()
     product = scenario["product"]
     namespace = product["namespace"]
     owners = {_release_key(product, "product"): "product"}
     merged: list[dict[str, Any]] = []
+    checks: list[dict[str, Any]] = []
+    sources: list[str] = []
+    intents: dict[str, Any] = {}
+    requested_by: dict[str, str] = {}
+
+    def request(values: dict[str, Any], source: str) -> None:
+        for key, value in values.items():
+            # Python compares True equal to 1. Helm receives different JSON types.
+            if key in intents and (type(intents[key]) is not type(value) or intents[key] != value):
+                raise ValueError(f"intent conflict for {key}: {requested_by[key]} and {source}")
+            requested_by.setdefault(key, source)
+            intents[key] = value
 
     def append(item: dict[str, Any], source: str) -> None:
         if item.get("kind") != "raw_manifest":
@@ -177,12 +194,22 @@ def merge_preinstalls(project: Path, scenario: dict[str, Any]) -> list[dict[str,
 
     for i, item in enumerate(scenario.get("cluster", {}).get("preinstall", [])):
         append(item, f"cluster.preinstall[{i}]")
+    if not any(scenario.get(axis) for axis in _AXES):
+        return scenario, []
     for axis, refs in scenario.items():
         if axis not in _AXES:
             continue
         for index, entry in enumerate(refs):
             ref = entry["ref"]
             pack = load_pack(project, axis, ref, product_namespace=namespace)
+            source = f"{axis}/{ref}"
+            request(pack.intents, source)
+            for check in pack.asserts:
+                # Smoke and admission probes read paths relative to PROJECT_DIR.
+                fields = _ASSERTION_FILES.get(check["type"], ())
+                paths = {k: os.path.relpath(pack.fixtures[check[k]], project) for k in fields}
+                checks.append({**check, **paths})
+                sources.append(source)
             for i, item in enumerate(pack.preinstall):
                 # The shell resolves relative paths against the project, not the pack.
                 field = "path" if item.get("kind") == "raw_manifest" else "values"
@@ -190,15 +217,29 @@ def merge_preinstalls(project: Path, scenario: dict[str, Any]) -> list[dict[str,
                 if isinstance(name, str) and name in pack.fixtures:
                     item = {**item, field: str(pack.fixtures[name])}
                 append(item, f"{axis}[{index}] ({ref}).preinstall[{i}]")
-    return merged
+    request(product.get("intents", {}), "product.intents")
+    expanded = {key: value for key, value in scenario.items() if key not in _AXES}
+    expanded["cluster"] = {"provider": "kind", **scenario.get("cluster", {}), "preinstall": merged}
+    expanded["product"] = {**product, "intents": intents}
+    expanded["asserts"] = checks + scenario["asserts"]
+    # With the references gone, the v1 cluster and nonempty assertion rules apply.
+    _validate_scenario(expanded)
+    return expanded, sources
+
+
+def merge_preinstalls(project: Path, scenario: dict[str, Any]) -> list[dict[str, Any]]:
+    expanded, _ = compose_scenario(project, scenario)
+    return list(expanded["cluster"].get("preinstall", []))
 
 
 if __name__ == "__main__":
-    # Emit only the inputs needed for --preinstall-only, after validating every pack.
     try:
         scenario = _read(Path(sys.argv[2]).resolve())
         if any(scenario.get(axis, []) != [] for axis in _AXES):
-            items = merge_preinstalls(Path(sys.argv[1]), scenario)
-            print(json.dumps({"id": scenario["id"], "cluster": {"preinstall": items}}))
+            expanded, sources = compose_scenario(Path(sys.argv[1]), scenario)
+            print(json.dumps({"scenario": expanded, "assertion_packs": sources}))
+        else:
+            # A YAML merge can trigger inspection even without pack references.
+            print("null")
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
         sys.exit(f"ERROR: unresolved scenario pack references in {sys.argv[2]}: {exc}")

@@ -170,7 +170,7 @@ echo "==> Sweeping ${#SCENARIOS[@]} scenario(s) against $SCHEMA"
 for f in "${SCENARIOS[@]}"; do
   rel="${f#"$ROOT_DIR"/}"
   if check-jsonschema --schemafile "$SCHEMA" "$f" 2>/dev/null; then
-    if ! scenario_pack_preinstalls "$f" "${FILES[$f]}" >/dev/null; then
+    if ! scenario_pack_plan "$f" "${FILES[$f]}" >/dev/null; then
       FAIL=$((FAIL + 1))
       FAILS+=("$rel")
       echo "  FAIL: $rel"

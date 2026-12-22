@@ -259,9 +259,10 @@ CLOUD_PROVIDERS='gke|eks|aks'
 _LOCAL_ONLY=()
 _CLOUD_SKIPPED=()
 _CLOUD_INCLUDE="${CTS_INCLUDE_CLOUD_NATIVE:-0}"
+declare -A _pack_gaps=()
 
 for f in "${MATCHED[@]}"; do
-  _prov=$(yq '.cluster.provider // ""' "$f")
+  _prov=$(yq '.cluster.provider // "kind"' "$f")
   if echo "$_prov" | grep -qE "$CLOUD_PROVIDERS"; then
     if [ "$_CLOUD_INCLUDE" = "1" ]; then
       _LOCAL_ONLY+=("$f")
@@ -272,7 +273,12 @@ for f in "${MATCHED[@]}"; do
   else
     # Validate the whole suite before any isolated or shared cluster starts.
     if (( _EXECUTE_RUN && ! _DRY_RUN )); then
-      require_resolved_packs "$f" "$PROJECT_DIR" || exit 1
+      plan=$(scenario_pack_plan "$f" "$PROJECT_DIR") || exit 1
+      if [[ -n "$plan" ]]; then
+        . "$SCRIPT_DIR/lib/product-intents.sh"
+        load_product_intents "$(jq -r '.scenario.id' <<< "$plan")" "$(jq -c '.scenario.product.intents' <<< "$plan")"
+        if [[ "$INTENT_GAPS" != '[]' ]]; then _pack_gaps["$f"]=1; fi
+      fi
     fi
     if [[ -n $_profile_plan ]]; then
       if [[ $_prov != kind ]]; then
@@ -442,17 +448,18 @@ fi
 {
   echo "scenarios:"
   for f in "${MATCHED[@]}"; do
-    yq '{
+    # Each entry is a list item. Never carry an input document separator into it.
+    yq -N '{
       "id": .id,
       "name": .name // "",
       "description": .description // "",
       "labels": .labels // {},
-      "cluster": .cluster,
+      "cluster": .cluster // {"provider": "kind"},
       "product": .product,
       "asserts": .asserts,
       "tags": .tags // [],
       "mechanisms": .mechanisms // []
-    }' "$f" | sed 's/^/  /' | sed '1s/^  /- /'
+    } * (with_entries(select(.key == "capabilities" or .key == "configurations")))' "$f" | sed 's/^/  /' | sed '1s/^  /- /'
   done
 } > "$RUN_DIR/scenarios-snapshot.yaml"
 
@@ -654,7 +661,8 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
     if [[ -n $_profile_plan ]]; then
       # Start lazily so an entirely authored suite never touches a cluster.
       _cluster_name="helm-testgrid-matrix-${_RUN_SLUG}-p"
-      if [[ -z $_ready_plan ]]; then
+      # The runner records a declared gap before it needs the profile.
+      if [[ -z $_ready_plan && -z ${_pack_gaps["$f"]:-} ]]; then
         cts_check_cluster_name "$_cluster_name" || exit 1
         trap _teardown_profile EXIT
         _ready_plan=$(CLUSTER_NAME="$_cluster_name" PROJECT_DIR="$PROJECT_DIR" \

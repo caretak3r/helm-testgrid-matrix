@@ -41,6 +41,10 @@ flowchart TD
   root after the agents finish. Use the same reports root for both steps.
 - The [CI templates](ci-integration.md) run the dispatcher with `--run`,
   then call the aggregator. They need no agents.
+- The runner also reads [packs](#scenario-packs) and the
+  [values map](project-config.md#review-the-values-map) from the project.
+  `helm-testgrid-matrix generate matrix` expands an optional
+  [matrix declaration](project-config.md#matrix-declaration) into scenarios.
 
 ## Consumer contract
 

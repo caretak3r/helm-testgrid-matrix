@@ -170,9 +170,11 @@ consumer chart repo                 helm-testgrid-matrix engine
 ├── helm-testgrid-matrix.yaml  ──▶  └── engine/
 └── chart-test/                         ├── scripts/    (cluster lifecycle, scenario runner, dispatch, dashboard, benchmark)
     ├── scenarios/                      ├── asserts/    (registered assertion scripts)
-    ├── fixtures/*.yaml                 ├── templates/  (scenario schema, agent-brief, CI)
-    └── assertions/*.sh                 ├── skills/     (/helm-testgrid-matrix + /helm-swarm-test)
-                                        └── testgrid/   (dashboard, catalog, support matrix)
+    ├── fixtures/*.yaml                 ├── packs/      (capability and configuration packs)
+    ├── assertions/*.sh                 ├── defaults/   (default tool versions)
+    ├── packs/                          ├── templates/  (scenario schema, agent-brief, CI)
+    ├── matrix.yaml                     ├── skills/     (/helm-testgrid-matrix + /helm-swarm-test)
+    └── values-map.yaml                 └── testgrid/   (dashboard, catalog, support matrix)
 ```
 
 A **scenario** is one YAML file declaring: cluster shape + preinstalled
@@ -205,6 +207,30 @@ Artifact bundles include `scenario.yaml`, `applied-overrides.yaml`,
 `fixtures/`, `manifests/`, and `versions.json`. Scenarios that receive
 SIGINT record `INTERRUPTED` status rather than leaving a stale `RUNNING`
 entry. Both raw manifest and Helm-based preinstall are supported.
+
+## Packs, values map and matrix
+
+A **pack** supplies the inputs for one capability or one configuration.
+Engine packs sit in `engine/packs/<axis>/<category>/<name>/pack.yaml`. The
+axes are `capabilities` and `configurations`. A scenario lists packs under
+these two keys. Each `pack.yaml` must set `preinstall`, `intents`,
+`min_depth` (`L2` or `L3`) and `asserts`. A consumer pack in
+`chart-test/packs/<axis>/<ref>/pack.yaml` wins over the engine pack. The
+loader never mixes files from the two. See
+[Scenario packs](docs/spec.md#scenario-packs).
+
+The **values map** `chart-test/values-map.yaml` ties each pack intent to a
+chart values path. `init` writes a draft for nine intents and keeps
+ambiguous paths `unsupported` until you confirm them. If the map lacks an
+intent, the runner stops before it makes a cluster. If the map declares the
+intent `unsupported`, the runner records SKIP with the reason. See
+[Review the values map](docs/project-config.md#review-the-values-map).
+
+The **matrix** `chart-test/matrix.yaml` is optional.
+`helm-testgrid-matrix generate matrix` expands it into scenario files in
+`chart-test/scenarios/generated/`. The strategies `full` and `curated` work.
+The command rejects `pairwise`. See
+[Matrix declaration](docs/project-config.md#matrix-declaration).
 
 ## Assertions
 
@@ -250,6 +276,10 @@ the probe reports with a line `ASSERTION_DEPTH: L0|L1|L2|L3` in its output. A
 probe that prints no such line records no depth.
 A failed check keeps its depth level: the depth is the level of the check that
 ran, and the status tells if it passed.
+
+A pack sets `min_depth` to `L2` or `L3`. At least one required assertion of
+the pack must reach that depth in the merged registry. The full ladder is in
+[Assertion depth ladder](docs/spec.md#assertion-depth-ladder).
 
 Each engine assertion script carries a `# DEPTH: Lx` or `# DEPTH: dynamic`
 header that must match its registry entry. `engine/scripts/sweep-scenarios.sh` enforces this
@@ -314,6 +344,7 @@ project, with the consumer winning on conflict:
 - **Assert resolver** — a project's `chart-test/asserts/<type>.sh` (if present and executable) overrides the engine assert; consumer-only NEW types resolve and run; engine asserts are the fallback
 - **Registry layering** — a project `chart-test/asserts/registry.yaml` layers over the engine registry, and sweep depth enforcement consults the merged registry
 - **Lint gate** — `engine/scripts/check-custom-assertions.sh` (wired into the `verify.sh` lint gate, fail-closed) validates consumer asserts: executable bit, valid `# DEPTH:` header, type declared in a registry, and header depth matching the registry
+- **Pack layering** — a project `chart-test/packs/<axis>/<ref>/pack.yaml` wins over the engine pack with the same reference; the loader never mixes files from the two
 - **Primer/template layering** — consumer-provided primers layer over engine defaults in the CLI (`new_cmd.py`), with the consumer winning
 
 ## Dashboard
@@ -498,7 +529,8 @@ truth for which scenarios exist and which integrations they exercise.
 |---------|-------------|
 | `scan-policies` | [Check a local Helm render with Kyverno and Gator](#scan-chart-policies-before-cluster-startup). No cluster required. |
 | `check` | Run a chart with your values and test scripts, then report pass or fail. Needs `--success FILE`. Flags: `-f/--values`, `--release`, `--namespace`, `--k8s-version`, `--keep-cluster`, `--reports-dir`. See [`docs/byo-chart-check.md`](docs/byo-chart-check.md) |
-| `init` | Create `helm-testgrid-matrix.yaml` and a `chart-test/` skeleton in a chart project. Flags: `--project-dir`, `--chart`. Update `.helmignore` for a chart at the project root. |
+| `init` | Create `helm-testgrid-matrix.yaml`, a draft `chart-test/values-map.yaml` and a `chart-test/` skeleton in a chart project. Flags: `--project-dir`, `--chart`. Update `.helmignore` for a chart at the project root. |
+| `doctor` | Check that kubectl, helm, yq, jq and kind or k3d are installed. Needs no project and makes no cluster. |
 | `run` | Prepare agent briefs for `--scenario`, `--integration`, `--suite` or `--all`. Use `test` to execute scenarios directly. |
 | `test` | Agentic full-matrix loop: verify → discover → run every scenario (each run makes its cluster with the scenario `cluster.provider`) → auto-fix FAILs in-flight (bounded) → progressive dashboard rebuilds → summary → teardown. Flags: `--suite`, `--max-fix-attempts` (default 2), `--no-fix`, `--rebuild-interval` (default 5), `--parallelism` (default 1), `--cluster-name` (default `CLUSTER_NAME` env, else `helm-testgrid-matrix-default`), `--keep-cluster`, `--isolate/--shared-cluster` (default `--isolate`: one new cluster per scenario run), `--project-dir`, `--reports-dir` |
 | `dashboard` | Build and serve dashboard with `--reports-dir`, `--project-dir`, `--watch`, `--interval`, `--serve`, `--port`; pages: Home, Getting Started, Support Matrix, Run History, Run Detail, Recommendations, Versions |
@@ -506,6 +538,7 @@ truth for which scenarios exist and which integrations they exercise.
 | `list integrations` | Discover available integration primers |
 | `list variants` | Discover available scenarios |
 | `generate pick` | Non-interactive scenario selector (`--category`, `--integration`) |
+| `generate matrix` | Expand `chart-test/matrix.yaml` into scenarios with the `full` or `curated` strategy. Flag: `--project-dir` |
 | `generate author` | LLM-driven scenario authoring (requires `CTS_LLM_CMD`) |
 | `generate explore` | Iterative LLM exploration loop |
 | `fix <rec-id>` | Apply LLM-driven fix to a recommendation (read prompt → invoke LLM → apply change → re-run scenario → update status → rebuild dashboard) |

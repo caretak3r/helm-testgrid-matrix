@@ -30,6 +30,7 @@ _REF = re.compile(rf"(?<![\w.]){_PATH}(?=[\s|)]|$)")
 # A bool in an annotation, a negated condition or a comparison is not an enable switch.
 _GATE = re.compile(rf"(?:if|with)\s+{_PATH}")
 _BLOCK = re.compile(r"(?:if|with|range|define|block|else|end)\b")
+_OPEN = re.compile(r"(?:if|with|range|define|block)\b")
 
 
 def _references(chart: Path) -> dict[str, set[str]]:
@@ -42,25 +43,38 @@ def _references(chart: Path) -> dict[str, set[str]]:
             raise ValueError("template path escapes the chart")
         source = re.sub(r"{{-?\s*/\*.*?\*/\s*-?}}", "", file.read_text(), flags=re.S)
         source = re.sub(r"(?m)(?:^|[ \t])#.*$", "", source)
+        # An outer block can open in one document and close in a later one.
+        open_blocks = 0
+        found: list[tuple[str, str, bool]] = []
         for doc in re.split(r"(?m)^---[ \t]*$", source):
-            kind = re.search(r"""(?m)^kind:\s*["']?(\w+)["']?\s*$""", doc)
-            if not kind:
-                continue
-            paths = refs[kind[1]]
             actions = []
             for action in re.finditer(r"{{-?(.*?)-?}}", doc, flags=re.S):
                 # A quoted example or a string passed to printf is not a reference.
                 code = re.sub(r'"(?:\\.|[^"\\])*"|`[^`]*`', '""', action[1]).strip()
                 actions.append((action.start(), code))
+            outer = open_blocks
+            for _, code in actions:
+                open_blocks += bool(_OPEN.match(code)) - (code == "end")
+            kind = re.search(r"""(?m)^kind:\s*["']?(\w+)["']?\s*$""", doc)
+            if not kind:
+                continue
             blocks = [a for a in actions if a[0] < kind.start() and _BLOCK.match(a[1])]
             # An enable switch counts only as the one direct gate before `kind:`.
             # Any else, end, outer block or and/or condition leaves the intent unresolved.
-            gate = blocks[0] if len(blocks) == 1 and _GATE.fullmatch(blocks[0][1]) else None
+            gate = (
+                blocks[0]
+                if not outer and len(blocks) == 1 and _GATE.fullmatch(blocks[0][1])
+                else None
+            )
             for start, code in actions:
                 for path in _REF.findall(code):
-                    if path.endswith((".enabled", ".create")) and (start, code) != gate:
-                        continue
-                    paths.add(path)
+                    found.append((kind[1], path, (start, code) == gate))
+        for kind_name, path, is_gate in found:
+            # A file that does not close every block cannot be read; leave its gates out.
+            if is_gate and open_blocks:
+                continue
+            if is_gate or not path.endswith((".enabled", ".create")):
+                refs[kind_name].add(path)
     return refs
 
 

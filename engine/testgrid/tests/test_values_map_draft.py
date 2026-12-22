@@ -152,6 +152,8 @@ _INGRESS_VALUES = "ingress: {enabled: false}\ntls: false\nglobal: {enabled: fals
         + _INGRESS
         + "{{- end }}\n{{- end }}\n",
         "{{- if .Values.ingress.enabled }}\n# helper\n{{- end }}\n" + _INGRESS,
+        "{{- if .Values.global.enabled }}\nkind: Service\n---\n"
+        "{{- if .Values.ingress.enabled }}\n" + _INGRESS + "{{- end }}\n{{- end }}\n",
     ],
     ids=[
         "and",
@@ -163,6 +165,7 @@ _INGRESS_VALUES = "ingress: {enabled: false}\ntls: false\nglobal: {enabled: fals
         "trimmed-else",
         "nested",
         "closed",
+        "spans-documents",
     ],
 )
 def test_enable_switch_must_be_one_direct_gate(tmp_path: Path, template: str) -> None:
@@ -184,6 +187,19 @@ def test_direct_gate_maps_the_enable_switch(tmp_path: Path, gate: str) -> None:
     _init(tmp_path)
     draft = yaml.safe_load((tmp_path / MAP).read_text())
     assert draft["intents"]["ingress.enable"] == {"path": "ingress.enabled", "value": True}
+
+
+def test_each_document_keeps_its_own_closed_gate(tmp_path: Path) -> None:
+    _chart(
+        tmp_path,
+        _INGRESS_VALUES + "networkPolicy: {enabled: false}\n",
+        "{{- if .Values.ingress.enabled }}\n" + _INGRESS + "{{- end }}\n---\n"
+        "{{- if .Values.networkPolicy.enabled }}\nkind: NetworkPolicy\n{{- end }}\n",
+    )
+    _init(tmp_path)
+    intents = yaml.safe_load((tmp_path / MAP).read_text())["intents"]
+    assert intents["ingress.enable"] == {"path": "ingress.enabled", "value": True}
+    assert intents["networkPolicy.enable"] == {"path": "networkPolicy.enabled", "value": True}
 
 
 def _ambiguous(project: Path) -> None:

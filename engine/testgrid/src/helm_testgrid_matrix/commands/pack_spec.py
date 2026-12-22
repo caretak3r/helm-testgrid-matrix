@@ -1,8 +1,9 @@
-"""Load one WS1 pack without merging packs or running scenario steps."""
+"""Validate WS1 packs and compose their preinstalls before cluster access."""
 
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -17,6 +18,7 @@ _ENGINE = Path(__file__).resolve().parents[4]
 _TEMPLATES = _ENGINE / "templates"
 _SCENARIO = json.loads((_TEMPLATES / "scenario.schema.json").read_text())
 _REF = _SCENARIO["$defs"]["pack_ref"]["properties"]["ref"]["pattern"]
+_AXES = ("capabilities", "configurations")
 # Resolve the same local references as check-jsonschema, without a network resolver.
 _VALIDATOR = jsonschema.Draft202012Validator(
     json.loads((_TEMPLATES / "pack.schema.json").read_text()),
@@ -114,7 +116,7 @@ def _fixtures(directory: Path, pack: Pack) -> dict[str, Path]:
 
 def load_pack(project: Path, axis: str, ref: str, *, product_namespace: str) -> Pack:
     """Prefer a complete consumer pack. Never mix it with files from the engine."""
-    if axis not in ("capabilities", "configurations") or not re.fullmatch(_REF, ref):
+    if axis not in _AXES or not re.fullmatch(_REF, ref):
         raise ValueError(f"invalid pack reference: {axis}/{ref}")
     project = project.resolve()
     directory = project / "chart-test/packs" / axis / ref
@@ -141,3 +143,62 @@ def load_pack(project: Path, axis: str, ref: str, *, product_namespace: str) -> 
         raise ValueError(f"{manifest}: invalid field at {exc.json_path}") from exc
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
         raise ValueError(f"{manifest}: {exc}") from exc
+
+
+def _release_key(item: dict[str, Any], source: str) -> tuple[str, str]:
+    key = (item["namespace"], item["release"])
+    # Bash command substitution drops NULs and trailing newlines.
+    if not all(part and part.isprintable() for part in key):
+        raise ValueError(f"invalid Helm namespace or release in {source}")
+    return key
+
+
+def merge_preinstalls(project: Path, scenario: dict[str, Any]) -> list[dict[str, Any]]:
+    """Keep explicit prerequisites first, then follow the authored axis and list order."""
+    try:
+        jsonschema.Draft202012Validator(_SCENARIO).validate(scenario)
+    except jsonschema.ValidationError as exc:
+        raise ValueError(f"invalid scenario field at {exc.json_path}") from exc
+
+    product = scenario["product"]
+    namespace = product["namespace"]
+    owners = {_release_key(product, "product"): "product"}
+    merged: list[dict[str, Any]] = []
+
+    def append(item: dict[str, Any], source: str) -> None:
+        if item.get("kind") != "raw_manifest":
+            key = _release_key(item, source)
+            if key in owners:
+                raise ValueError(
+                    f"preinstall conflict for {key[0]}/{key[1]}: {owners[key]} and {source}"
+                )
+            owners[key] = source
+        merged.append(item)
+
+    for i, item in enumerate(scenario.get("cluster", {}).get("preinstall", [])):
+        append(item, f"cluster.preinstall[{i}]")
+    for axis, refs in scenario.items():
+        if axis not in _AXES:
+            continue
+        for index, entry in enumerate(refs):
+            ref = entry["ref"]
+            pack = load_pack(project, axis, ref, product_namespace=namespace)
+            for i, item in enumerate(pack.preinstall):
+                # The shell resolves relative paths against the project, not the pack.
+                field = "path" if item.get("kind") == "raw_manifest" else "values"
+                name = item.get(field)
+                if isinstance(name, str) and name in pack.fixtures:
+                    item = {**item, field: str(pack.fixtures[name])}
+                append(item, f"{axis}[{index}] ({ref}).preinstall[{i}]")
+    return merged
+
+
+if __name__ == "__main__":
+    # Emit only the inputs needed for --preinstall-only, after validating every pack.
+    try:
+        scenario = _read(Path(sys.argv[2]).resolve())
+        if any(scenario.get(axis, []) != [] for axis in _AXES):
+            items = merge_preinstalls(Path(sys.argv[1]), scenario)
+            print(json.dumps({"id": scenario["id"], "cluster": {"preinstall": items}}))
+    except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
+        sys.exit(f"ERROR: unresolved scenario pack references in {sys.argv[2]}: {exc}")

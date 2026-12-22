@@ -59,7 +59,6 @@ fi
 SCENARIO="${1:?usage: run-scenario.sh <scenario.yaml>}"
 [ -f "$SCENARIO" ] || { echo "ERROR: scenario not found: $SCENARIO" >&2; exit 1; }
 command -v yq   >/dev/null 2>&1 || { echo "ERROR: yq required" >&2; exit 1; }
-command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -93,7 +92,6 @@ _interrupted=0
 . "$SCRIPT_DIR/lib/redact-secrets.sh"
 . "$SCRIPT_DIR/lib/render-drift.sh"
 . "$SCRIPT_DIR/lib/scenario-packs.sh"
-require_resolved_packs "$SCENARIO"
 
 # Resolve PROJECT_DIR (same logic as apply-scenario.sh; could share but keep
 # explicit for greppability).
@@ -108,6 +106,8 @@ resolve_project_dir() {
 }
 PROJECT_DIR="${PROJECT_DIR:-$(resolve_project_dir)}"
 export PROJECT_DIR
+require_resolved_packs "$SCENARIO" "$PROJECT_DIR"
+command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 
 resolve_path() {
   case "$1" in /*) echo "$1" ;; *) echo "$PROJECT_DIR/$1" ;; esac

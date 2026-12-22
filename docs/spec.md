@@ -110,6 +110,18 @@ under `fixtures/` in the pack directory. Use paths such as
 `fixtures/cert-manager-values.yaml`. The loader rejects missing files,
 symlinks and paths outside this directory. It does not fetch HTTPS manifests.
 
+Use the [scenario sweep](../engine/scripts/sweep-scenarios.sh) to check the
+combined prerequisites offline. The engine keeps `cluster.preinstall` first.
+It then reads the two pack lists in the order they appear in the scenario.
+It preserves the order of packs and of items in each pack, including raw
+manifests. After it resolves `$product`, each Helm release name must be
+unique in its namespace, including the product release. A conflict reports
+both sources before any installation.
+
+The [installer](../engine/scripts/apply-scenario.sh) accepts these lists
+with `--preinstall-only`. Full runs still require explicit product values
+and assertions without pack references.
+
 ### Suite selection
 
 A suite matches **any** tag in its `tag_filter`. In the
@@ -295,7 +307,7 @@ target. The table separates available behavior from remaining work.
 
 | Workstream | Delivered | Deferred |
 |---|---|---|
-| WS1 · Composition | Pack references, both legacy aliases and [single-pack validation](#scenario-packs) with consumer overrides. | Pack expansion and conflict checks. The runner rejects unresolved references. |
+| WS1 · Composition | Pack references, both legacy aliases, consumer overrides and [ordered preinstalls with conflict checks](#scenario-packs). | Expand pack intents and assertions for full scenario runs. |
 | WS2 · Values | [Draft maps and review](project-config.md#review-the-values-map), typed intent resolution, validation and chart-gap recommendations with explicit unsupported reasons. | — |
 | WS3 · Assertions | Depth registry, structured results, typed checks, behavioral probes and minimum depth checks on pack declarations. | Verify the depth achieved when composed packs run. |
 | WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), validation, exclusions and deterministic full and curated generation for each Kubernetes version. | Pairwise multi-pack generation awaits pack support. The dashboard does not yet display version coverage. |

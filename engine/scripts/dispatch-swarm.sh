@@ -130,6 +130,7 @@ TEMPLATE="$ENGINE_DIR/templates/agent-brief.md.tmpl"
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 . "$SCRIPT_DIR/lib/result-emit.sh"
 . "$SCRIPT_DIR/lib/project-config.sh"
+. "$SCRIPT_DIR/lib/scenario-packs.sh"
 
 if (( ${#_profile_args[@]} )); then
   . "$SCRIPT_DIR/lib/profile-validate.sh"
@@ -269,6 +270,10 @@ for f in "${MATCHED[@]}"; do
       _CLOUD_SKIPPED+=("$f")
     fi
   else
+    # Validate the whole suite before any isolated or shared cluster starts.
+    if (( _EXECUTE_RUN && ! _DRY_RUN )); then
+      require_resolved_packs "$f" "$PROJECT_DIR" || exit 1
+    fi
     if [[ -n $_profile_plan ]]; then
       if [[ $_prov != kind ]]; then
         echo "ERROR: profiles require kind, found '$_prov' in $f" >&2

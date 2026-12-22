@@ -30,10 +30,14 @@ They correspond to `capabilities` and `configurations`, respectively.
 
 Without pack references, include `cluster` and at least one assertion.
 With a pack reference, you can omit `cluster` and use an empty `asserts`
-list. The schema checks the references only for syntax. The runner and
-standalone installer reject unresolved packs. To run a scenario, supply
-the cluster, preinstalls, values and assertions explicitly and remove the
-pack references.
+list. The schema checks the references only for syntax. Use the scenario
+sweep to validate the packs and check for duplicate Helm release names
+in the same namespace. This check includes the product release.
+
+With `--preinstall-only`, the installer applies `cluster.preinstall` first.
+It then applies each pack's prerequisites in declaration order across
+both lists. For a full run, supply the cluster, preinstalls, values and
+assertions explicitly and remove the pack references.
 
 ## Provenance field (`generated_by`)
 

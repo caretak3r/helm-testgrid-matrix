@@ -106,6 +106,19 @@ helm policy' ]
   [ ! -e "$LOG" ]
 }
 
+@test "nested v1 scenarios without a project config keep chart-test as the project directory" {
+  mv -f "$PROJECT_DIR/helm-testgrid-matrix.yaml" "$BATS_TEST_TMPDIR/unused.yaml"
+  mkdir -p "$PROJECT_DIR/chart-test/fixtures"
+  echo 'kind: ConfigMap' > "$PROJECT_DIR/chart-test/fixtures/x.yaml"
+  yq -i '.cluster.preinstall += [{"kind": "raw_manifest", "path": "fixtures/x.yaml", "namespace": "app"}]' "$SCENARIO"
+  unset PROJECT_DIR
+  run bash "$SCRIPTS/apply-scenario.sh" --preinstall-only "$SCENARIO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"==> PROJECT_DIR=$BATS_TEST_TMPDIR/sample project/chart-test"* ]]
+  grep -F -- "-f $BATS_TEST_TMPDIR/sample project/chart-test/fixtures/x.yaml" "$LOG"
+  grep -F "policy repo/policy" "$LOG"
+}
+
 @test "invalid or repeated pack lists cannot silently fall back to explicit prerequisites" {
   local input="$BATS_TEST_TMPDIR/invalid.yaml"
   for declarations in 'capabilities: {}' $'capabilities: [{ref: test/missing}]\ncapabilities: []'; do

@@ -102,10 +102,6 @@ resolve_project_dir() {
     d="$(dirname "$d")"
   done
   local s; s="$(cd "$(dirname "$SCENARIO")" && pwd)"
-  if [[ "$s" == */chart-test/scenarios/* ]]; then
-    echo "${s%/chart-test/scenarios/*}"
-    return
-  fi
   echo "$(cd "$s/../.." && pwd)"
 }
 PROJECT_DIR="${PROJECT_DIR:-$(resolve_project_dir)}"

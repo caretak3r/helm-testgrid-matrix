@@ -56,6 +56,21 @@ The primer tree at `references/integrations/` is the source of truth.
 not a compatibility verdict. If a requested primer is absent, report that
 gap instead of inventing an integration recipe.
 
+## Packs, values map and matrix
+
+- Packs sit in `engine/packs/<axis>/<category>/<name>/pack.yaml` (axes
+  `capabilities`, `configurations`). A consumer pack in
+  `chart-test/packs/<axis>/<ref>/` wins; the loader never mixes the two. See
+  `references/scenario-schema.md` and `engine/templates/pack.schema.json`.
+- A pack sets `min_depth` to `L2` or `L3`, checked against the merged registry
+  (`engine/asserts/registry.yaml` plus a consumer overlay).
+- `chart-test/values-map.yaml` maps each pack intent to a values path; `init`
+  writes a draft. An absent intent stops the run before any cluster work; an
+  `unsupported` intent records SKIP. See `references/workflow.md`.
+- `chart-test/matrix.yaml` (optional) expands with
+  `helm-testgrid-matrix generate matrix` (`full`, `curated`; `pairwise` is
+  rejected). Schema: `engine/templates/matrix.schema.json`.
+
 ## Phase overview
 
 For one integration, follow `references/workflow.md` and halt that item on
@@ -90,7 +105,7 @@ or use a cluster for that item.
 ## References
 
 - `references/workflow.md` — full phase-by-phase procedure (read first)
-- `references/scenario-schema.md` — scenario contract + provenance
+- `references/scenario-schema.md` — scenario contract + provenance + pack references
 - `references/batch-workflow.md` — headless scan → generate → run loop (`test`)
 - `references/integrations/<category>/*.md` — per-integration primers (source of truth
   for supported integrations)
@@ -98,3 +113,6 @@ or use a cluster for that item.
 - `scripts/` — locate-chart, scaffold-chart-test, introspect-chart, scan-chart, sync-engine
 - `assets/` — scenario + helm-test + suite-config templates
 - `engine/` — bundled runner (run-scenario, build-dashboard, asserts, testgrid)
+- `engine/packs/` — bundled capability and configuration packs
+- `engine/asserts/registry.yaml` — assertion types and depths
+- `engine/templates/{pack,matrix,values-map}.schema.json` — pack, matrix and values-map schemas

@@ -109,10 +109,15 @@ sequenceDiagram
     D->>F: Save suite snapshot
     loop Each local scenario
         D->>R: Run scenario
-        R->>R: Preflight and install
-        R->>A: Run checks
-        A-->>R: Status, depth, detail
-        R->>F: Write result.yaml
+        R->>R: Resolve requested intents
+        alt Declared unsupported intent
+            R->>F: Record SKIP and all requested gaps
+        else Intents resolved or absent
+            R->>R: Preflight and install
+            R->>A: Run checks
+            A-->>R: Status, depth, detail
+            R->>F: Write result.yaml
+        end
         F-->>D: Scenario verdict
     end
     D-->>CI: Finish dispatch
@@ -120,6 +125,9 @@ sequenceDiagram
     F-->>G: Snapshot and results
     G->>F: Write CSV and lessons
     G->>V: Request refresh
+    opt Chart gaps found during refresh
+        V->>F: Save chart-gap recommendations
+    end
     G-->>CI: Strict exit code
 ```
 
@@ -133,8 +141,14 @@ sequenceDiagram
 2. The [runner](../engine/scripts/run-scenario.sh) resolves paths and
    values. Later inputs override earlier ones in this order — chart defaults,
    `product.values` files in list order, mapped `product.intents`, then
-   `product.set`. An unknown intent stops the run. A declared unsupported
-   intent yields `SKIP` with a reason.
+   `product.set`. An unknown intent stops the run. If a requested intent
+   is declared unsupported, the runner skips installation and records
+   `SKIP`. The result lists each requested gap and its map reason under
+   `unsupported_intents`. The CSV keeps the first reason.
+   During a dashboard build, the engine writes one `chart-gap` entry per
+   scenario and intent to `recommendations.json`. Read `detail` for the
+   latest reason. [Check the mapping](project-config.md#review-the-values-map)
+   before changing the chart. A later `PASS` resolves open gaps.
 3. The runner checks local chart values against the chart schema when
    present. It prepares the cluster, applies prerequisites, installs the
    chart and records [render drift](scenario-authoring.md#render-drift).
@@ -223,12 +237,12 @@ target. The table separates available behavior from remaining work.
 | Workstream | Delivered | Deferred |
 |---|---|---|
 | WS1 · Composition | The schema accepts pack references and both legacy aliases. | Pack expansion and conflict checks. The runner rejects unresolved references. |
-| WS2 · Values | [Draft maps and review](project-config.md#review-the-values-map), typed intent resolution, validation and explicit unsupported reasons. | Turn unsupported intents into chart-gap recommendations. |
+| WS2 · Values | [Draft maps and review](project-config.md#review-the-values-map), typed intent resolution, validation and chart-gap recommendations with explicit unsupported reasons. | — |
 | WS3 · Assertions | Depth registry, structured results, typed checks and behavioral probes. | Enforce minimum depth for composed packs. |
 | WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), axes and exclusion validation. | Generate scenarios from the axes and display version coverage. |
 | WS5 · Lifecycle | Values preflight, render drift and scenario duration. | Upgrade, rollback and idempotency runs. |
 | WS6 · Onboarding | Config v2, project scaffolding, consumer primers and assertion overrides. | Generate a starter matrix and complete headless pack onboarding. |
-| WS7 · Recommendations | Failure categories, deduplication, policy findings and staged chart fixes. | Replace remaining keyword rules with structured causes and add intent-specific advice. |
+| WS7 · Recommendations | Failure categories, deduplication, policy findings, advice for unsupported intents and staged chart fixes. | Replace remaining keyword rules with structured causes and identify the exact missing template or value for each intent. |
 
 The [Phase 2 history](phase-2-plan.md) records the original v2 delivery.
 Typed assertions and strict aggregation with expected failures shipped.

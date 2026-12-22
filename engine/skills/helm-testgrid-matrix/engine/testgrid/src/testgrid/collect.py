@@ -85,6 +85,8 @@ class Scenario:
     # Used by render.py to copy artifact files into the dist tree.
     # None when no artifacts/ bundle exists for this scenario.
     artifact_dir: Path | None = None
+    # Requested intent -> reason recorded at preflight, independent of the current map.
+    unsupported_intents: dict[str, str] = field(default_factory=dict)
 
     @property
     def rolled_status(self) -> str:
@@ -210,6 +212,19 @@ def _normalize_status(raw: object, context: str) -> str:
     return "UNKNOWN"
 
 
+def _unsupported_intents(entries: object) -> dict[str, str]:
+    """Ignore malformed optional evidence without losing the scenario verdict."""
+    gaps: dict[str, str] = {}
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            intent, reason = entry.get("intent"), entry.get("reason")
+            if isinstance(intent, str) and intent and isinstance(reason, str) and reason:
+                gaps.setdefault(intent, reason)
+    return gaps
+
+
 def _scenario_from_result(doc: dict[str, Any], agent: int | None) -> Scenario:
     """Build a Scenario record from a single result.yaml document."""
     raw_status = _normalize_status(
@@ -235,6 +250,7 @@ def _scenario_from_result(doc: dict[str, Any], agent: int | None) -> Scenario:
         log_dir=str(doc.get("log_dir", "") or ""),
         fail_stage=str(doc.get("fail_stage", "") or ""),
         fail_msg=str(doc.get("fail_msg", "") or "").strip(),
+        unsupported_intents=_unsupported_intents(doc.get("unsupported_intents")),
     )
 
 
@@ -472,6 +488,7 @@ def collect_run(reports_dir: Path, run_id: str) -> Run:
             s.log_dir = res.log_dir
             s.fail_stage = res.fail_stage
             s.fail_msg = res.fail_msg
+            s.unsupported_intents = res.unsupported_intents
         else:
             # Result without a snapshot entry — keep it; surfaces as orphan.
             scenarios.append(res)
@@ -490,6 +507,7 @@ def collect_run(reports_dir: Path, run_id: str) -> Run:
             s.log_dir = res.log_dir
             s.fail_stage = res.fail_stage
             s.fail_msg = res.fail_msg
+            s.unsupported_intents = res.unsupported_intents
         else:
             scenarios.append(res)
 

@@ -53,6 +53,15 @@ class Assertion:
     name: str = ""
     notes: str = ""
     depth_level: str = ""
+    detail: object = None  # The runner decodes ASSERTION_DETAIL into a native YAML value.
+
+
+@dataclass(frozen=True)
+class FailureCause:
+    stage: str
+    assert_type: str = ""
+    depth_level: str = ""
+    detail_json: object = None
 
 
 @dataclass
@@ -91,6 +100,19 @@ class Scenario:
     @property
     def rolled_status(self) -> str:
         return self.status
+
+    @property
+    def failure_causes(self) -> list[FailureCause]:
+        """Keep each failed check's evidence together, including stage-only failures."""
+        if self.status != "FAIL":
+            return []
+        # Ordinary assertion failures have no fail_stage in the runner's result.
+        causes = [
+            FailureCause(self.fail_stage or "assert", a.type, a.depth_level, a.detail)
+            for a in self.asserts
+            if a.status == "FAIL"
+        ]
+        return causes or [FailureCause(self.fail_stage or "unknown")]
 
     @property
     def asserts_passed(self) -> int:
@@ -238,6 +260,7 @@ def _scenario_from_result(doc: dict[str, Any], agent: int | None) -> Scenario:
             name=str(a.get("name", "") or "").strip(),
             notes=(a.get("notes") or "").strip(),
             depth_level=str(a.get("depth_level", "") or "").strip(),
+            detail=a.get("detail"),
         )
         for a in (doc.get("asserts") or [])
     ]

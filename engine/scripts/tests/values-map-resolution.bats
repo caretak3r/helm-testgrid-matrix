@@ -74,6 +74,28 @@ EOF
   [ "$(yq '.fail_msg' "$result")" = "intent 'pdb.enable' unsupported by this chart: no PDB: chart says \"unsupported\"" ]
 }
 
+@test "a SKIP records all requested gaps without copying overrides or unrequested gaps" {
+  cp -f "$SAMPLE/values-map.yaml" "$MAP"
+  yq -i '.unsupported += [
+    {"intent":"off","reason":"no"},
+    {"intent":"custom.mode","reason":"ambiguous paths: a, b\nstatus: FAIL"},
+    {"intent":"unused","reason":"not requested"}
+  ]' "$MAP"
+  yq -i '.product.intents = {"ingress.enable":true,"off":false,"custom.mode":"private-input"}' "$SCENARIO"
+  run bash "$RUNNER" "$SCENARIO"
+  [ "$status" -eq 0 ]
+  [ ! -e "$CALLS" ]
+  local result
+  result=$(find "$REPORTS_DIR" -name result.yaml)
+  yq -o=json '.' "$result" | jq -e '
+    .status == "SKIP" and .asserts == [] and .unsupported_intents == [
+      {"intent":"off","reason":"no"},
+      {"intent":"custom.mode","reason":"ambiguous paths: a, b\nstatus: FAIL"}
+    ]'
+  run grep -F 'private-input' "$result"
+  [ "$status" -eq 1 ]
+}
+
 @test "values files precede intents and explicit sets win in Helm and replay" {
   cp -f "$SAMPLE/values-map.yaml" "$MAP"
   echo 'other: first' > "$PROJECT_DIR/a.yaml"

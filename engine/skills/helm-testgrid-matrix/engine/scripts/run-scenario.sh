@@ -558,7 +558,7 @@ _resolve_versions || true
 _INTENT_SET_ARGS=()
 _resolve_intents() {
   local map_file cfg
-  local requested resolved name reason pairs pair overrides
+  local requested resolved name reason gaps pairs pair overrides
   requested=$(yq -o=json -I0 '.product.intents // {}' "$SCENARIO")
   [ "$requested" != '{}' ] || return 0
   . "$SCRIPT_DIR/lib/project-config.sh"
@@ -600,11 +600,18 @@ _resolve_intents() {
     echo "       No cluster will be created." >&2
     exit 1
   fi
-  if name=$(jq -er 'first(.[] | select(has("intent")) | .intent)' <<< "$resolved"); then
-    reason=$(jq -r 'first(.[] | select(has("intent")) | .reason)' <<< "$resolved")
-    # The collector and aggregate CSV read scenario notes from fail_msg.
-    RESULT_NOTE="intent '$name' unsupported by this chart: $reason" \
-      _result_write "$RESULT" '.fail_msg = strenv(RESULT_NOTE) | .fail_msg style="double"' "$RESULT"
+  gaps=$(jq -c 'map(select(has("intent")))' <<< "$resolved")
+  if [ "$gaps" != '[]' ]; then
+    name=$(jq -r '.[0].intent' <<< "$gaps")
+    reason=$(jq -r '.[0].reason' <<< "$gaps")
+    # Keep the first reason for the CSV. Recommendations need every requested
+    # gap, without the values from successful mappings.
+    RESULT_GAPS="$gaps" RESULT_NOTE="intent '$name' unsupported by this chart: $reason" \
+      _result_write "$RESULT" '
+        .fail_msg = strenv(RESULT_NOTE) |
+        .unsupported_intents = (strenv(RESULT_GAPS) | from_json) |
+        (.fail_msg, .unsupported_intents[].intent, .unsupported_intents[].reason) style="double"
+      ' "$RESULT"
     result_finalize "$RESULT" SKIP "$LOG_DIR"
     echo "==> SKIP: intent '$name' declared unsupported: $reason"
     exit 0

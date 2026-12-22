@@ -1,6 +1,6 @@
 """Recommendations engine for helm-testgrid-matrix.
 
-Scans all FAIL scenario results across runs, auto-classifies failures into
+Scans failures and unsupported intent skips across runs, classifies failures into
 typed categories, generates deterministic recommendation objects, deduplicates
 across runs, and persists state to ``reports/recommendations.json``.
 
@@ -29,7 +29,8 @@ import hashlib
 import json
 import posixpath
 import re
-from dataclasses import asdict, dataclass
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -192,7 +193,7 @@ K8S_OBJECT_TYPES: tuple[str, ...] = (
 
 @dataclass
 class Recommendation:
-    """An actionable recommendation from a failing scenario or policy scan.
+    """An actionable recommendation from a scenario or policy scan.
 
     Attributes
     ----------
@@ -200,16 +201,16 @@ class Recommendation:
         Deterministic hash-based identifier, e.g. ``"rec-a1b2c3d4e5f6"``.
         Stable across engine restarts when input is identical.
     scenario_id:
-        The scenario that failed, e.g. ``"labels-on"``.
+        The scenario that produced the finding, e.g. ``"labels-on"``.
     category:
         One of ``chart-fix``, ``infrastructure``, ``gap-probe``,
-        ``unclassified``, ``policy-violation``.
+        ``unclassified``, ``policy-violation``, ``chart-gap``.
     severity:
         One of ``high``, ``medium``, ``low``.
     title:
         Short human-readable description of the issue.
     detail:
-        Full failure notes from assertion results.
+        Failure notes or the declared reason for an unsupported intent.
     affected_objects:
         K8s object types referenced in the failure (e.g. ``["Service", "Deployment"]``).
     status:
@@ -228,6 +229,8 @@ class Recommendation:
     chart_path:
         Chart directory relative to the project root, taken from the failing
         scenario's ``product.chart``; ``"chart"`` when absent or unsafe.
+    intent:
+        Requested values-map intent for a chart gap, empty for other findings.
     """
 
     id: str
@@ -244,6 +247,7 @@ class Recommendation:
     created_at: str = ""
     updated_at: str = ""
     chart_path: str = "chart"
+    intent: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -602,6 +606,13 @@ def _generate_fix_prompt(
 # ---------------------------------------------------------------------------
 
 
+def _ordered_results(runs: list[Run]) -> Iterator[tuple[str, Scenario]]:
+    """Preserve the order of repeated attempts within a run."""
+    for run in sorted(runs, key=lambda r: (r.timestamp_utc or "", r.run_id)):
+        for scenario in run.scenarios:
+            yield run.run_id, scenario
+
+
 def latest_scenario_statuses(runs: list[Run]) -> dict[str, str]:
     """Map each scenario id to its status in the newest run containing it.
 
@@ -609,11 +620,7 @@ def latest_scenario_statuses(runs: list[Run]) -> dict[str, str]:
     depend on the order of *runs* (directory names mix ``run-*`` and
     ``fix-run-*`` prefixes).  Empty timestamps sort oldest.
     """
-    latest: dict[str, str] = {}
-    for run in sorted(runs, key=lambda r: (r.timestamp_utc or "", r.run_id)):
-        for s in run.scenarios:
-            latest[s.id] = s.status
-    return latest
+    return {scenario.id: scenario.status for _, scenario in _ordered_results(runs)}
 
 
 def chart_path_from_scenario_file(scenario_file: Path, default: str = "chart") -> str:
@@ -648,14 +655,86 @@ def _resolve_chart_path(
     return default
 
 
+def _chart_gap_recommendations(
+    runs: list[Run],
+    existing: dict[str, Recommendation],
+    chart_path: str,
+    scenarios_dir: Path | None,
+    now: str,
+) -> dict[str, Recommendation]:
+    """Only a PASS resolves a gap. Only another SKIP for that intent reopens it."""
+    gaps = {key: rec for key, rec in existing.items() if rec.category == "chart-gap"}
+    last_pass: dict[str, int] = {}
+    last_gap: dict[tuple[str, str], tuple[int, str]] = {}
+    refs: dict[tuple[str, str], list[str]] = {}
+    for index, (run_id, scenario) in enumerate(_ordered_results(runs)):
+        if scenario.status == "PASS":
+            last_pass[scenario.id] = index
+        elif scenario.status == "SKIP":
+            for intent, reason in scenario.unsupported_intents.items():
+                key = (scenario.id, intent)
+                last_gap[key] = (index, reason)
+                refs.setdefault(key, []).append(run_id)
+
+    # A partial history may contain a PASS but no longer contain the original SKIP.
+    for rec_id, rec in gaps.items():
+        if rec.scenario_id in last_pass and rec.status in ("open", "in_progress"):
+            gaps[rec_id] = replace(rec, status="fixed", updated_at=now)
+
+    charts: dict[str, str] = {}
+    for (sid, intent), (index, reason) in last_gap.items():
+        rec_id = _make_rec_id(sid, f"chart-gap:{intent}")
+        old = existing.get(rec_id)
+        status = old.status if old else "open"
+        if status != "dismissed":
+            if last_pass.get(sid, -1) > index:
+                status = "fixed"
+            elif status == "fixed":
+                status = "open"
+        if sid not in charts:
+            charts[sid] = _resolve_chart_path(sid, scenarios_dir, chart_path)
+        history = old.run_refs if old else []
+        evidence = fence_untrusted(
+            f"Scenario: {sid}\nChart: {charts[sid]}\nIntent: {intent}\nReason: {reason}"
+        )
+        gaps[rec_id] = Recommendation(
+            id=rec_id,
+            scenario_id=sid,
+            category="chart-gap",
+            intent=intent,
+            severity="low",
+            title=f"Review unsupported intent '{_sanitize_inline(intent)}' in scenario '{sid}'",
+            detail=reason,
+            affected_objects=[],
+            run_refs=list(dict.fromkeys(history + refs[sid, intent])),
+            status=status,
+            dismissed_reason=old.dismissed_reason if old else "",
+            created_at=old.created_at if old else now,
+            updated_at=now,
+            chart_path=charts[sid],
+            fix_prompt=(
+                "The values map marks this intent unsupported. The scenario was skipped.\n"
+                f"{evidence}\n\n"
+                "Check the chart values and templates for existing support first. "
+                "If a mapping is ambiguous, ask the maintainer to confirm the path. "
+                "Do not guess. Add chart support only if it is missing. "
+                "Have the maintainer update the values map and rerun the scenario.\n"
+                "Only modify files in the chart directory."
+            ),
+        )
+    return gaps
+
+
 def generate_recommendations(
     runs: list[Run],
     existing: list[Recommendation] | None = None,
     chart_path: str = "chart",
     scenarios_dir: Path | None = None,
 ) -> list[Recommendation]:
-    """Scan FAIL scenario results across *runs* and emit a deduplicated list
-    of :class:`Recommendation` objects.
+    """Scan failures and unsupported intents across *runs* for recommendations.
+
+    An explicit unsupported-intent SKIP produces one chart gap per scenario
+    and intent. Other skips supply no evidence. Failure rules follow below.
 
     Deduplication key: ``(scenario_id, failure_type)``.  The same failure
     appearing in multiple runs produces a single recommendation whose
@@ -708,7 +787,7 @@ def generate_recommendations(
 
     # Accumulate new recommendations keyed by rec_id (for deduplication).
     # We process runs in order so run_refs are deterministically ordered.
-    new_recs: dict[str, Recommendation] = {}
+    new_recs = _chart_gap_recommendations(runs, existing_by_id, chart_path, scenarios_dir, now)
 
     for run in runs:
         for scenario in run.scenarios:
@@ -832,6 +911,7 @@ def load_recommendations(reports_dir: Path, *, strict: bool = False) -> list[Rec
                     created_at=str(r.get("created_at", "")),
                     updated_at=str(r.get("updated_at", "")),
                     chart_path=str(r.get("chart_path", "chart")),
+                    intent=str(r.get("intent", "")),
                 )
             )
         return recs

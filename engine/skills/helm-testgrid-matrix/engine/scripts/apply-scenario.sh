@@ -28,8 +28,8 @@ for assertions and rollback.
 
 Options:
   --help              Show this usage banner and exit
-  --preinstall-only   Apply only cluster.preinstall items; skip product
-                      chart install (backward compat for run-scenario.sh).
+  --preinstall-only   Apply cluster.preinstall and pack prerequisites in order.
+                      Skip the product chart install.
 
 Environment:
   PROJECT_DIR  Root directory of the consumer chart project (for resolving
@@ -62,22 +62,10 @@ fi
 SCENARIO="${1:?usage: apply-scenario.sh <scenario.yaml>}"
 [ -f "$SCENARIO" ] || { echo "ERROR: scenario not found: $SCENARIO" >&2; exit 1; }
 command -v yq   >/dev/null 2>&1 || { echo "ERROR: yq required (brew install yq)" >&2; exit 1; }
-command -v kubectl >/dev/null 2>&1 || { echo "ERROR: kubectl required" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$SCRIPT_DIR/lib/scenario-packs.sh"
-require_resolved_packs "$SCENARIO"
-
-# Invocation-scoped helm repo state: under run-scenario.sh these are already
-# exported; standalone runs get a private temp dir so the user's global helm
-# config is never mutated.
-# shortcut: standalone tmp repo dir is not trap-cleaned, upgrade if this script gains an EXIT trap.
-if [ -z "${HELM_REPOSITORY_CONFIG:-}" ]; then
-  _helm_scope_dir="$(mktemp -d "${TMPDIR:-/tmp}/htm-helm-repo.XXXXXX")"
-  export HELM_REPOSITORY_CONFIG="$_helm_scope_dir/repositories.yaml"
-  export HELM_REPOSITORY_CACHE="$_helm_scope_dir/cache"
-fi
 
 kubectl_ctx() {
   if [ -n "${KUBE_CONTEXT:-}" ]; then
@@ -103,8 +91,12 @@ resolve_project_dir() {
     [ -f "$d/helm-testgrid-matrix.yaml" ] && { echo "$d"; return; }
     d="$(dirname "$d")"
   done
-  # Fallback: parent of chart-test/scenarios/
+  # Preserve the project root for nested chart-test/scenarios/ layouts.
   local s; s="$(cd "$(dirname "$SCENARIO")" && pwd)"
+  if [[ "$s" == */chart-test/scenarios/* ]]; then
+    echo "${s%/chart-test/scenarios/*}"
+    return
+  fi
   echo "$(cd "$s/../.." && pwd)"
 }
 PROJECT_DIR="${PROJECT_DIR:-$(resolve_project_dir)}"
@@ -120,6 +112,25 @@ cts_cleanup_tempfiles() {
 }
 # Trap EXIT, INT, TERM so tempfiles are cleaned up even on SIGTERM mid-loop
 trap 'cts_cleanup_tempfiles' EXIT INT TERM
+
+if [ "$PREINSTALL_ONLY" -eq 1 ]; then
+  plan=$(scenario_pack_preinstalls "$SCENARIO" "$PROJECT_DIR")
+  if [[ -n "$plan" ]]; then
+    SCENARIO=$(mktemp)
+    _CTS_TEMPFILES+=("$SCENARIO")
+    printf '%s\n' "$plan" > "$SCENARIO"
+  fi
+else
+  require_resolved_packs "$SCENARIO" "$PROJECT_DIR"
+fi
+command -v kubectl >/dev/null 2>&1 || { echo "ERROR: kubectl required" >&2; exit 1; }
+
+# Set up standalone Helm state only after the complete preinstall list validates.
+if [ -z "${HELM_REPOSITORY_CONFIG:-}" ]; then
+  _helm_scope_dir="$(mktemp -d "${TMPDIR:-/tmp}/htm-helm-repo.XXXXXX")"
+  export HELM_REPOSITORY_CONFIG="$_helm_scope_dir/repositories.yaml"
+  export HELM_REPOSITORY_CACHE="$_helm_scope_dir/cache"
+fi
 
 resolve_path() {
   # Make a path absolute, relative to PROJECT_DIR if it isn't already.

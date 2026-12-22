@@ -97,6 +97,7 @@ fi
 # Use the configured roots for v2 projects. Keep the recursive scenarios/
 # convention for unconfigured trees and v1. A narrower --root stays narrow.
 . "$SCRIPT_DIR/lib/project-config.sh"
+. "$SCRIPT_DIR/lib/scenario-packs.sh"
 SEARCH_ROOT="$(cd "$SEARCH_ROOT" && pwd)"
 PASS=0
 FAIL=0
@@ -139,7 +140,7 @@ while IFS= read -r f; do
   project=$(find_project_dir "$f")
   check_project "$project"
   [ -z "${V2_ROOTS[$project]:-}" ] || continue
-  FILES["$f"]=1
+  FILES["$f"]="$project"
 done < <(find "$SEARCH_ROOT" -type f \( -name "*.yaml" -o -name "*.yml" \) -path '*/scenarios/*')
 
 for project in "${!V2_ROOTS[@]}"; do
@@ -150,7 +151,7 @@ for project in "${!V2_ROOTS[@]}"; do
       continue
     fi
     while IFS= read -r f; do
-      FILES["$f"]=1
+      FILES["$f"]="$project"
     done < <(find "$dir" -type f \( -name "*.yaml" -o -name "*.yml" \))
   done <<< "${V2_ROOTS[$project]}"
 done
@@ -169,6 +170,12 @@ echo "==> Sweeping ${#SCENARIOS[@]} scenario(s) against $SCHEMA"
 for f in "${SCENARIOS[@]}"; do
   rel="${f#"$ROOT_DIR"/}"
   if check-jsonschema --schemafile "$SCHEMA" "$f" 2>/dev/null; then
+    if ! scenario_pack_preinstalls "$f" "${FILES[$f]}" >/dev/null; then
+      FAIL=$((FAIL + 1))
+      FAILS+=("$rel")
+      echo "  FAIL: $rel"
+      continue
+    fi
     PASS=$((PASS + 1))
     echo "  OK: $rel"
   else

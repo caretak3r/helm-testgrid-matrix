@@ -57,6 +57,7 @@ project/
     ├── fixtures/                 Values files and manifests
     ├── assertions/               Scripts called by smoke-script
     ├── asserts/                  Optional type scripts and registry.yaml
+    ├── packs/                    Optional capability and configuration packs
     ├── matrix.yaml               Optional axes, strategy and exclusions
     ├── values-map.yaml           Required when a scenario uses intents
     ├── versions.yaml             Optional version overrides
@@ -75,6 +76,39 @@ to write scenarios under `chart-test/scenarios/generated/` by default.
 Each scenario has one Kubernetes version, a capability reference, a
 configuration reference and the `matrix` tag. Generation does not run the
 scenarios. The runner rejects unresolved pack references before cluster setup.
+
+### Scenario packs
+
+A pack supplies inputs for one capability or configuration. The
+[pack loader](../engine/testgrid/src/helm_testgrid_matrix/commands/pack_spec.py)
+checks one pack at a time. For `ref: certificates/cert-manager` on the
+`capabilities` axis, it looks for
+`chart-test/packs/capabilities/certificates/cert-manager/pack.yaml`.
+If the pack directory is absent, it uses the
+[engine pack](../engine/packs/capabilities/certificates/cert-manager/pack.yaml).
+An incomplete consumer pack stops validation. The loader never combines
+files from the two directories.
+
+The [pack schema](../engine/templates/pack.schema.json) requires four fields.
+
+- `preinstall` lists Helm releases and raw manifests in order. Use `[]`
+  for a pack without prerequisites. Keep addon values in the pack.
+- `intents` maps product intents to scalar values. Use `{}` for no overrides.
+  The [RBAC pack](../engine/packs/configurations/rbac/create/pack.yaml)
+  requests `rbac.create`. The [sample chart](../examples/sample-product-chart/chart/values.yaml)
+  also requires `serviceAccount.create: true` in the product values.
+- `asserts` lists the required checks. In a preinstall or assertion, use
+  `namespace: $product` to select the product namespace. A literal namespace
+  stays fixed.
+- `min_depth` sets the minimum for at least one check in the pack. Use
+  `L2` or `L3`. For enforcement, set `enforcement: true` and `min_depth: L3`.
+  The loader checks the [depth registry](#assertion-depth-ladder). A dynamic
+  check cannot satisfy this minimum before execution.
+
+Store local Helm values, raw manifests, policy fixtures and executable smoke scripts
+under `fixtures/` in the pack directory. Use paths such as
+`fixtures/cert-manager-values.yaml`. The loader rejects missing files,
+symlinks and paths outside this directory. It does not fetch HTTPS manifests.
 
 ### Suite selection
 
@@ -261,9 +295,9 @@ target. The table separates available behavior from remaining work.
 
 | Workstream | Delivered | Deferred |
 |---|---|---|
-| WS1 · Composition | The schema accepts pack references and both legacy aliases. | Pack expansion and conflict checks. The runner rejects unresolved references. |
+| WS1 · Composition | Pack references, both legacy aliases and [single-pack validation](#scenario-packs) with consumer overrides. | Pack expansion and conflict checks. The runner rejects unresolved references. |
 | WS2 · Values | [Draft maps and review](project-config.md#review-the-values-map), typed intent resolution, validation and chart-gap recommendations with explicit unsupported reasons. | — |
-| WS3 · Assertions | Depth registry, structured results, typed checks and behavioral probes. | Enforce minimum depth for composed packs. |
+| WS3 · Assertions | Depth registry, structured results, typed checks, behavioral probes and minimum depth checks on pack declarations. | Verify the depth achieved when composed packs run. |
 | WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), validation, exclusions and deterministic full and curated generation for each Kubernetes version. | Pairwise multi-pack generation awaits pack support. The dashboard does not yet display version coverage. |
 | WS5 · Lifecycle | Values preflight, render drift, scenario duration and [upgrade, idempotency and rollback](scenario-authoring.md#product-lifecycle) with stubbed tests. | Live upgrade and rollback verification requires Docker. |
 | WS6 · Onboarding | Config v2, project scaffolding, consumer primers and assertion overrides. | Generate a starter matrix and complete headless pack onboarding. |

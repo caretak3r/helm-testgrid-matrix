@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "helm-testgrid-matrix capability or configuration pack",
+  "description": "Resolve file inputs inside the pack's fixtures directory. Use $product in a namespace field for the scenario's product namespace.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["preinstall", "intents", "min_depth", "asserts"],
+  "properties": {
+    "preinstall": { "$ref": "scenario.schema.json#/properties/cluster/properties/preinstall" },
+    "intents": {
+      "$ref": "scenario.schema.json#/properties/product/properties/intents",
+      "propertyNames": { "type": "string", "minLength": 1, "not": { "pattern": "[\\s\\x00-\\x1f]" } }
+    },
+    "min_depth": {
+      "enum": ["L2", "L3"],
+      "description": "At least one required assertion must reach this depth in the merged registry."
+    },
+    "enforcement": { "type": "boolean", "default": false },
+    "asserts": {
+      "$ref": "scenario.schema.json#/properties/asserts",
+      "minItems": 1,
+      "items": {
+        "properties": {
+          "type": { "pattern": "^(?!.*[\\r\\n])[a-z0-9][a-z0-9-]*$" }
+        }
+      }
+    }
+  },
+  "if": { "required": ["enforcement"], "properties": { "enforcement": { "const": true } } },
+  "then": { "properties": { "min_depth": { "const": "L3" } } }
+}

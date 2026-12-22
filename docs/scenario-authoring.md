@@ -75,12 +75,54 @@ the values, for example because a values file contains invalid YAML, the
 stage is `values-preflight`. A template that needs a live cluster for
 `lookup` can still run at install time after the schema check passes.
 
+## Product lifecycle
+
+Use this optional section to test a release across revisions. Omit it to
+keep the normal install and one set of assertions.
+
+```yaml
+lifecycle:
+  upgrade_from: {chart: oci://registry.example.com/app, version: "1.2.0"}
+  idempotency: true
+  rollback: true
+```
+
+1. For `upgrade_from`, supply both a chart and a version string. Use a
+   fresh release name in the product namespace. Helm installs the old
+   chart with its defaults as revision 1. It then upgrades the same
+   release to `product.chart` with the scenario values. The runner uses
+   `helm template --is-upgrade` for the target preflight and checks the
+   upgraded release. For a local source, use a project path such as
+   `./previous` or `./app-1.2.0.tgz`. Its chart version must match.
+2. With `idempotency: true`, the runner upgrades the product again with
+   the same values. It compares the output of `helm get manifest` before
+   and after this step. A change, an empty response or a read failure
+   fails the scenario. The comparison keeps manifest data in memory.
+   If the manifests match, the runner repeats the assertions. You can
+   enable this step without `upgrade_from`.
+3. With `rollback: true`, the runner restores revision 1 and repeats the
+   assertions. This step requires `upgrade_from`. Use checks that apply
+   to both versions. If you also enable idempotency, the rollback still
+   targets the original chart. Use live checks to verify the restored
+   resources. Checks that render `product.chart` still use the target chart.
+
+A failed step or assertion stops later steps. The runner appends each
+set of checks to `result.yaml`. The repeated checks have `[idempotency]`
+or `[rollback]` in their notes and separate logs in `artifacts/logs/`.
+Helm failures use `fail_stage` values of `upgrade-from`, `upgrade`,
+`idempotency` or `rollback`. The standalone replay command
+[`apply-scenario.sh`](../engine/scripts/apply-scenario.sh) installs the
+target and can check idempotency. Use
+[`run-scenario.sh`](../engine/scripts/run-scenario.sh) for assertions
+and rollback.
+
 ## Render drift
 
 The runner saves the output of `helm template` in memory before installation.
-It reuses the schema check's render when the chart has a schema. After a
-successful install and before assertions run, it reads the resources named
-in the render and writes `artifacts/render-drift.yaml` in the scenario report.
+It reuses the schema check's render when the chart has a schema. After
+the product install or upgrade succeeds and before assertions run, it
+reads the resources named in the render and writes
+`artifacts/render-drift.yaml` in the scenario report.
 
 - `match` means the compared fields agree.
 - `drift` lists missing objects and field changes from the render to the live

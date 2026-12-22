@@ -23,6 +23,8 @@ Usage: $(basename "$0") <scenario.yaml> [OPTIONS]
 Apply a scenario's preinstall list (helm charts and/or raw manifests)
 to the current kubectl context, then install the product chart (unless
 --preinstall-only is given). Assumes the cluster is already running.
+Product replay includes upgrade_from and idempotency. Use run-scenario.sh
+for assertions and rollback.
 
 Options:
   --help              Show this usage banner and exit
@@ -324,6 +326,11 @@ apply_helm() {
 if [ "$PREINSTALL_ONLY" -eq 0 ]; then
   . "$SCRIPT_DIR/lib/product-namespace.sh"
   PRODUCT_NS_LABELS=$(product_namespace_labels "$SCENARIO")
+  . "$SCRIPT_DIR/lib/product-lifecycle.sh"
+  load_product_lifecycle
+  if [[ "$ROLLBACK" == true ]]; then
+    echo "==> Skipping rollback during product replay. Use run-scenario.sh to check assertions before rollback."
+  fi
 fi
 
 count=$(yq '.cluster.preinstall // [] | length' "$SCENARIO")
@@ -402,10 +409,18 @@ ensure_product_namespace "$PRODUCT_NS" "$PRODUCT_NS_LABELS" || {
 
 command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 
-helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
-# Do not let Helm recreate a labeled namespace without its policy.
-[ -n "$PRODUCT_NS_LABELS" ] || helm_args+=(--create-namespace)
-helm_args+=(--wait --timeout 5m)
+HELM_TIMEOUT=5m
+if [[ -n "$UPGRADE_CHART" || "$IDEMPOTENCY" == true ]]; then
+  HELM_TIMEOUT=$(yq '.cluster.helm_timeout // "5m"' "$SCENARIO")
+fi
+if [[ -n "$UPGRADE_CHART" ]]; then
+  helm_args=(upgrade "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+else
+  helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+  # Do not let Helm recreate a labeled namespace without its policy.
+  [ -n "$PRODUCT_NS_LABELS" ] || helm_args+=(--create-namespace)
+fi
+helm_args+=(--wait --timeout "$HELM_TIMEOUT")
 
 # Handle product.values files
 if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
@@ -426,11 +441,17 @@ if [ "$set_count" -gt 0 ]; then
   done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
 fi
 
+if [[ -n "$UPGRADE_CHART" ]]; then
+  install_upgrade_source
+fi
 echo "    helm: ${helm_args[*]}"
 helm_ctx "${helm_args[@]}" || {
   echo "ERROR: product chart install failed" >&2
   exit 1
 }
+if [[ "$IDEMPOTENCY" == true ]]; then
+  check_product_idempotency "${helm_args[@]}"
+fi
 
 echo ""
 echo "==> OK: product chart installed"

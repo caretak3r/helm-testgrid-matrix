@@ -120,9 +120,24 @@ sequenceDiagram
         alt Declared unsupported intent
             R->>F: Record SKIP and all requested gaps
         else Intents resolved or absent
-            R->>R: Preflight and install
+            R->>R: Preflight and prepare the cluster
+            alt Upgrade requested
+                R->>R: Install old chart and upgrade to product
+            else Standard install
+                R->>R: Install product
+            end
             R->>A: Run checks
             A-->>R: Status, depth, detail
+            opt Idempotency requested and checks passed
+                R->>R: Reapply and compare release manifests
+                R->>A: Repeat checks if unchanged
+                A-->>R: Status, depth, detail
+            end
+            opt Rollback requested and checks passed
+                R->>R: Restore revision 1
+                R->>A: Repeat checks on the old release
+                A-->>R: Status, depth, detail
+            end
             R->>F: Write result.yaml
         end
         F-->>D: Scenario verdict
@@ -157,10 +172,13 @@ sequenceDiagram
    latest reason. [Check the mapping](project-config.md#review-the-values-map)
    before changing the chart. A later `PASS` resolves open gaps.
 3. The runner checks local chart values against the chart schema when
-   present. It prepares the cluster, applies prerequisites, installs the
-   chart and records [render drift](scenario-authoring.md#render-drift).
-   Drift is diagnostic. An install failure stops that scenario before assertions.
+   present. It prepares the cluster, applies prerequisites, installs or
+   upgrades the product and records [render drift](scenario-authoring.md#render-drift).
+   Drift is diagnostic. A failed install or upgrade stops the scenario.
 4. Each assertion reports a status. Any failed assertion fails the scenario.
+   The optional [lifecycle steps](scenario-authoring.md#product-lifecycle)
+   repeat the checks after an identical reapply and after rollback.
+   A changed release manifest on reapply fails the scenario.
    A skipped assertion alone does not fail it. Inspect the individual
    results before claiming coverage.
 5. Open `scenario-<id>-<timestamp>/result.yaml` for the status, duration
@@ -247,7 +265,7 @@ target. The table separates available behavior from remaining work.
 | WS2 · Values | [Draft maps and review](project-config.md#review-the-values-map), typed intent resolution, validation and chart-gap recommendations with explicit unsupported reasons. | — |
 | WS3 · Assertions | Depth registry, structured results, typed checks and behavioral probes. | Enforce minimum depth for composed packs. |
 | WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), validation, exclusions and deterministic full and curated generation for each Kubernetes version. | Pairwise multi-pack generation awaits pack support. The dashboard does not yet display version coverage. |
-| WS5 · Lifecycle | Values preflight, render drift and scenario duration. | Upgrade, rollback and idempotency runs. |
+| WS5 · Lifecycle | Values preflight, render drift, scenario duration and [upgrade, idempotency and rollback](scenario-authoring.md#product-lifecycle) with stubbed tests. | Live upgrade and rollback verification requires Docker. |
 | WS6 · Onboarding | Config v2, project scaffolding, consumer primers and assertion overrides. | Generate a starter matrix and complete headless pack onboarding. |
 | WS7 · Recommendations | Failure categories, deduplication, policy findings, advice for unsupported intents and staged chart fixes. | Replace remaining keyword rules with structured causes and identify the exact missing template or value for each intent. |
 

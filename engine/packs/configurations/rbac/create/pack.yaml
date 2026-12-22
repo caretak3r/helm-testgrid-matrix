@@ -1,0 +1,10 @@
+preinstall: []
+intents:
+  rbac.create: true
+min_depth: L2
+asserts:
+  - type: rbac-objects
+    namespace: $product
+    expect_present: true
+  - type: pods-ready
+    namespace: $product

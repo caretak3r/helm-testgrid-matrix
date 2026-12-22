@@ -11,6 +11,7 @@ my-chart-repo/
 ├── chart/                        # the chart (or Chart.yaml at the project root)
 └── chart-test/
     ├── matrix.yaml               # optional matrix declaration
+    ├── values-map.yaml           # draft paths for product.intents
     ├── scenarios/                # scenario YAML files
     ├── fixtures/                 # values files, manifests
     ├── assertions/               # custom smoke scripts
@@ -18,8 +19,9 @@ my-chart-repo/
 ```
 
 Run `helm-testgrid-matrix init` in the project directory. The command creates
-a version 2 config, a `minimal` scenario, and the `chart-test/` directories.
-It keeps existing config files. For a chart in a different directory, run
+a version 2 config, a `minimal` scenario, a draft values map and the
+`chart-test/` directories. It keeps existing config files, maps and
+scenarios. For a chart in a different directory, run
 `helm-testgrid-matrix init --chart deploy/helm`.
 
 ## Project discovery
@@ -79,6 +81,36 @@ accepted fields. The scenario and values map formats keep their own versions.
 - Registry, pull secret and dependency lists describe prerequisites. They do
   not cause logins, create Secrets or download charts. Supply names only.
   Keep credentials out of the config.
+
+### Review the values map
+
+`init` creates the [v1 map](../engine/templates/values-map.schema.json) only
+if it is missing. The draft matches declared values to direct `.Values`
+references in templates of the expected kind. It includes resources that
+are off by default. Check the paths before you use them. The scan cannot
+resolve indirect lookups or prove how Helm renders a resource.
+
+The draft covers Ingress, NetworkPolicy, RBAC, PodDisruptionBudget,
+pod and container security contexts, node selectors and readiness probes.
+Only a direct single positive gate qualifies as an enable switch: one
+`if .Values.x.enabled` or `with` before `kind:`. Conditions with `and` or `or`,
+`else` branches, nested gates and closed blocks stay unresolved. The v1
+`product.intents` field accepts strings, numbers and booleans. For a
+mapping such as `nodeSelector`, use the draft path in a values file
+and supply that file through `product.values`.
+
+If several paths match, `init` asks once in a terminal. Enter one or more
+listed choices, separated by spaces. For example, enter
+`ingress.enable=web.ingress.enabled ingress.className=web.ingress.className`.
+Press Enter to leave all choices open. With `CTS_NON_INTERACTIVE=1` or
+without a terminal, the command does not prompt.
+
+Each unresolved intent stays in `unsupported` with a reason. A scenario
+that requests it gets a `SKIP`. To confirm a path later, remove its
+`unsupported` entry and add the mapping under `intents`. Keep the reviewed
+map with the chart. To preview a new draft without replacing it, run
+`engine/skills/helm-testgrid-matrix/scripts/introspect-chart.sh <chart_dir> --values-map`
+from the engine repository with `uv` available.
 
 ### `suites.<name>.tag_filter`
 

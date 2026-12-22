@@ -57,6 +57,7 @@ project/
     ├── fixtures/                 Values files and manifests
     ├── assertions/               Scripts called by smoke-script
     ├── asserts/                  Optional type scripts and registry.yaml
+    ├── matrix.yaml               Optional axes, strategy and exclusions
     ├── values-map.yaml           Required when a scenario uses intents
     ├── versions.yaml             Optional version overrides
     └── reports/                  Generated evidence
@@ -68,6 +69,12 @@ Version 2 supports `chart_dir`, `scenarios_dir`, additional local
 with `product.chart`. Keep reports out of the chart package. For a chart
 at the root, exclude `chart-test/` and `helm-testgrid-matrix.yaml` in
 `.helmignore`.
+
+Use [`helm-testgrid-matrix generate matrix`](project-config.md#generate-matrix-scenarios)
+to write scenarios under `chart-test/scenarios/generated/` by default.
+Each scenario has one Kubernetes version, a capability reference, a
+configuration reference and the `matrix` tag. Generation does not run the
+scenarios. The runner rejects unresolved pack references before cluster setup.
 
 ### Suite selection
 
@@ -239,7 +246,7 @@ target. The table separates available behavior from remaining work.
 | WS1 · Composition | The schema accepts pack references and both legacy aliases. | Pack expansion and conflict checks. The runner rejects unresolved references. |
 | WS2 · Values | [Draft maps and review](project-config.md#review-the-values-map), typed intent resolution, validation and chart-gap recommendations with explicit unsupported reasons. | — |
 | WS3 · Assertions | Depth registry, structured results, typed checks and behavioral probes. | Enforce minimum depth for composed packs. |
-| WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), axes and exclusion validation. | Generate scenarios from the axes and display version coverage. |
+| WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), validation, exclusions and deterministic full and curated generation for each Kubernetes version. | Pairwise multi-pack generation awaits pack support. The dashboard does not yet display version coverage. |
 | WS5 · Lifecycle | Values preflight, render drift and scenario duration. | Upgrade, rollback and idempotency runs. |
 | WS6 · Onboarding | Config v2, project scaffolding, consumer primers and assertion overrides. | Generate a starter matrix and complete headless pack onboarding. |
 | WS7 · Recommendations | Failure categories, deduplication, policy findings, advice for unsupported intents and staged chart fixes. | Replace remaining keyword rules with structured causes and identify the exact missing template or value for each intent. |

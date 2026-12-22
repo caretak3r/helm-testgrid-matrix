@@ -94,6 +94,26 @@
         }
       }
     },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "upgrade_from": {
+          "description": "Install this chart as revision 1 before upgrading the release to product.chart.",
+          "type": "object",
+          "required": ["chart", "version"],
+          "additionalProperties": false,
+          "properties": {
+            "chart": { "type": "string", "pattern": "^(?!.*[\\x00-\\x1f])[^\\s-].*$" },
+            "version": { "type": "string", "pattern": "^(?!.*[\\r\\n])[a-zA-Z0-9][a-zA-Z0-9._+-]*$" }
+          }
+        },
+        "idempotency": { "type": "boolean", "default": false, "description": "Reapply the product, require an unchanged Helm manifest and repeat the assertions." },
+        "rollback": { "type": "boolean", "default": false, "description": "After successful checks, restore revision 1 and repeat the assertions." }
+      },
+      "if": { "required": ["rollback"], "properties": { "rollback": { "const": true } } },
+      "then": { "required": ["upgrade_from"] }
+    },
     "asserts": {
       "type": "array",
       "items": { "$ref": "#/$defs/assertion" }

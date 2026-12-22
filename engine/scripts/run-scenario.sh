@@ -233,6 +233,8 @@ esac
 KUBE_CONTEXT="${KUBE_CONTEXT:-$(scenario_context)}"
 export KUBE_CONTEXT
 export HELM_KUBECONTEXT="$KUBE_CONTEXT"
+. "$SCRIPT_DIR/lib/product-lifecycle.sh"
+load_product_lifecycle
 
 kubectl_ctx() {
   kubectl --context "$KUBE_CONTEXT" "$@"
@@ -313,28 +315,27 @@ cp "$SCENARIO" "$ARTIFACTS_DIR/scenario.yaml"
 
 # ---- Vendor chart into artifacts/chart/ (F1.4 bundle replay) ----
 vendor_chart() {
-  local chart_src
-  chart_src=$(resolve_path "$PRODUCT_CHART")
-  mkdir -p "$ARTIFACTS_DIR/chart"
+  local chart_src="$1" dest="$2"
+  mkdir -p "$dest"
   if [ -d "$chart_src" ]; then
     # Chart at the project root: the default reports dir is inside the chart,
     # so skip any top-level entry that contains this run's artifacts.
     # .helmignore is the only dotfile vendored (never .git/).
-    local art chart_entry real
+    local art chart_src_entry real
     art=$(cd "$ARTIFACTS_DIR" && pwd -P)
-    for chart_entry in "$chart_src"/* "$chart_src"/.helmignore; do
-      [ -e "$chart_entry" ] || continue
-      if [ -d "$chart_entry" ]; then
-        real=$(cd "$chart_entry" && pwd -P)
+    for chart_src_entry in "$chart_src"/* "$chart_src"/.helmignore; do
+      [ -e "$chart_src_entry" ] || continue
+      if [ -d "$chart_src_entry" ]; then
+        real=$(cd "$chart_src_entry" && pwd -P)
         case "$art/" in
           "$real"/*)
-            echo "==> Chart vendoring skipped '$(basename "$chart_entry")/' (it contains this run's reports)"
+            echo "==> Chart vendoring skipped '$(basename "$chart_src_entry")/' (it contains this run's reports)"
             continue ;;
         esac
       fi
-      cp -R "$chart_entry" "$ARTIFACTS_DIR/chart/"
+      cp -R "$chart_src_entry" "$dest/"
     done
-    echo "==> Chart vendored to $ARTIFACTS_DIR/chart/"
+    echo "==> Chart vendored to $dest/"
   elif [[ "$PRODUCT_CHART" == oci://* ]] || [[ "$PRODUCT_CHART" == *://* ]]; then
     # OCI/URL refs can't be vendored; write a pointer file
     echo "chart_ref: $PRODUCT_CHART" > "$ARTIFACTS_DIR/chart/CHART_REF.yaml"
@@ -343,7 +344,16 @@ vendor_chart() {
     echo "WARN: chart path '$chart_src' is not a directory, cannot vendor" >&2
   fi
 }
-vendor_chart
+vendor_chart "$(resolve_path "$PRODUCT_CHART")" "$ARTIFACTS_DIR/chart"
+if [[ "$UPGRADE_CHART" == /* ]]; then
+  if [[ -d "$UPGRADE_CHART" ]]; then
+    vendor_chart "$UPGRADE_CHART" "$ARTIFACTS_DIR/upgrade-from"
+    yq -i '.lifecycle.upgrade_from.chart = "./upgrade-from"' "$ARTIFACTS_DIR/scenario.yaml"
+  else
+    cp -f "$UPGRADE_CHART" "$ARTIFACTS_DIR/upgrade-from.tgz"
+    yq -i '.lifecycle.upgrade_from.chart = "./upgrade-from.tgz"' "$ARTIFACTS_DIR/scenario.yaml"
+  fi
+fi
 
 # ---- Copy fixtures into artifacts/fixtures/ (early, so rewrite can reference them) ----
 copy_fixtures_early() {
@@ -1014,6 +1024,7 @@ render_error=""
 render_product_chart() {
   local stage=values-preflight msg="Helm could not check product values" diagnostic stderr_file
   local args=(template "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+  [[ -z "$UPGRADE_CHART" ]] || args+=(--is-upgrade)
   [[ -z "$K8S_VER" ]] || args+=(--kube-version "$K8S_VER")
   # Keep potentially sensitive manifests in memory, separate from diagnostics.
   stderr_file=$(mktemp)
@@ -1098,9 +1109,15 @@ ensure_product_namespace "$PRODUCT_NS" "$PRODUCT_NS_LABELS" \
   || fail product-install "chart not found at $PCHART (and not an OCI/URL ref)"
 
 HELM_TIMEOUT=$(yq '.cluster.helm_timeout // "5m"' "$SCENARIO")
-helm_install_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
-# Do not let Helm recreate a labeled namespace without its policy.
-[ -n "$PRODUCT_NS_LABELS" ] || helm_install_args+=(--create-namespace)
+install_stage=product-install
+if [[ -n "$UPGRADE_CHART" ]]; then
+  install_stage=upgrade
+  helm_install_args=(upgrade "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+else
+  helm_install_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+  # Do not let Helm recreate a labeled namespace without its policy.
+  [ -n "$PRODUCT_NS_LABELS" ] || helm_install_args+=(--create-namespace)
+fi
 helm_install_args+=(--wait --timeout "$HELM_TIMEOUT")
 if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
   for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
@@ -1127,11 +1144,16 @@ product_install_cause() {
     // empty' 2>/dev/null | head -1 || true
 }
 
+if [[ -n "$UPGRADE_CHART" ]]; then
+  install_upgrade_source 2>&1 | tee "$LOG_DIR/upgrade-from.log" \
+    || fail upgrade-from "helm install failed. See $LOG_DIR/upgrade-from.log"
+fi
 if ! helm_ctx "${helm_install_args[@]}" "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/product-install.log"; then
   install_msg="helm install failed; see $LOG_DIR/product-install.log"
+  [[ "$install_stage" != upgrade ]] || install_msg="helm upgrade failed. See $LOG_DIR/product-install.log"
   install_cause="$(product_install_cause || true)"
   [ -z "$install_cause" ] || install_msg="$install_msg (cause: $install_cause; events: $LOG_DIR/product-events.txt)"
-  fail product-install "$install_msg"
+  fail "$install_stage" "$install_msg"
 fi
 
 # Take the snapshot before assertions can mutate the release. Drift is evidence,
@@ -1147,90 +1169,106 @@ emit_assert() {
 }
 
 acount=$(yq '.asserts | length' "$SCENARIO")
-echo "==> Running $acount assert(s)"
 overall=PASS
-for i in $(seq 0 $((acount - 1))); do
-  atype=$(yq ".asserts[$i].type" "$SCENARIO")
-  aname=$(yq ".asserts[$i].name // \"\"" "$SCENARIO")
-  asrc=$(yq ".asserts[$i].source // \"\"" "$SCENARIO")
+run_assertions() {
+  local phase="$1"
+  echo "==> Running $acount assert(s)${phase:+ after $phase}"
+  for i in $(seq 0 $((acount - 1))); do
+    atype=$(yq ".asserts[$i].type" "$SCENARIO")
+    aname=$(yq ".asserts[$i].name // \"\"" "$SCENARIO")
+    asrc=$(yq ".asserts[$i].source // \"\"" "$SCENARIO")
 
-  # Validate assert name if present (must match ^[a-z0-9][a-z0-9_-]{0,62}$)
-  if [ -n "$aname" ] && ! [[ $aname =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]]; then
-    echo "ERROR: Invalid assert name '$aname' at index $i — must match ^[a-z0-9][a-z0-9_-]{0,62}$"
-    registry_depth=$(lookup_depth "$atype")
-    depth="${registry_depth/dynamic/}" # never record "dynamic": no script ran, depth unknown
-    emit_assert "$atype" FAIL "Invalid assert name '$aname' — must start with a-z0-9, then a-z0-9_- up to 63 chars total. No paths or special chars allowed." "$depth" "" ""
-    overall=FAIL
-    continue
-  fi
-
-  # Build label for log filename and export (name takes precedence over type)
-  label="${aname:-$atype}"
-  alog="$LOG_DIR/assert-$i-$label.log"
-  echo ""
-  echo "==> assert[$i] type=$atype${aname:+ name=$aname}"
-
-  # ── Resolve depth_level from the registry before dispatch ─────────
-  registry_depth=$(lookup_depth "$atype")
-  depth="${registry_depth/dynamic/}" # early FAIL emits: "dynamic" is never recorded
-
-  # ── Consumer-first assert resolution (Area E, architecture §3.E.1) ─
-  # Single source of truth: resolve_assert_script() in output-contract.sh.
-  # Prefer $PROJECT_DIR/chart-test/asserts/<type>.sh when present AND
-  # executable; otherwise fall back to the engine assert.
-  resolved_line=$(resolve_assert_script "$atype" "${PROJECT_DIR:-}/chart-test/asserts" "$ASSERTS_DIR")
-  resolved=""
-
-  case "$resolved_line" in
-    RESOLVED:*)
-      resolved="${resolved_line#RESOLVED:}"
-      ;;
-    FAIL:*)
-      # No runnable script — consumer non-executable (VAL-PLUGGABLE-006)
-      # or engine assert missing.
-      emit_assert "$atype" FAIL "${resolved_line#FAIL:}" "$depth" "" "$aname"
+    # Validate assert name if present (must match ^[a-z0-9][a-z0-9_-]{0,62}$)
+    if [ -n "$aname" ] && ! [[ $aname =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]]; then
+      echo "ERROR: Invalid assert name '$aname' at index $i — must match ^[a-z0-9][a-z0-9_-]{0,62}$"
+      registry_depth=$(lookup_depth "$atype")
+      depth="${registry_depth/dynamic/}" # never record "dynamic": no script ran, depth unknown
+      emit_assert "$atype" FAIL "Invalid assert name '$aname' — must start with a-z0-9, then a-z0-9_- up to 63 chars total. No paths or special chars allowed." "$depth" "" ""
       overall=FAIL
       continue
-      ;;
-  esac
+    fi
 
-  # Export everything an assert might need (VAL-PLUGGABLE-007).
-  export RELEASE="$PRODUCT_RELEASE"
-  export NAMESPACE="$PRODUCT_NS"
-  export PROJECT_DIR
-  export ASSERT_INDEX="$i"
-  export ASSERT_NAME="$label"
-  export REPORT_DIR ARTIFACTS_DIR
-  export SCENARIO
+    # Build label for log filename and export (name takes precedence over type)
+    label="${aname:-$atype}"
+    alog="$LOG_DIR/${phase:+$phase-}assert-$i-$label.log"
+    echo ""
+    echo "==> assert[$i] type=$atype${aname:+ name=$aname}"
 
-  set +e
-  PROJECT_DIR="$PROJECT_DIR" bash "$resolved" "$SCENARIO" "$i" \
-       > "$alog" 2>&1
-  _assert_ec=$?
-  set -e
+    # ── Resolve depth_level from the registry before dispatch ─────────
+    registry_depth=$(lookup_depth "$atype")
+    depth="${registry_depth/dynamic/}" # early FAIL emits: "dynamic" is never recorded
 
-  # ── Parse structured output contract, with exit-code fallback ─────
-  # Consumer assert exit-code contract preserved (VAL-PLUGGABLE-008):
-  # exit 0 → PASS, non-zero → FAIL (unless overridden by ASSERTION_RESULT).
-  parse_assert_log "$alog" "$_assert_ec"
+    # ── Consumer-first assert resolution (Area E, architecture §3.E.1) ─
+    # Single source of truth: resolve_assert_script() in output-contract.sh.
+    # Prefer $PROJECT_DIR/chart-test/asserts/<type>.sh when present AND
+    # executable; otherwise fall back to the engine assert.
+    resolved_line=$(resolve_assert_script "$atype" "${PROJECT_DIR:-}/chart-test/asserts" "$ASSERTS_DIR")
+    resolved=""
 
-  # ── Capture notes (PASS → tail 20, FAIL/SKIP → tail 40) ───────────
-  notes="$(tail -n 20 "$alog" | sed 's/[[:cntrl:]]//g')"
-  [ "$_PARSED_RESULT" != "PASS" ] && notes="$(tail -n 40 "$alog" | sed 's/[[:cntrl:]]//g')"
+    case "$resolved_line" in
+      RESOLVED:*)
+        resolved="${resolved_line#RESOLVED:}"
+        ;;
+      FAIL:*)
+        # No runnable script — consumer non-executable (VAL-PLUGGABLE-006)
+        # or engine assert missing.
+        emit_assert "$atype" FAIL "${resolved_line#FAIL:}" "$depth" "" "$aname"
+        overall=FAIL
+        continue
+        ;;
+    esac
 
-  # Registry depth is a ceiling; the assert may report less (ASSERTION_DEPTH).
-  depth=$(resolve_effective_depth "$registry_depth" "${_PARSED_DEPTH:-}" "$asrc")
-  if [ -n "$_PARSED_DEPTH" ] && [ "$depth" != "$_PARSED_DEPTH" ]; then
-    notes="assert claimed depth ${_PARSED_DEPTH} above registry ceiling ${registry_depth}; recorded ${depth}"$'\n'"$notes"
-  fi
+    # Export everything an assert might need (VAL-PLUGGABLE-007).
+    export RELEASE="$PRODUCT_RELEASE"
+    export NAMESPACE="$PRODUCT_NS"
+    export PROJECT_DIR
+    export ASSERT_INDEX="$i"
+    export ASSERT_NAME="$label"
+    export REPORT_DIR ARTIFACTS_DIR
+    export SCENARIO
 
-  emit_assert "$atype" "$_PARSED_RESULT" "$notes" "$depth" "${_PARSED_DETAIL:-}" "$aname"
+    set +e
+    PROJECT_DIR="$PROJECT_DIR" bash "$resolved" "$SCENARIO" "$i" \
+         > "$alog" 2>&1
+    _assert_ec=$?
+    set -e
 
-  # SKIP is non-failing (VAL-CROSS-003): only FAIL flips overall.
-  if [ "$_PARSED_RESULT" = "FAIL" ]; then
-    overall=FAIL
-  fi
-done
+    # ── Parse structured output contract, with exit-code fallback ─────
+    # Consumer assert exit-code contract preserved (VAL-PLUGGABLE-008):
+    # exit 0 → PASS, non-zero → FAIL (unless overridden by ASSERTION_RESULT).
+    parse_assert_log "$alog" "$_assert_ec"
+
+    # ── Capture notes (PASS → tail 20, FAIL/SKIP → tail 40) ───────────
+    notes="$(tail -n 20 "$alog" | sed 's/[[:cntrl:]]//g')"
+    [ "$_PARSED_RESULT" != "PASS" ] && notes="$(tail -n 40 "$alog" | sed 's/[[:cntrl:]]//g')"
+
+    # Registry depth is a ceiling; the assert may report less (ASSERTION_DEPTH).
+    depth=$(resolve_effective_depth "$registry_depth" "${_PARSED_DEPTH:-}" "$asrc")
+    if [ -n "$_PARSED_DEPTH" ] && [ "$depth" != "$_PARSED_DEPTH" ]; then
+      notes="assert claimed depth ${_PARSED_DEPTH} above registry ceiling ${registry_depth}; recorded ${depth}"$'\n'"$notes"
+    fi
+
+    notes="${phase:+[$phase] }$notes"
+    emit_assert "$atype" "$_PARSED_RESULT" "$notes" "$depth" "${_PARSED_DETAIL:-}" "$aname"
+
+    # SKIP is non-failing (VAL-CROSS-003): only FAIL flips overall.
+    if [ "$_PARSED_RESULT" = "FAIL" ]; then
+      overall=FAIL
+    fi
+  done
+}
+
+run_assertions ""
+if [[ "$overall" == PASS && "$IDEMPOTENCY" == true ]]; then
+  check_product_idempotency "${helm_install_args[@]}" "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/idempotency.log" \
+    || fail idempotency "Helm reapply or manifest comparison failed. See $LOG_DIR/idempotency.log"
+  run_assertions idempotency
+fi
+if [[ "$overall" == PASS && "$ROLLBACK" == true ]]; then
+  helm_ctx rollback "$PRODUCT_RELEASE" 1 --namespace "$PRODUCT_NS" --wait --timeout "$HELM_TIMEOUT" \
+    2>&1 | tee "$LOG_DIR/rollback.log" || fail rollback "Helm rollback failed. See $LOG_DIR/rollback.log"
+  run_assertions rollback
+fi
 
 # ---- 5. Capture artifacts --------------------------------------------------
 echo "==> Capturing artifacts"

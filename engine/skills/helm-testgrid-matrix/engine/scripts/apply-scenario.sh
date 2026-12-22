@@ -109,15 +109,20 @@ cts_cleanup_tempfiles() {
 # Trap EXIT, INT, TERM so tempfiles are cleaned up even on SIGTERM mid-loop
 trap 'cts_cleanup_tempfiles' EXIT INT TERM
 
-if [ "$PREINSTALL_ONLY" -eq 1 ]; then
-  plan=$(scenario_pack_preinstalls "$SCENARIO" "$PROJECT_DIR")
-  if [[ -n "$plan" ]]; then
-    SCENARIO=$(mktemp)
-    _CTS_TEMPFILES+=("$SCENARIO")
-    printf '%s\n' "$plan" > "$SCENARIO"
+_INTENT_SET_ARGS=()
+plan=$(scenario_pack_plan "$SCENARIO" "$PROJECT_DIR")
+if [[ -n "$plan" ]]; then
+  SCENARIO=$(mktemp)
+  _CTS_TEMPFILES+=("$SCENARIO")
+  jq -e '.scenario' <<< "$plan" > "$SCENARIO"
+  if [[ "$PREINSTALL_ONLY" == 0 ]]; then
+    . "$SCRIPT_DIR/lib/product-intents.sh"
+    load_product_intents "$(jq -r '.id' "$SCENARIO")" "$(jq -c '.product.intents' "$SCENARIO")"
+    if [[ "$INTENT_GAPS" != '[]' ]]; then
+      echo "==> SKIP: intent '$(jq -r '.[0].intent' <<< "$INTENT_GAPS")' declared unsupported: $(jq -r '.[0].reason' <<< "$INTENT_GAPS")"
+      exit 0
+    fi
   fi
-else
-  require_resolved_packs "$SCENARIO" "$PROJECT_DIR"
 fi
 command -v kubectl >/dev/null 2>&1 || { echo "ERROR: kubectl required" >&2; exit 1; }
 
@@ -439,6 +444,7 @@ if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
 fi
 
 # Handle product.set inline values via --set-json (keys as-is, values JSON-typed)
+helm_args+=("${_INTENT_SET_ARGS[@]}")
 set_count=$(yq '.product.set // {} | length' "$SCENARIO")
 if [ "$set_count" -gt 0 ]; then
   while IFS= read -r _entry; do

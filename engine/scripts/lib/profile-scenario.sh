@@ -43,7 +43,7 @@ profile_preinstalls() {
         case "$path" in http://*|https://*) continue ;; esac
         # kubectl --namespace rejects a conflicting metadata.namespace.
         # Change the vendored fixture, never the project's original.
-        fixture="$(cd "$ARTIFACTS_DIR/fixtures" && pwd)/$(basename "$path")"
+        fixture="$(cd "$ARTIFACTS_DIR/fixtures" && pwd)/$(preinstall_fixture_name "$i" "$path")"
         OLD_NS=$(yq '.product.namespace' "$SOURCE_SCENARIO") \
           yq -i '(.metadata.namespace | select(. == null or . == strenv(OLD_NS))) = strenv(CTS_PROFILE_NAMESPACE)' "$fixture"
         FIXTURE="$fixture" yq -i "$item.path = strenv(FIXTURE)" "$SCENARIO"

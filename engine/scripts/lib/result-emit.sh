@@ -34,7 +34,7 @@ result_init() {
     '
 }
 
-# file type status notes [depth_level] [detail JSON] [name]
+# file type status notes [depth_level] [detail JSON] [name] [pack]
 result_emit_assert() {
   local detail="null"
   if ! [[ $2 =~ ^[a-z0-9_-]+$ ]]; then
@@ -50,15 +50,16 @@ result_emit_assert() {
     fi
   fi
   RESULT_TYPE="$2" RESULT_STATUS="$3" RESULT_NOTES="$4" RESULT_DEPTH="${5:-}" \
-    RESULT_DETAIL="$detail" RESULT_NAME="${7:-}" _result_write "$1" '
+    RESULT_DETAIL="$detail" RESULT_NAME="${7:-}" RESULT_PACK="${8:-}" _result_write "$1" '
       .asserts += [{
         "type": strenv(RESULT_TYPE),
         "name": strenv(RESULT_NAME),
+        "pack": strenv(RESULT_PACK),
         "status": strenv(RESULT_STATUS),
         "depth_level": strenv(RESULT_DEPTH),
         "detail": (strenv(RESULT_DETAIL) | from_json),
         "notes": strenv(RESULT_NOTES)
-      } | del((.name, .depth_level) | select(. == ""))
+      } | del((.name, .pack, .depth_level) | select(. == ""))
         | del(.detail | select(. == null))
         | (.. | select(tag == "!!str")) style="double"]
     ' "$1"

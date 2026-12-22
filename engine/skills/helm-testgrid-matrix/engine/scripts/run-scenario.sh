@@ -66,6 +66,7 @@ ROOT_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 ASSERTS_DIR="$ENGINE_DIR/asserts"
 
 restore_original_context() {
+  if [[ -n "$EXPANDED_SCENARIO" ]]; then rm -f "$EXPANDED_SCENARIO"; fi
   if [ -n "${ORIGINAL_KUBE_CONTEXT:-}" ]; then
     current="$(kubectl config current-context 2>/dev/null || echo "")"
     if [ "$current" != "$ORIGINAL_KUBE_CONTEXT" ]; then
@@ -92,6 +93,7 @@ _interrupted=0
 . "$SCRIPT_DIR/lib/redact-secrets.sh"
 . "$SCRIPT_DIR/lib/render-drift.sh"
 . "$SCRIPT_DIR/lib/scenario-packs.sh"
+. "$SCRIPT_DIR/lib/product-intents.sh"
 
 # Resolve PROJECT_DIR (same logic as apply-scenario.sh; could share but keep
 # explicit for greppability).
@@ -106,7 +108,18 @@ resolve_project_dir() {
 }
 PROJECT_DIR="${PROJECT_DIR:-$(resolve_project_dir)}"
 export PROJECT_DIR
-require_resolved_packs "$SCENARIO" "$PROJECT_DIR"
+SOURCE_SCENARIO=$SCENARIO
+EXPANDED_SCENARIO=""
+ASSERTION_PACKS=()
+plan=$(scenario_pack_plan "$SCENARIO" "$PROJECT_DIR")
+if [[ -n "$plan" ]]; then
+  EXPANDED_SCENARIO=$(mktemp)
+  trap 'rm -f "$EXPANDED_SCENARIO"' EXIT
+  SCENARIO="$EXPANDED_SCENARIO"
+  yq -p=json -o=yaml -e '.scenario' <<< "$plan" > "$SCENARIO"
+  mapfile -t ASSERTION_PACKS < <(jq -r '.assertion_packs[]' <<< "$plan")
+  unset plan
+fi
 command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 
 resolve_path() {
@@ -125,7 +138,6 @@ KIND_CFG=$(yq  '.cluster.config // ""'      "$SCENARIO")
 PRODUCT_CHART=$(yq    '.product.chart'     "$SCENARIO")
 PRODUCT_RELEASE=$(yq  '.product.release'   "$SCENARIO")
 PRODUCT_NS=$(yq       '.product.namespace' "$SCENARIO")
-SOURCE_SCENARIO=$SCENARIO
 # Normalize product.values to array (string or list → array of paths)
 PRODUCT_VALUES_FILES=()
 while IFS= read -r vf; do
@@ -299,13 +311,13 @@ if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
     echo "INFRA_ERROR: invalid profile runner context or namespace" >&2
     exit 2
   fi
-  SCENARIO="$REPORT_DIR/profile-scenario.yaml"
-  yq -o=json '.' "$SOURCE_SCENARIO" | jq --arg ns "$CTS_PROFILE_NAMESPACE" '
+  yq -o=json '.' "$SCENARIO" | jq --arg ns "$CTS_PROFILE_NAMESPACE" '
     .product.namespace as $old | .product.namespace = $ns |
     ((.asserts[]?, .cluster.preinstall[]?) | select(.namespace == $old)).namespace = $ns |
     (.asserts[]? | select((.service // "") | endswith("." + $old))).service |=
       (rtrimstr("." + $old) + "." + $ns)
-  ' | yq -p=json -o=yaml '.' > "$SCENARIO"
+  ' | yq -p=json -o=yaml '.' > "$REPORT_DIR/profile-scenario.yaml"
+  SCENARIO="$REPORT_DIR/profile-scenario.yaml"
   PRODUCT_NS=$CTS_PROFILE_NAMESPACE
 fi
 
@@ -363,12 +375,13 @@ copy_fixtures_early() {
     local i item_kind manifest_path resolved
     for i in $(seq 0 $((preinstall_count - 1))); do
       item_kind=$(yq ".cluster.preinstall[$i].kind // \"helm\"" "$SCENARIO")
+      if [[ -n "$EXPANDED_SCENARIO" ]]; then mkdir -p "$ARTIFACTS_DIR/fixtures/preinstall-$i"; fi
       if [ "$item_kind" = "raw_manifest" ]; then
         manifest_path=$(yq ".cluster.preinstall[$i].path" "$SCENARIO")
         case "$manifest_path" in http://*|https://*) continue ;; esac
         resolved=$(resolve_path "$manifest_path")
         if [ -f "$resolved" ]; then
-          cp -f "$resolved" "$ARTIFACTS_DIR/fixtures/$(basename "$resolved")"
+          cp -f "$resolved" "$ARTIFACTS_DIR/fixtures/$(preinstall_fixture_name "$i" "$resolved")"
         fi
       fi
       if [ "$item_kind" = "helm" ] || [ "$item_kind" = "" ]; then
@@ -380,7 +393,7 @@ copy_fixtures_early() {
           local resolved_vpath
           resolved_vpath=$(resolve_path "$vpath")
           if [ -f "$resolved_vpath" ]; then
-            cp -f "$resolved_vpath" "$ARTIFACTS_DIR/fixtures/$(basename "$resolved_vpath")"
+            cp -f "$resolved_vpath" "$ARTIFACTS_DIR/fixtures/$(preinstall_fixture_name "$i" "$resolved_vpath")"
           fi
         fi
       fi
@@ -464,7 +477,7 @@ rewrite_scenario_for_bundle() {
           http://*|https://*) ;;  # Keep URLs as-is
           *)
             local mbasename
-            mbasename=$(basename "$manifest_path")
+            mbasename=$(preinstall_fixture_name "$i" "$manifest_path")
             yq -i ".cluster.preinstall[$i].path = \"./fixtures/$mbasename\"" "$bundle_scenario"
             ;;
         esac
@@ -479,7 +492,7 @@ rewrite_scenario_for_bundle() {
           vnode=$(yq ".cluster.preinstall[$i].values" "$SCENARIO")
           if [ -n "$vnode" ] && [ "$vnode" != "null" ]; then
             local vbasename
-            vbasename=$(basename "$vnode")
+            vbasename=$(preinstall_fixture_name "$i" "$vnode")
             yq -i ".cluster.preinstall[$i].values = \"./fixtures/$vbasename\"" "$bundle_scenario"
           fi
         fi
@@ -495,6 +508,7 @@ rewrite_scenario_for_bundle() {
   fi
 }
 rewrite_scenario_for_bundle
+bundle_pack_assertions
 
 # ---- Resolve preinstall versions from versions.yaml config ----
 # Global associative arrays populated by _resolve_versions():
@@ -563,54 +577,12 @@ _resolve_versions() {
 }
 _resolve_versions || true
 
-# Resolve once, before any cluster access. Keep paths as data, including escaped
-# dots, and distinguish boolean true from the string "true" and false defaults.
-_INTENT_SET_ARGS=()
 _resolve_intents() {
-  local map_file cfg
-  local requested resolved name reason gaps pairs pair overrides
+  local requested name reason gaps
   requested=$(yq -o=json -I0 '.product.intents // {}' "$SCENARIO")
-  [ "$requested" != '{}' ] || return 0
-  . "$SCRIPT_DIR/lib/project-config.sh"
-  cfg=$(project_config "$PROJECT_DIR")
-  map_file=$(project_values_map "$PROJECT_DIR" "$cfg")
-  if [ ! -f "$map_file" ]; then
-    echo "ERROR: scenario '$SCEN_ID' uses product.intents but $map_file does not exist" >&2
-    echo "       No cluster will be created." >&2
-    exit 1
-  fi
-
-  # Resolve the whole request before deciding to skip. A declared gap must
-  # never conceal a different intent that the chart author has not reviewed.
-  if ! resolved=$(yq -o=json '.' "$map_file" | jq -sce --argjson requested "$requested" '
-    (if length != 1 or .[0].schema_version != 1 or (.[0].intents | type) != "object"
-     then error("expected one v1 values map") else .[0] end) as $map |
-    $requested | to_entries | map(
-      .key as $name |
-      if ($map.intents | has($name)) then
-        $map.intents[$name] as $entry |
-        (if .value == true and ($entry | has("value")) then $entry.value else .value end) as $value |
-        if ($entry.path | type) != "string" or ($entry.path | test("^$|[\r\n\u0000]"))
-        then error("invalid path for " + $name)
-        elif ($value | type | IN("boolean", "number", "string") | not)
-        then error("invalid value for " + $name)
-        else {key: $entry.path, value: $value} end
-      else
-        (first($map.unsupported[]? | select(.intent == $name) | .reason) // null) as $reason |
-        if ($reason | type) == "string" and $reason != ""
-        then {intent: $name, reason: $reason} else {missing: $name} end
-      end
-    )'); then
-    echo "ERROR: cannot resolve intents using $map_file. No cluster will be created." >&2
-    exit 1
-  fi
-
-  if name=$(jq -er 'first(.[] | select(has("missing")) | .missing)' <<< "$resolved"); then
-    echo "ERROR: intent '$name' not present in values-map (never guess silently); add it to intents: or unsupported:" >&2
-    echo "       No cluster will be created." >&2
-    exit 1
-  fi
-  gaps=$(jq -c 'map(select(has("intent")))' <<< "$resolved")
+  load_product_intents "$SCEN_ID" "$requested"
+  [[ "$requested" != '{}' ]] || return 0
+  gaps="$INTENT_GAPS"
   if [ "$gaps" != '[]' ]; then
     name=$(jq -r '.[0].intent' <<< "$gaps")
     reason=$(jq -r '.[0].reason' <<< "$gaps")
@@ -627,15 +599,9 @@ _resolve_intents() {
     exit 0
   fi
 
-  pairs=$(jq -r '.[] | .key + "=" + (.value | tojson)' <<< "$resolved")
-  while IFS= read -r pair; do
-    _INTENT_SET_ARGS+=(--set-json "$pair")
-  done <<< "$pairs"
-
   # Replay has no values map. Store the resolved paths in its product.set
   # with the same precedence as the install command.
-  overrides=$(jq -c 'from_entries' <<< "$resolved")
-  RESOLVED_SET="$overrides" yq -i '
+  RESOLVED_SET="$INTENT_OVERRIDES" yq -i '
     .product.set = ((strenv(RESOLVED_SET) | from_json) * (.product.set // {})) |
     del(.product.intents)
   ' "$ARTIFACTS_DIR/scenario.yaml"
@@ -1019,6 +985,13 @@ if [ "$set_count" -gt 0 ]; then
   done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
 fi
 
+# Render-based probes read product.set directly. Give them the same effective
+# overrides as replay, without changing the input or duplicating Helm arguments.
+if [[ -n "$EXPANDED_SCENARIO" && "$INTENT_OVERRIDES" != '{}' ]]; then
+  EFFECTIVE_SET=$(yq -o=json -I0 '.product.set' "$ARTIFACTS_DIR/scenario.yaml") \
+    yq -i '.product.set = (strenv(EFFECTIVE_SET) | from_json) | del(.product.intents)' "$SCENARIO"
+fi
+
 # Render once for drift. Only a local values schema makes this a blocking gate.
 render_error=""
 render_product_chart() {
@@ -1165,7 +1138,7 @@ unset rendered_product
 # ---- 4. Run asserts --------------------------------------------------------
 emit_assert() {
   # $1=type $2=status $3=notes [$4=depth_level] [$5=detail] [$6=name]
-  result_emit_assert "$RESULT" "$@" || fail assert "Cannot record assertion '$1'"
+  result_emit_assert "$RESULT" "$@" "${ASSERTION_PACKS[$i]:-}" || fail assert "Cannot record assertion '$1'"
 }
 
 acount=$(yq '.asserts | length' "$SCENARIO")

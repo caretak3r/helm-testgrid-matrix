@@ -118,9 +118,41 @@ manifests. After it resolves `$product`, each Helm release name must be
 unique in its namespace, including the product release. A conflict reports
 both sources before any installation.
 
-The [installer](../engine/scripts/apply-scenario.sh) accepts these lists
-with `--preinstall-only`. Full runs still require explicit product values
-and assertions without pack references.
+Use the following manifest with the sample chart and its
+[values map](../examples/sample-product-chart/chart-test/values-map.yaml).
+Both packs supply assertions. Use `sample-product` for the release so that
+the chart gives the ServiceAccount the name that the RBAC check expects.
+The default provider is `kind` when a scenario with pack references omits
+`cluster`.
+
+```yaml
+id: certificates-and-rbac
+product:
+  chart: ./chart
+  release: sample-product
+  namespace: sample
+  set: {serviceAccount.create: true}
+capabilities: [{ref: certificates/cert-manager}]
+configurations: [{ref: rbac/create}]
+asserts: []
+```
+
+The [runner](../engine/scripts/run-scenario.sh) combines the pack intents
+with `product.intents`. Repeated requests for one intent must have the same
+type and value. The runner applies values files first, mapped intents next
+and `product.set` last. An unknown intent stops the run. A declared
+unsupported intent records a `SKIP` with the reason from the values map.
+The [installer](../engine/scripts/apply-scenario.sh) uses the same rules for
+pack scenarios. Use `--preinstall-only` to apply only the prerequisites.
+
+Pack assertions run in declaration order before the scenario's own
+assertions. Each pack result includes `asserts[].pack`, for example
+`configurations/rbac/create`. The result points to the original manifest.
+The replay bundle contains the expanded scenario, fixtures and resolved
+overrides. Replay needs no pack directory or values map.
+
+Scenarios without pack references still require `cluster` and at least one
+assertion. The legacy `integration` and `capability` labels do not load packs.
 
 ### Suite selection
 
@@ -307,10 +339,10 @@ target. The table separates available behavior from remaining work.
 
 | Workstream | Delivered | Deferred |
 |---|---|---|
-| WS1 · Composition | Pack references, both legacy aliases, consumer overrides and [ordered preinstalls with conflict checks](#scenario-packs). | Expand pack intents and assertions for full scenario runs. |
+| WS1 · Composition | [Pack scenarios](#scenario-packs) with ordered preinstalls, typed intents, per-pack assertion results, replay and v1 compatibility. | — |
 | WS2 · Values | [Draft maps and review](project-config.md#review-the-values-map), typed intent resolution, validation and chart-gap recommendations with explicit unsupported reasons. | — |
 | WS3 · Assertions | Depth registry, structured results, typed checks, behavioral probes and minimum depth checks on pack declarations. | Verify the depth achieved when composed packs run. |
-| WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), validation, exclusions and deterministic full and curated generation for each Kubernetes version. | Pairwise multi-pack generation awaits pack support. The dashboard does not yet display version coverage. |
+| WS4 · Matrix | [Matrix declarations](project-config.md#matrix-declaration), validation, exclusions and deterministic full and curated generation for each Kubernetes version. | Pairwise multi-pack generation and dashboard version coverage. |
 | WS5 · Lifecycle | Values preflight, render drift, scenario duration and [upgrade, idempotency and rollback](scenario-authoring.md#product-lifecycle) with stubbed tests. | Live upgrade and rollback verification requires Docker. |
 | WS6 · Onboarding | Config v2, project scaffolding, consumer primers and assertion overrides. | Generate a starter matrix and complete headless pack onboarding. |
 | WS7 · Recommendations | Failure categories, deduplication, policy findings, advice for unsupported intents and staged chart fixes. | Replace remaining keyword rules with structured causes and identify the exact missing template or value for each intent. |

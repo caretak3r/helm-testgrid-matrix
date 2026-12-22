@@ -37,7 +37,7 @@ from typing import Any
 
 import yaml
 
-from .collect import Run, Scenario
+from .collect import FailureCause, Run, Scenario
 
 # ---------------------------------------------------------------------------
 # Prompt-injection defense (bead dij)
@@ -124,8 +124,34 @@ CHART_FIX_ASSERT_TYPES: frozenset[str] = frozenset(
         "serviceaccount-annotations",
         "scheduling-present",
         "priority-class-present",
+        "dns-config",
+        "host-network",
+        "hpa-present",
+        "init-containers",
+        "lifecycle-hooks",
+        "pdb-present",
+        "probes-present",
+        "volume-mounts-present",
     }
 )
+
+# Exact codes from ASSERTION_DETAIL. Free text in a reason is not a code.
+_REASON_CATEGORIES = {
+    "platform_capability_absent": "infrastructure",
+    "gateway_api_crds_missing": "infrastructure",
+    "gatewayclass_not_accepted": "infrastructure",
+    "gateway_not_programmed": "infrastructure",
+    "object_absent": "gap-probe",
+    "httproute_not_accepted": "chart-fix",
+    "host_not_matched": "chart-fix",
+    "backend_unavailable": "chart-fix",
+    "traffic_not_served": "chart-fix",
+    "http_status_mismatch": "chart-fix",
+    "cert_expired": "chart-fix",
+    "san_mismatch": "chart-fix",
+}
+
+_INFRASTRUCTURE_STAGES = frozenset({"cluster-up", "namespace-create", "namespace-cleanup"})
 
 #: Keywords whose presence in ``fail_msg`` (case-insensitive) indicates an
 #: infrastructure gap (CNI, proxy, network plugin).
@@ -255,21 +281,6 @@ class Recommendation:
 # ---------------------------------------------------------------------------
 
 
-def _primary_fail_type(scenario: Scenario) -> str:
-    """Return the primary failure type for a FAIL scenario.
-
-    Checks all assertions for a FAIL status (first match wins).
-    Falls back to ``fail_stage`` when no assertion has FAIL status.
-    Falls back to ``"unknown"`` as a last resort.
-    """
-    for a in scenario.asserts:
-        if a.status == "FAIL":
-            return a.type
-    if scenario.fail_stage:
-        return scenario.fail_stage
-    return "unknown"
-
-
 def _pod_start_cause(scenario: Scenario) -> str | None:
     """Pod-start cause from a ``product-install`` fail_msg, else ``None``.
 
@@ -285,62 +296,74 @@ def _pod_start_cause(scenario: Scenario) -> str | None:
     return cause.strip().removesuffix(")").strip()
 
 
-def classify_failure(scenario: Scenario) -> str:
-    """Classify a FAIL scenario into one of the four recommendation categories.
+def _detail_category(cause: FailureCause) -> str | None:
+    """Read only machine fields from a failing assertion's decoded JSON."""
+    detail = cause.detail_json
+    if not isinstance(detail, dict):
+        return None
+    reason = detail.get("reason")
+    if isinstance(reason, str) and reason in _REASON_CATEGORIES:
+        return _REASON_CATEGORIES[reason]
+    # Only an actual admission probe can establish an enforcement failure.
+    if (
+        cause.assert_type == "policy-denies-violation"
+        and cause.depth_level == "L3"
+        and (detail.get("violating_admitted") is True or detail.get("compliant_denied") is True)
+    ):
+        return "infrastructure"
+    return None
 
-    Classification order (first match wins):
-    1. ``gap-probe``  — scenario_id contains a known gap-probe pattern substring
-    2. ``chart-fix``  — any failing assertion type is in CHART_FIX_ASSERT_TYPES
-    3. ``chart-fix``  — a ``product-install`` failure whose ``fail_msg`` names a
-       pod-start cause (pods created but never started)
-    4. ``infrastructure`` — ``fail_msg`` (case-insensitive) contains an
-       INFRASTRUCTURE_KEYWORDS substring
-    5. ``unclassified`` — catch-all fallback: no rule matched. Users see
-       "No rule matched this failure" in the title and the fix prompt.
 
-    Parameters
-    ----------
-    scenario:
-        A ``Scenario`` with ``status == "FAIL"``.
+@dataclass(frozen=True)
+class _Classification:
+    category: str
+    fail_type: str
+    structured: bool = True
 
-    Returns
-    -------
-    str
-        One of ``"chart-fix"``, ``"infrastructure"``, ``"gap-probe"``,
-        ``"unclassified"``.
-    """
-    # 1. Gap-probe check (evaluated before chart-fix to avoid false chart-fix
-    #    classification for scenarios that happen to have a chart-fix assert type
-    #    but are fundamentally honest integration gaps).
-    for pattern in GAP_PROBE_PATTERNS:
-        if pattern in scenario.id:
-            return "gap-probe"
 
-    # 2. Chart-fix check: look at ALL failing assertions.
-    for a in scenario.asserts:
-        if a.status == "FAIL" and a.type in CHART_FIX_ASSERT_TYPES:
-            return "chart-fix"
+def _classify_failure(scenario: Scenario) -> _Classification:
+    """Return the category and matching type together for titles, prompts and IDs."""
+    causes = scenario.failure_causes
+    if not causes:
+        return _Classification("unclassified", "unknown", structured=False)
+    stage = causes[0].stage
+    # A preinstall can also apply arbitrary fixtures. Only infer an addon failure
+    # when the snapshot actually declares one.
+    if stage in _INFRASTRUCTURE_STAGES or (stage == "preinstall" and scenario.cluster_addons):
+        return _Classification("infrastructure", stage)
+    if stage == "schema-mismatch":
+        return _Classification("chart-fix", stage)
 
-    # 3. Pod-start cause: before the keyword scan, whose substrings would match pod
-    #    names and report paths inside fail_msg.
+    # Prefer explicit reasons across all failures before inferring from type alone.
+    for cause in causes:
+        if category := _detail_category(cause):
+            return _Classification(category, cause.assert_type or stage)
+    for cause in causes:
+        if cause.assert_type in CHART_FIX_ASSERT_TYPES:
+            return _Classification("chart-fix", cause.assert_type)
+
+    # Older runs supply only the runner's pod diagnostic, the ID or fail_msg.
     if _pod_start_cause(scenario):
-        return "chart-fix"
-
-    # 4. Infrastructure check: keywords in fail_msg.
+        return _Classification("chart-fix", stage, structured=False)
+    primary = causes[0].assert_type or stage
+    if any(pattern in scenario.id for pattern in GAP_PROBE_PATTERNS):
+        return _Classification("gap-probe", primary, structured=False)
     fail_msg_lower = scenario.fail_msg.lower()
-    for keyword in INFRASTRUCTURE_KEYWORDS:
-        if keyword in fail_msg_lower:
-            return "infrastructure"
+    if any(keyword in fail_msg_lower for keyword in INFRASTRUCTURE_KEYWORDS):
+        return _Classification("infrastructure", primary, structured=False)
+    return _Classification("unclassified", primary, structured=False)
 
-    # 5. Fallback.
-    return "unclassified"
+
+def classify_failure(scenario: Scenario) -> str:
+    """Prefer a definite runner stage, then explicit reasons, then assertion types."""
+    return _classify_failure(scenario).category
 
 
 def assign_severity(scenario: Scenario, category: str) -> str:
     """Assign a severity level based on the failure category and type.
 
     Rules:
-    - ``gap-probe`` → always ``low``
+    - ``gap-probe`` or ``infrastructure`` → always ``low``
     - Any failing assertion in HIGH_SEVERITY_ASSERT_TYPES → ``high``
     - Any failing assertion in MEDIUM_SEVERITY_ASSERT_TYPES → ``medium``
     - Scenario ID heuristics as fallback:
@@ -360,7 +383,7 @@ def assign_severity(scenario: Scenario, category: str) -> str:
     str
         One of ``"high"``, ``"medium"``, ``"low"``.
     """
-    if category == "gap-probe":
+    if category in ("gap-probe", "infrastructure"):
         return "low"
 
     # Check all failing assertions for severity signals.
@@ -430,6 +453,8 @@ def _generate_title(scenario: Scenario, category: str, fail_type: str) -> str:
         cause = _pod_start_cause(scenario) if fail_type == "product-install" else None
         if cause:
             return f"Product chart pods did not start in scenario '{scenario.id}': {cause}"
+        if fail_type == "schema-mismatch":
+            return f"Check chart values against the schema in scenario '{scenario.id}'"
         if fail_type == "labels-present":
             return f"Add missing labels to chart objects in scenario '{scenario.id}'"
         if fail_type == "annotations-present":
@@ -449,7 +474,7 @@ def _generate_title(scenario: Scenario, category: str, fail_type: str) -> str:
             return f"Add resource requests/limits to chart pods for scenario '{scenario.id}'"
         return f"Fix chart capability gap: {fail_type} in scenario '{scenario.id}'"
     if category == "infrastructure":
-        return f"Infrastructure preinstall missing for scenario '{scenario.id}'"
+        return f"Check infrastructure for '{fail_type}' in scenario '{scenario.id}'"
     if category == "gap-probe":
         return f"Honest gap: chart does not natively support scenario '{scenario.id}'"
     # catch-all (category "unclassified")
@@ -512,7 +537,12 @@ def _generate_fix_prompt(
     affected_str = _sanitize_inline(", ".join(affected)) if affected else "all chart objects"
 
     if category == "chart-fix":
-        if fail_type == "labels-present":
+        if fail_type == "schema-mismatch":
+            action = (
+                f"Compare input values and chart defaults with `{chart_path}/values.schema.json`. "
+                "Check the validation log before changing any chart files."
+            )
+        elif fail_type == "labels-present":
             action = (
                 f"Add support for global extra labels (e.g. `extraLabels`) "
                 f"to all chart templates under `{chart_path}/templates/`. "
@@ -567,10 +597,8 @@ def _generate_fix_prompt(
             )
     elif category == "infrastructure":
         action = (
-            "The scenario requires an infrastructure preinstall (CNI, proxy, or "
-            "network plugin). Add the required preinstall to the scenario YAML "
-            "under `cluster.preinstall`, or ensure the cluster has the required "
-            "networking plugin installed before running the scenario."
+            "Check the cluster, namespace permissions and required controllers. "
+            "Verify the scenario's `cluster.preinstall` dependencies before retrying."
         )
     elif category == "gap-probe":
         action = (
@@ -738,7 +766,8 @@ def generate_recommendations(
 
     Deduplication key: ``(scenario_id, failure_type)``.  The same failure
     appearing in multiple runs produces a single recommendation whose
-    ``run_refs`` lists all contributing run IDs.
+    ``run_refs`` lists all contributing run IDs. Prefer the latest structured
+    classification for each key. Use text only if no attempt has one.
 
     Lifecycle: ``open ⇄ fixed`` is driven by the status of the scenario in the
     newest run containing it (see :func:`latest_scenario_statuses`);
@@ -785,61 +814,61 @@ def generate_recommendations(
         for rec in existing:
             existing_by_id[rec.id] = rec
 
-    # Accumulate new recommendations keyed by rec_id (for deduplication).
-    # We process runs in order so run_refs are deterministically ordered.
     new_recs = _chart_gap_recommendations(runs, existing_by_id, chart_path, scenarios_dir, now)
 
-    for run in runs:
-        for scenario in run.scenarios:
-            if scenario.status != "FAIL":
-                continue
+    # A legacy message must not mask a structured cause for the same failure.
+    # For equal evidence, use the most recent attempt and retain the full history.
+    preferred: dict[str, tuple[Scenario, _Classification]] = {}
+    refs: dict[str, list[str]] = {}
+    for run_id, scenario in _ordered_results(runs):
+        if scenario.status != "FAIL":
+            continue
+        match = _classify_failure(scenario)
+        rec_id = _make_rec_id(scenario.id, match.fail_type)
+        history = refs.setdefault(rec_id, [])
+        if run_id not in history:
+            history.append(run_id)
+        previous = preferred.get(rec_id)
+        if previous is None or match.structured or not previous[1].structured:
+            preferred[rec_id] = scenario, match
 
-            fail_type = _primary_fail_type(scenario)
-            rec_id = _make_rec_id(scenario.id, fail_type)
+    for rec_id, (scenario, match) in preferred.items():
+        category, fail_type = match.category, match.fail_type
+        severity = assign_severity(scenario, category)
+        title = _generate_title(scenario, category, fail_type)
+        detail = _generate_detail(scenario)
+        affected_objects = _extract_affected_objects(scenario)
+        rec_chart = _resolve_chart_path(scenario.id, scenarios_dir, chart_path)
+        fix_prompt = _generate_fix_prompt(scenario, category, fail_type, rec_chart)
 
-            if rec_id in new_recs:
-                # Deduplication: extend run_refs if this run isn't already listed.
-                rec = new_recs[rec_id]
-                if run.run_id not in rec.run_refs:
-                    rec.run_refs.append(run.run_id)
-                    rec.updated_at = now
-            else:
-                category = classify_failure(scenario)
-                severity = assign_severity(scenario, category)
-                title = _generate_title(scenario, category, fail_type)
-                detail = _generate_detail(scenario)
-                affected_objects = _extract_affected_objects(scenario)
-                rec_chart = _resolve_chart_path(scenario.id, scenarios_dir, chart_path)
-                fix_prompt = _generate_fix_prompt(scenario, category, fail_type, rec_chart)
+        # Preserve status/reason/created_at from existing recommendation.
+        existing_rec = existing_by_id.get(rec_id)
+        status = existing_rec.status if existing_rec else "open"
+        if status != "dismissed":
+            newest = latest.get(scenario.id)
+            if newest == "PASS":
+                status = "fixed"
+            elif newest == "FAIL" and status == "fixed":
+                status = "open"
+        dismissed_reason = existing_rec.dismissed_reason if existing_rec else ""
+        created_at = existing_rec.created_at if existing_rec else now
 
-                # Preserve status/reason/created_at from existing recommendation.
-                existing_rec = existing_by_id.get(rec_id)
-                status = existing_rec.status if existing_rec else "open"
-                if status != "dismissed":
-                    newest = latest.get(scenario.id)
-                    if newest == "PASS":
-                        status = "fixed"
-                    elif newest == "FAIL" and status == "fixed":
-                        status = "open"
-                dismissed_reason = existing_rec.dismissed_reason if existing_rec else ""
-                created_at = existing_rec.created_at if existing_rec else now
-
-                new_recs[rec_id] = Recommendation(
-                    id=rec_id,
-                    scenario_id=scenario.id,
-                    category=category,
-                    severity=severity,
-                    title=title,
-                    detail=detail,
-                    affected_objects=affected_objects,
-                    status=status,
-                    run_refs=[run.run_id],
-                    fix_prompt=fix_prompt,
-                    dismissed_reason=dismissed_reason,
-                    created_at=created_at,
-                    updated_at=now,
-                    chart_path=rec_chart,
-                )
+        new_recs[rec_id] = Recommendation(
+            id=rec_id,
+            scenario_id=scenario.id,
+            category=category,
+            severity=severity,
+            title=title,
+            detail=detail,
+            affected_objects=affected_objects,
+            status=status,
+            run_refs=refs[rec_id],
+            fix_prompt=fix_prompt,
+            dismissed_reason=dismissed_reason,
+            created_at=created_at,
+            updated_at=now,
+            chart_path=rec_chart,
+        )
 
     # Carry forward existing recommendations whose failures are no longer
     # present in the new runs.

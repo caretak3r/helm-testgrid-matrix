@@ -75,7 +75,7 @@ seed() {
 }
 
 audit() {
-  run env "PATH=$BIN" "$BASH_CMD" "$SCRIPT_DIR/orphan-audit.sh" "$@"
+  run env "PATH=$BIN" "$BASH_CMD" -c 'ulimit -t 20; exec "$@"' _ "$BASH_CMD" "$SCRIPT_DIR/orphan-audit.sh" "$@"
 }
 
 seed_orphans() {

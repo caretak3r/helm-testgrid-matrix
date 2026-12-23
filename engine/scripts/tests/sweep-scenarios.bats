@@ -31,7 +31,7 @@ stub() {
 # Tests 1-5: only dirname is on PATH.
 run_bare() {
   ln -sf "$(command -v dirname)" "$BIN/dirname"
-  run env "PATH=$BIN" "$BASH_CMD" "$SCRIPT_DIR/sweep-scenarios.sh" "$@"
+  run env "PATH=$BIN" "$BASH_CMD" -c 'ulimit -t 20; exec "$@"' _ "$BASH_CMD" "$SCRIPT_DIR/sweep-scenarios.sh" "$@"
 }
 
 # Tests 6-8: a check-jsonschema stub shadows any real one; uv is never called.
@@ -42,7 +42,7 @@ echo "cj $*" >> "$LOG"
 if [ -n "$CJ_FAIL" ]; then echo "schema boom" >&2; exit 1; fi
 exit 0
 EOF
-  run env "PATH=$BIN:$PATH" "$BASH_CMD" "$SCRIPT_DIR/sweep-scenarios.sh" "$@"
+  run env "PATH=$BIN:$PATH" "$BASH_CMD" -c 'ulimit -t 20; exec "$@"' _ "$BASH_CMD" "$SCRIPT_DIR/sweep-scenarios.sh" "$@"
 }
 
 make_scenario() {

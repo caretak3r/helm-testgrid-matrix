@@ -24,6 +24,7 @@ signals:
     - gateway-api/istio-gateway-api
     - gateway-api/contour-gateway-api
     - gateway-api/nginx-gateway-fabric
+    - gateway-api/cilium-gateway-api
     - networking/ingress-lb/aws-load-balancer-controller
     - networking/ingress-lb/gcp-lb
   network-policy:         # NetworkPolicy template

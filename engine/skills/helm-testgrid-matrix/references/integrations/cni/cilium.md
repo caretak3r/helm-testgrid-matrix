@@ -37,7 +37,7 @@ a new CNI hook in `cluster-up.sh`.
 | Simple cluster with default kindnet CNI | Other scenarios suffice; cilium is nightly-only |
 | Need observability (Hubble, flow logs, DNS visibility) | Cilium (Hubble is built-in but not tested in this primer) |
 | Multi-cluster service routing or cluster mesh | Cilium ClusterMesh (not covered in this primer) |
-| Gateway API conformance | Consider envoy-gateway or istio-gateway-api (Cilium Gateway API is beta) |
+| Gateway API conformance | Consider envoy-gateway or istio-gateway-api. For Cilium as the Gateway controller, see `gateway-api/cilium-gateway-api.md` |
 
 **Key differentiator:** Cilium is the only CNI in this test suite that
 replaces kube-proxy. Every other integration assumes kube-proxy is present.

@@ -68,7 +68,7 @@ CTS_CNI=$(jq -er '.cni' <<<"$plan")
 mode=$(jq -r '.istio_mode // ""' <<<"$plan")
 enabled=$(jq -r '.enabled_addons[]' <<<"$plan")
 export K8S_VERSION CTS_CNI
-unset KIND_CONFIG CTS_CNI_VERSION CTS_CNI_VALUES CTS_CNI_KPR
+unset KIND_CONFIG CTS_CNI_VERSION CTS_CNI_VALUES CTS_CNI_KPR CTS_CNI_PRE_MANIFESTS
 work=$(mktemp -d "${TMPDIR:-/tmp}/profile-up.XXXXXXXX")
 if [[ $CTS_CNI == cilium ]]; then
   # Retain the installer fallback only when there is no configured pin.

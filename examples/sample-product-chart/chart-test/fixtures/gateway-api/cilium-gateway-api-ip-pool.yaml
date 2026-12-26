@@ -1,0 +1,12 @@
+---
+# kind has no cloud LoadBalancer. Cilium LB-IPAM gives the Gateway Service an address from this
+# pool, and the Gateway only reports Programmed=True once the Service has one. The range is a
+# documentation range (RFC 5737): the probe pod reaches it through Cilium's kube-proxy
+# replacement, so it needs no route on the kind network.
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: gateway-api-pool
+spec:
+  blocks:
+    - cidr: 198.51.100.240/28

@@ -1,0 +1,54 @@
+---
+id: gateway-api-cilium-gateway-api-basic
+name: "Cilium Gateway API — Live HTTPRoute Through the Cilium Envoy Listener"
+description: >-
+  Creates a kind cluster with Cilium 1.19 as the CNI (kubeProxyReplacement, no kube-proxy). The
+  Gateway API v1.4.1 standard CRDs are applied after the cluster exists and BEFORE Cilium installs,
+  because the Cilium operator reads them once at start. Cilium runs with gatewayAPI.enabled. kind
+  has no cloud LoadBalancer, so a CiliumLoadBalancerIPPool (LB-IPAM) gives the Gateway Service an
+  address. The generated catalog-api product chart brings its Gateway (class cilium) and HTTPRoute.
+  The probe proves: (1) the CRDs are at bundle-version v1.4.1 and were created before the
+  cilium-operator pod started, (2) GatewayClass cilium is Accepted by io.cilium/gateway-controller,
+  (3) the Gateway is Programmed with an address and the HTTPRoute is Accepted and ResolvedRefs,
+  (4) an in-cluster HTTP request to the Gateway address for the route host/path returns the
+  product's exact status and body, and (5) a request with a non-matching host returns 404.
+labels: {customer: any, profile: gateway-api}
+cluster:
+  provider: kind
+  config: chart-test/fixtures/cni/kind-cilium.yaml
+  helm_timeout: 10m
+  cni:
+    provider: cilium
+    kube_proxy_replacement: true
+    values: chart-test/fixtures/gateway-api/cilium-gateway-api-cilium-values.yaml
+    pre_manifests:
+      # Cilium 1.19 documents Gateway API v1.4.1. GatewayClass, Gateway, HTTPRoute, GRPCRoute and
+      # ReferenceGrant are required; Cilium skips the rest.
+      - https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.4.1/standard-install.yaml
+  preinstall:
+    # The pool CRD comes from Cilium, so the pool can only be applied after cluster bring-up.
+    - kind: raw_manifest
+      path: chart-test/fixtures/gateway-api/cilium-gateway-api-ip-pool.yaml
+product:
+  chart: integration-charts/nginx-gateway-fabric
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/gateway-api/cilium-gateway-api-product-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: kube-system
+    selector: io.cilium/app=operator
+    timeout: 5m
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: smoke-script
+    path: chart-test/assertions/cilium-gateway-api-basic.sh
+tags: [nightly]
+mechanisms: ['addon:cilium', 'gateway-api:cilium']
+category: gateway-api
+integration: cilium-gateway-api
+tier: live

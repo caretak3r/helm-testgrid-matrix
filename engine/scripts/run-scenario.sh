@@ -217,8 +217,16 @@ CTS_CNI_KPR="${CNI_KPR:-}"
 [ "$CNI_VERSION"  != "null" ] && [ -n "$CNI_VERSION" ]  && CTS_CNI_VERSION="$CNI_VERSION"   || CTS_CNI_VERSION=""
 [ -n "$CNI_VALUES" ] && [ "$CNI_VALUES" != "null" ] && [ -n "$CNI_VALUES" ] && CTS_CNI_VALUES="$(resolve_path "$CNI_VALUES")" || CTS_CNI_VALUES=""
 [ "$CNI_KPR"      != "null" ] && [ -n "$CNI_KPR" ]      && CTS_CNI_KPR="$CNI_KPR"           || CTS_CNI_KPR=""
+# shortcut: https:// URLs only (no local files, so replay bundles need no copy), lift it when a local CRD set needs this.
+CTS_CNI_PRE_MANIFESTS=$(yq '.cluster.cni.pre_manifests // [] | join(" ")' "$SCENARIO")
+for _pre_manifest in $CTS_CNI_PRE_MANIFESTS; do
+  case "$_pre_manifest" in
+    https://*) ;;
+    *) echo "ERROR: cluster.cni.pre_manifests entry must be an https:// URL: $_pre_manifest" >&2; exit 1 ;;
+  esac
+done
 # Export Cilium CNI vars for cluster-up.sh
-export CTS_CNI CTS_CNI_VERSION CTS_CNI_VALUES CTS_CNI_KPR
+export CTS_CNI CTS_CNI_VERSION CTS_CNI_VALUES CTS_CNI_KPR CTS_CNI_PRE_MANIFESTS
 
 scenario_context() {
   case "$PROVIDER" in

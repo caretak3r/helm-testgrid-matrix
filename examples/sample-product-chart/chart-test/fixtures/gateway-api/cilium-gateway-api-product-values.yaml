@@ -1,0 +1,14 @@
+---
+# Product values for gateway-api-cilium-gateway-api-basic.
+# chart-test/assertions/cilium-gateway-api-basic.sh holds the same oracle
+# values (hostname, path, body, routed-by). Change both together.
+api:
+  pathPrefix: /api
+  responseStatus: 200
+  responseBody: "catalog-api cilium-l3-proof"
+gateway:
+  enabled: true
+  create: true
+  className: cilium
+  hostname: catalog.cilium.example.test
+  routedBy: cilium-gateway-api

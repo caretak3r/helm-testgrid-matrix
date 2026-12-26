@@ -46,7 +46,8 @@
             "provider": { "enum": ["cilium"] },
             "version":  { "type": "string", "description": "Cilium chart version; falls back to versions.yaml cni.cilium.version, then engine default." },
             "values":   { "type": "string", "description": "Project-relative path to a Cilium helm values file (ingress controller, policy modes, etc.)." },
-            "kube_proxy_replacement": { "type": "boolean", "default": true, "description": "Install Cilium in full eBPF kube-proxy replacement mode." }
+            "kube_proxy_replacement": { "type": "boolean", "default": true, "description": "Install Cilium in full eBPF kube-proxy replacement mode." },
+            "pre_manifests": { "type": "array", "items": { "type": "string", "pattern": "^https://\\S+$" }, "description": "https:// manifests applied (server-side) after the kind cluster exists and before Cilium installs. Use for CRDs that Cilium reads once at start, such as the Gateway API CRDs." }
           }
         }
       }

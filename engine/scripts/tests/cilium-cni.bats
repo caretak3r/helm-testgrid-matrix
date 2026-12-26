@@ -878,3 +878,39 @@ _assert_cilium_waits_pinned() {
   [ "$(echo "$output" | grep -c 'CLUSTER_NAME is not set')" -eq 1 ]
   [ "$(grep -c '^helm upgrade' "$FAKE_BIN_DIR/calls.log")" -eq 0 ]
 }
+
+# ---------------------------------------------------------------------------
+# Group 9: cni.pre_manifests (Gateway API CRDs before the Cilium operator)
+# ---------------------------------------------------------------------------
+
+@test "cluster-up.sh applies CTS_CNI_PRE_MANIFESTS server-side before the Cilium helm install" {
+  export FAKE_KIND_CLUSTERS="helm-testgrid-matrix-cilium-test" FAKE_NO_CILIUM_DS=1
+  export CTS_CNI_PRE_MANIFESTS="https://example.test/a.yaml https://example.test/b.yaml"
+  _run_cilium_cluster_up
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [ "$(grep -c "^kubectl --context $CTX apply --server-side --force-conflicts -f https://example.test/[ab].yaml" "$LOG")" -eq 2 ]
+  local apply_line helm_line
+  apply_line=$(grep -n 'apply --server-side' "$LOG" | tail -1 | cut -d: -f1)
+  helm_line=$(grep -n '^helm upgrade --install cilium' "$LOG" | head -1 | cut -d: -f1)
+  [ "$apply_line" -lt "$helm_line" ]
+}
+
+@test "cluster-up.sh applies no pre-manifest when CTS_CNI_PRE_MANIFESTS is unset" {
+  export FAKE_KIND_CLUSTERS="helm-testgrid-matrix-cilium-test" FAKE_NO_CILIUM_DS=1
+  unset CTS_CNI_PRE_MANIFESTS
+  _run_cilium_cluster_up
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [ "$(grep -c 'apply --server-side' "$LOG")" -eq 0 ]
+}
+
+@test "scenario schema accepts https cni.pre_manifests and rejects other schemes" {
+  run jq -e '.properties.cluster.properties.cni.properties.pre_manifests.items.pattern == "^https://\\S+$"' "$CANONICAL_SCHEMA"
+  [ "$status" -eq 0 ]
+  local scen="$BATS_TEST_TMPDIR/s.yaml"
+  cp "$ROOT_DIR/examples/sample-product-chart/chart-test/scenarios/gateway-api/gateway-api-cilium-gateway-api-basic.yaml" "$scen"
+  run check-jsonschema --schemafile "$CANONICAL_SCHEMA" "$scen"
+  [ "$status" -eq 0 ]
+  sed -i.bak 's|https://github.com|http://github.com|' "$scen"
+  run check-jsonschema --schemafile "$CANONICAL_SCHEMA" "$scen"
+  [ "$status" -ne 0 ]
+}

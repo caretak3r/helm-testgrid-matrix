@@ -143,6 +143,14 @@ or `.Capabilities`. The runner always writes the report. The report never
 changes the scenario verdict. The live read has no total time limit. Each
 request stops after 10 seconds.
 
+## CNI pre-manifests
+
+`cluster.cni.pre_manifests` is a list of `https://` URLs. The engine applies each
+one with `kubectl apply --server-side` after the cluster exists and before the
+CNI install. Use it for CRDs that the CNI reads when it starts, for example the
+Gateway API CRDs for Cilium Gateway API. `cluster.preinstall` runs after the CNI
+and is too late for these. Other URL schemes fail validation.
+
 ## Path resolution
 
 Every path field — `cluster.config`, `cluster.preinstall[].values` (if a

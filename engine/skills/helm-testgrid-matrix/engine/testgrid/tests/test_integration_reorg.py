@@ -53,6 +53,7 @@ EXPECTED_LAYOUT: dict[str, list[str]] = {
         "contour-gateway-api.md",
         "istio-gateway-api.md",
         "nginx-gateway-fabric.md",
+        "cilium-gateway-api.md",
     ],
     "policy": ["opa-gatekeeper.md", "kyverno.md"],
 }

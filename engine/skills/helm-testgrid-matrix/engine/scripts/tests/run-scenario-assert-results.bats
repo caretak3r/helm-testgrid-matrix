@@ -264,6 +264,55 @@ _calls() { grep -c -E "$1" "$RS_TEST_STATE/calls.log" || true; }
   [[ "$output" == *"SIGINT/SIGTERM received"* ]]
 }
 
+# KEEP_ON_FAILURE=1 also covers a failed assert, not only fail() and signals.
+@test "assert FAIL with KEEP_CLUSTER=0 KEEP_ON_FAILURE=1 keeps the cluster" {
+  echo 'ASSERTION_RESULT: FAIL' | _assert a1 0
+  _scenario_of a1
+  _run_scenario_keep 0 1
+  [ "$status" -eq 1 ]
+  [ "$(yq '.status' "$(_result_file)")" = "FAIL" ]
+  [ "$(_calls '^cluster-down$')" -eq 0 ]
+  [[ "$output" == *"Keeping cluster after failure (KEEP_ON_FAILURE=1)"* ]]
+}
+
+@test "assert FAIL with KEEP_CLUSTER=0 KEEP_ON_FAILURE=0 tears the cluster down" {
+  echo 'ASSERTION_RESULT: FAIL' | _assert a1 0
+  _scenario_of a1
+  _run_scenario_keep 0 0
+  [ "$status" -eq 1 ]
+  [ "$(yq '.status' "$(_result_file)")" = "FAIL" ]
+  [ "$(_calls '^cluster-down$')" -eq 1 ]
+  [[ "$output" == *"Tearing down cluster (KEEP_CLUSTER=0)"* ]]
+}
+
+@test "assert PASS with KEEP_CLUSTER=0 KEEP_ON_FAILURE=1 still tears the cluster down" {
+  echo 'ASSERTION_RESULT: PASS' | _assert a1 0
+  _scenario_of a1
+  _run_scenario_keep 0 1
+  [ "$status" -eq 0 ]
+  [ "$(yq '.status' "$(_result_file)")" = "PASS" ]
+  [ "$(_calls '^cluster-down$')" -eq 1 ]
+}
+
+@test "assert FAIL with KEEP_CLUSTER=1 keeps the cluster" {
+  echo 'ASSERTION_RESULT: FAIL' | _assert a1 0
+  _scenario_of a1
+  _run_scenario_keep 1 0
+  [ "$status" -eq 1 ]
+  [ "$(_calls '^cluster-down$')" -eq 0 ]
+  [[ "$output" == *"Keeping cluster (KEEP_CLUSTER=1)"* ]]
+}
+
+@test "assert SKIP is not a failure: KEEP_CLUSTER=0 KEEP_ON_FAILURE=1 tears the cluster down" {
+  echo 'ASSERTION_RESULT: SKIP' | _assert s1 0
+  _scenario_of s1
+  _run_scenario_keep 0 1
+  [ "$status" -eq 0 ]
+  [ "$(yq '.status' "$(_result_file)")" = "PASS" ]
+  [ "$(_statuses)" = '["SKIP"]' ]
+  [ "$(_calls '^cluster-down$')" -eq 1 ]
+}
+
 @test "SIGINT with KEEP_ON_FAILURE=1 keeps the cluster" {
   echo 'ASSERTION_RESULT: PASS' | _assert a1 0
   _scenario_of a1

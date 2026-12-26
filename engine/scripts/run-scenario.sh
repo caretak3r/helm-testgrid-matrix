@@ -1260,10 +1260,12 @@ if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
 fi
 result_finalize "$RESULT" "$overall" "$LOG_DIR"
 
-# ---- 7. Teardown (if KEEP_CLUSTER=0) --------------------------------------
-if [ "$KEEP_CLUSTER" = "0" ]; then
+# ---- 7. Teardown (if KEEP_CLUSTER=0, unless KEEP_ON_FAILURE=1 and the run failed) ----
+if [ "$KEEP_CLUSTER" = "0" ] && { [ "$overall" = "PASS" ] || [ "$KEEP_ON_FAILURE" != "1" ]; }; then
   echo "==> Tearing down cluster (KEEP_CLUSTER=0)"
   PROVIDER="$PROVIDER" CLUSTER_NAME="$CLUSTER_NAME" bash "$SCRIPT_DIR/cluster-down.sh" || true
+elif [ "$KEEP_CLUSTER" = "0" ]; then
+  echo "==> Keeping cluster after failure (KEEP_ON_FAILURE=1)"
 else
   echo "==> Keeping cluster (KEEP_CLUSTER=$KEEP_CLUSTER)"
 fi

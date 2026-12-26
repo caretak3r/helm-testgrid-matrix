@@ -29,6 +29,17 @@ case "$*" in
   "get service -l gateway.networking.k8s.io/gateway-name=edge -o json")
     [ "$ns" = "$edge" ] || exit 91
     echo '{"items":[{"metadata":{"name":"edge-nginx"},"spec":{"ports":[{"port":80}]}}]}' ;;
+  "get pods -l gateway.networking.k8s.io/gateway-name=edge -o json")
+    [ "$ns" = "$edge" ] || exit 91
+    n=$(($(cat "$STATE.dp" 2>/dev/null || echo 0) + 1))
+    echo "$n" > "$STATE.dp"
+    ready=True
+    [ "${DP_NOT_READY:-0}" != never ] && [ "$n" -gt "${DP_NOT_READY:-0}" ] || ready=False
+    if [ -n "${DP_NONE:-}" ]; then
+      echo '{"items":[]}'
+    else
+      jq -n --arg r "$ready" '{items:[{metadata:{},status:{conditions:[{type:"Ready",status:$r}]}}]}'
+    fi ;;
   "get httproute product -o json")
     [ "$ns" = "$edge" ] || exit 91
     resolved=True
@@ -76,6 +87,9 @@ case "$*" in
     path=api
     [ "$ns" != sample ] || path="$client"
     [ "${!#}" = "http://edge-nginx.$edge.svc/$path" ] || exit 94
+    c=$(($(cat "$STATE.conn" 2>/dev/null || echo 0) + 1))
+    echo "$c" > "$STATE.conn"
+    [ "$c" -gt "${CONNECT_FAILS:-0}" ] || exit 7
     echo "$phase" >> "$STATE.traffic"
     product="catalog-api ok routed-by=grant-edge"
     if [ "$ns" = sample ]; then
@@ -194,6 +208,48 @@ reject() {
   grep -q 'delete referencegrant allow-product' "$CALLS"
   reject "$GRANT" CURL_ERROR=granted
   reject "$GRANT" BREAK_PHASE=revoked CODE=200
+}
+
+@test "Data plane pod not Ready at first: the probe polls until Ready, then passes" {
+  probe "$GRANT" DP_NOT_READY=2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS: data plane for Gateway edge is Ready"* ]]
+  [ "$(cat "$STATE.dp")" = 3 ]
+}
+
+@test "Data plane pod never Ready: the probe fails at the bound with a clear message" {
+  ulimit -t 20
+  reject "$GRANT" DP_NOT_READY=never NGF_DATAPLANE_ATTEMPTS=3
+  [[ "$output" == *"data plane for Gateway edge not Ready after 3 polls"* ]]
+  [ "$(cat "$STATE.dp")" = 3 ]
+  [ ! -s "$STATE.traffic" ]
+}
+
+@test "No data plane pod found: the probe falls through to the request retry" {
+  probe "$GRANT" DP_NONE=1 NGF_DATAPLANE_FIND_ATTEMPTS=2 CONNECT_FAILS=1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"NOTE: no data-plane pod for Gateway edge"* ]]
+  [ "$(cat "$STATE.dp")" = 2 ]
+  [ "$(cat "$STATE.conn")" = 4 ]
+}
+
+@test "First request retries connect errors and passes when the data plane answers" {
+  probe "$GRANT" CONNECT_FAILS=2
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STATE.traffic")" = $'denied\ngranted\nrevoked' ]
+  [ "$(cat "$STATE.conn")" = 5 ]
+}
+
+@test "Connect errors that never clear fail at the bound" {
+  ulimit -t 20
+  reject "$GRANT" CONNECT_FAILS=99 NGF_CONNECT_ATTEMPTS=3
+  [[ "$output" == *"denied request failed (curl exit 7)"* ]]
+  [ "$(cat "$STATE.conn")" = 3 ]
+}
+
+@test "A real HTTP status is not retried as a connect error" {
+  reject "$GRANT" BREAK_PHASE=denied CODE=404 BODY=missing NGF_CONNECT_ATTEMPTS=5
+  [ "$(cat "$STATE.conn")" = 1 ]
 }
 
 @test "ReferenceGrant never removes a pre-existing grant" {

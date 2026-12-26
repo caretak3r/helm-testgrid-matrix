@@ -15,7 +15,7 @@ scenario for this primer verifies that the consumer chart can:
 
 | Item | Value |
 |---|---|
-| Chart | `cilium/cilium`, version from `engine/defaults/versions.yaml` (`cni.cilium.version`, now `1.19.4`) |
+| Chart | `cilium/cilium`, version from the project `chart-test/versions.yaml` (`cni.cilium.version`, now `1.19.4` in `examples/sample-product-chart/chart-test/versions.yaml`) |
 | Gateway API CRDs (required) | `v1.4.1`, standard channel: GatewayClass, Gateway, HTTPRoute, GRPCRoute, ReferenceGrant |
 | GatewayClass | `cilium` (created by the Cilium helm release) |
 | controllerName | `io.cilium/gateway-controller` |

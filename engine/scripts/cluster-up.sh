@@ -169,7 +169,9 @@ case "$PROVIDER" in
         # The API server answers before any CNI is up, so a CRD apply does not need Ready nodes.
         for _pre_manifest in ${CTS_CNI_PRE_MANIFESTS:-}; do
           echo "==> Applying CNI pre-manifest before Cilium: $_pre_manifest"
-          kubectl_ctx apply --server-side --force-conflicts -f "$_pre_manifest"
+          # kubectl has no timeout on a URL fetch (--request-timeout does not cover it): fetch with curl, bounded.
+          curl -fsSL --proto '=https' --max-time 120 "$_pre_manifest" |
+            kubectl_ctx apply --server-side --force-conflicts -f -
         done
         # Resolve the control-plane IP on the kind docker network.
         # Cilium kube-proxy replacement needs the real API server host, not 127.0.0.1.

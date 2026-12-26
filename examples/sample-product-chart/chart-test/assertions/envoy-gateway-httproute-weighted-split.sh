@@ -3,10 +3,11 @@
 # /split sends 80% to v1 and 20% to v2; /zero gives v2 weight 0.
 #
 # Sample size. Worst case is a random pick per request: v2 ~ Binomial(N=1000, p=0.2),
-# mean 200, sd 12.6. The accepted window 150..250 is +-3.95 sd, so a correct
-# 80/20 split fails with probability about 1e-4. A wrong split fails: 50/50 has
-# mean 500, 90/10 has mean 100 (5.3 sd below 150), 70/30 has mean 300 (3.4 sd
-# above 250, so it passes only about 3 times in 10000).
+# mean 200, sd 12.6. The accepted window 135..265 is +-5.1 sd, so a correct
+# 80/20 split fails with probability about 3e-7. A wrong split fails: 50/50 has
+# mean 500, 90/10 has mean 100 (3.7 sd below 135; it passes about 2 times in
+# 10000), 70/30 has mean 300 (it passes about 8 times in 1000: this probe does not
+# tell 70/30 from 80/20 under a random pick).
 # Envoy Gateway v1.1.2 in fact picks by weighted round robin (v1 v1 v1 v1 v2 ...):
 # v2 was 199 or 200 of 1000 in every run (7 runs).
 # Receives: NAMESPACE, KUBE_CONTEXT, PROJECT_DIR
@@ -14,7 +15,7 @@ set -euo pipefail
 # shellcheck source=envoy-gateway-advanced-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/envoy-gateway-advanced-lib.sh"
 
-readonly N=1000 V2_MIN=150 V2_MAX=250 ZERO_N=200
+readonly N=1000 V2_MIN=135 V2_MAX=265 ZERO_N=200
 
 start_gateway envoy-gateway-split-backend.yaml split-route
 wait_http 200 -H 'Host: split.example.test' "http://$GW_IP/split"

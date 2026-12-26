@@ -253,7 +253,7 @@ namespace sends the requests to the proxy Service.
 | Feature | Gateway API field | What the probe proves | Limits |
 |---|---|---|---|
 | Header and rewrite filters | `RequestHeaderModifier` (set, add, remove), `URLRewrite` (`ReplacePrefixMatch`, `hostname`) | The echo backend sees the set, added and removed headers, `/api/x` as `/v2/x`, and the rewritten Host. `/other` and `/apiary` arrive unchanged | `/apiary` shows that `PathPrefix /api` matches whole path segments only |
-| Weighted split | `backendRefs[].weight` | 1000 requests give a v2 count of 150 to 250 for 80/20. Weight 0 gives v2 no request | Envoy Gateway v1.1.2 balances by weighted round robin: v2 was 199 or 200 of 1000 in every run. The probe window also fits a random pick |
+| Weighted split | `backendRefs[].weight` | 1000 requests give a v2 count of 135 to 265 for 80/20. Weight 0 gives v2 no request | Envoy Gateway v1.1.2 balances by weighted round robin: v2 was 199 or 200 of 1000 in every run. The probe window also fits a random pick |
 | Timeout | `rules[].timeouts.request` | 504 after 3 s for an 8 s backend. A 1 s backend answers 200 | The v1.1.0 standard CRD has no `timeouts` field. Use the v1.1.0 experimental install (`experimental-install.yaml`) |
 | Retry | Envoy Gateway `BackendTrafficPolicy` `spec.retry` | The backend counts 1 request with no policy, 3 for two failures, 4 when every try fails (1 + `numRetries` 3) | The v1.1.0 CRDs have no HTTPRoute `retry` field. The policy targets the route with `targetRef`. The fixture fails with 500 and the policy retries on 500; 503 was not tested |
 

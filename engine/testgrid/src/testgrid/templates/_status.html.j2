@@ -1,0 +1,61 @@
+{# The visible label also names the status for assistive technology. #}
+{% set marks = {
+  "PASS": "✓", "FAIL": "✕", "PARTIAL": "◐", "INCONCLUSIVE": "≈",
+  "INTERRUPTED": "Ⅱ", "SKIP": "↷", "UNTESTED": "○", "NOT RUN": "–",
+  "AUTHORED": "◇", "UNKNOWN": "?",
+  "open": "!", "in_progress": "◐", "fixed": "✓", "dismissed": "–"
+} %}
+{% macro glyph(status) -%}
+  <span aria-hidden="true">{{ marks.get(status, "?") }}</span>
+{%- endmacro %}
+
+{% macro badge(status, count=none, label=none, extra="") -%}
+  {% set cloud = status == "AUTHORED" %}
+  {% set classes = ("cloud " if cloud else "") ~ status_class(status) ~ (" " ~ extra if extra else "") %}
+  <span class="badge {{ classes }}"{% if cloud %} title="{{ cloud_tooltip }}"{% endif %}>
+    {{- glyph(status) }}{{ label or status }}{% if count is not none %} · {{ count }}{% endif -%}
+  </span>
+{%- endmacro %}
+
+{% macro result_bar(counts) %}
+  {% if counts %}
+  <div class="result-bar" aria-hidden="true">
+    {% for status, count in counts.items() if count %}
+    <span class="{{ status_class(status) }}" style="flex: {{ count }}"></span>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endmacro %}
+
+{% macro count_badges(counts, required=("PASS", "FAIL")) %}
+  {% for status in required %}
+  {{ badge(status, counts.get(status, 0), extra="zero-count" if not counts.get(status) else "") }}
+  {% endfor %}
+  {% for status, count in counts.items() if status not in required %}
+  {{ badge(status, count) }}
+  {% endfor %}
+{% endmacro %}
+
+{% macro empty_catalog(matrix) %}
+  <p class="empty-state">
+    {% if matrix is none %}
+    The build could not find the scenario directory. Add scenarios or use
+    <code>--scenarios</code> to select an existing directory when you rebuild.
+    {% else %}
+    0 scenarios in the catalog. Add scenarios to the directory specified by
+    <code>--scenarios</code> and rebuild the dashboard.
+    {% endif %}
+  </p>
+{% endmacro %}
+
+{% macro catalog_summary(matrix, show_all_counts=true) %}
+  <div class="support-matrix-summary">
+    <strong>{{ "%.1f"|format(matrix.pass_rate_pct) }}% passing ({{ matrix.statuses.PASS }} of {{ matrix.rows|length }})</strong>
+    <span>{{ matrix.run_count }} of {{ matrix.rows|length }} run</span>
+    {% if show_all_counts %}
+    {{ count_badges(matrix.statuses) }}
+    {% else %}
+    {{ badge("FAIL", label="Failing now: " ~ matrix.statuses.FAIL, extra="zero-count" if not matrix.statuses.FAIL else "") }}
+    {% endif %}
+  </div>
+{% endmacro %}

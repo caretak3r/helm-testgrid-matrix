@@ -1,0 +1,70 @@
+{# All pages use the normalized UTC timestamp from run_order. #}
+{% macro run_time(stamp, stacked=false) -%}
+  {%- set clock = stamp[11:19] ~ " UTC" -%}
+  <time datetime="{{ stamp[:19] }}Z">{{ stamp[:10] }} {% if stacked %}<small>{{ clock }}</small>{% else %}{{ clock }}{% endif %}</time>
+{%- endmacro -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page_title }} — helm-testgrid-matrix</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+{# Underscores keep this fragment distinct from scenario IDs. #}
+<a class="skip-link" href="#main_content">Skip to content</a>
+<header class="site-header">
+  <div class="brand">
+    <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+      <rect x="1" y="1" width="9" height="9" rx="2"/>
+      <rect x="14" y="1" width="9" height="9" rx="2"/>
+      <rect x="1" y="14" width="9" height="9" rx="2"/>
+      <path d="M14 18l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.5"/>
+    </svg>
+    helm-testgrid-matrix
+  </div>
+  {% include "_nav.html.j2" %}
+</header>
+
+<main id="main_content" tabindex="-1">
+  <ol class="breadcrumb" aria-label="Breadcrumb">
+    {% if active_page == "home" %}
+    <li>Home</li>
+    {% else %}
+    <li><a href="{{ base_path }}home.html">Home</a></li>
+    {% endif %}
+    {% if run is defined %}
+    <li><a href="{{ base_path }}runs.html">Runs</a></li>
+    {% endif %}
+    <li><h1>{{ page_title }}</h1></li>
+  </ol>
+  {% block content %}{% endblock %}
+</main>
+{% if active_page in ("matrix", "runs", "versions") %}
+<script>
+// Keep the cues outside the scrolling layer, including on sticky table cells.
+for (const frame of document.querySelectorAll('.scroll-frame')) {
+  const scroller = frame.firstElementChild;
+  const updateEdges = () => {
+    const max = scroller.scrollWidth - scroller.clientWidth;
+    const x = scroller.scrollLeft;
+    // Scroll positions can be fractional or bounce past an end in Safari.
+    frame.toggleAttribute('data-scroll-left', max > 0 && x > 0.5);
+    frame.toggleAttribute('data-scroll-right', max > 0 && x < max - 0.5);
+  };
+  scroller.addEventListener('scroll', updateEdges, {passive: true});
+  if (!window.ResizeObserver) {
+    updateEdges();
+    window.addEventListener('resize', updateEdges);
+    continue;
+  }
+  const observer = new ResizeObserver(updateEdges);
+  observer.observe(scroller);
+  // Filtering rows or opening a group can change the content width alone.
+  for (const child of scroller.children) observer.observe(child);
+}
+</script>
+{% endif %}
+</body>
+</html>

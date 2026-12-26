@@ -1,20 +1,36 @@
-<nav class="top-nav" aria-label="Main navigation">
-  <a href="{{ base_path | default('') }}home.html"
-     class="nav-item{% if active_page == 'home' %} nav-active{% endif %}"
-     {% if active_page == 'home' %}aria-current="page"{% endif %}>Home</a>
-  <a href="{{ base_path | default('') }}getting-started.html"
-     class="nav-item{% if active_page == 'getting-started' %} nav-active{% endif %}"
-     {% if active_page == 'getting-started' %}aria-current="page"{% endif %}>Getting Started</a>
-  <a href="{{ base_path | default('') }}support-matrix.html"
-     class="nav-item{% if active_page == 'matrix' %} nav-active{% endif %}"
-     {% if active_page == 'matrix' %}aria-current="page"{% endif %}>Matrix</a>
-  <a href="{{ base_path | default('') }}runs.html"
-     class="nav-item{% if active_page == 'runs' %} nav-active{% endif %}"
-     {% if active_page == 'runs' %}aria-current="page"{% endif %}>Runs</a>
-  <a href="{{ base_path | default('') }}recommendations.html"
-     class="nav-item{% if active_page == 'recommendations' %} nav-active{% endif %}"
-     {% if active_page == 'recommendations' %}aria-current="page"{% endif %}>Recommendations</a>
-  <a href="{{ base_path | default('') }}versions.html"
-     class="nav-item{% if active_page == 'versions' %} nav-active{% endif %}"
-     {% if active_page == 'versions' %}aria-current="page"{% endif %}>Versions</a>
+<button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav" hidden>Menu</button>
+<nav id="site-nav" class="top-nav" aria-label="Main navigation">
+  {% for key, path, label in [
+    ("home", "home", "Home"),
+    ("runs", "runs", "Runs"),
+    ("matrix", "support-matrix", "Matrix"),
+    ("recommendations", "recommendations", "Recommendations"),
+    ("versions", "versions", "Versions"),
+    ("getting-started", "getting-started", "Getting Started")
+  ] %}
+  <a href="{{ base_path }}{{ path }}.html" class="nav-item{% if active_page == key %} nav-active{% endif %}"
+     {% if active_page == key %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
 </nav>
+<script>
+(() => {
+  const toggle = document.querySelector('.nav-toggle');
+  const header = toggle.closest('header');
+  const close = () => toggle.setAttribute('aria-expanded', 'false');
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    toggle.setAttribute('aria-expanded', toggle.getAttribute('aria-expanded') !== 'true');
+  });
+  header.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+      close();
+      toggle.focus();
+    }
+  });
+  for (const type of ['focusin', 'click']) {
+    document.addEventListener(type, event => {
+      if (!header.contains(event.target)) close();
+    });
+  }
+})();
+</script>

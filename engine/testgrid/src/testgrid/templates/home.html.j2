@@ -1,73 +1,93 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>helm-testgrid-matrix — dashboard</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
+{% extends "_page.html.j2" %}
+{% from "_status.html.j2" import badge, glyph, result_bar, count_badges, catalog_summary, empty_catalog %}
+{% set page_title = "Dashboard" %}
 
-<header class="brand">
-  <div>
-    <h1>helm-testgrid-matrix</h1>
-    <p class="hint">Scenario-based regression dashboard for product Helm charts.</p>
-  </div>
-  {% include "_nav.html.j2" %}
-</header>
+{% macro run_link(item) %}
+  {% if item.linked %}<a href="{{ item.id|urlencode }}/index.html">{{ item.id }}</a>{% else %}{{ item.id }}{% endif %}
+{% endmacro %}
 
-<section class="home-cards">
-  <h2>Dashboard</h2>
-  <div class="card-grid">
+{% block content %}
+<div class="health-grid">
+  <section class="home-card latest-run">
+    {% if history %}
+    {% set latest = history[0] %}
+    <h2>Latest run {{ badge(latest.verdict) }}</h2>
+    <strong>{{ run_link(latest) }}</strong>
+    <div class="hint">{% if latest.time %}{{ run_time(latest.time) }} · {% endif %}{{ latest.total }} scenario{{ 's' if latest.total != 1 }}</div>
+    {{ result_bar(latest.counts) }}
+    {% if latest.total %}
+    <div class="counts">{{ count_badges(latest.counts, ("PASS", "FAIL", "UNTESTED")) }}</div>
+    {% else %}
+    <p>No scenario results. Check the run configuration and run the tests again.</p>
+    {% endif %}
+    {% else %}
+    <h2>Latest run</h2>
+    {% if run_count %}See <a href="runs.html">Run History</a> for results.
+    {% else %}No runs yet. <a href="getting-started.html">Run your first test</a>.{% endif %}
+    {% endif %}
+  </section>
 
-    <a href="getting-started.html" class="home-card" aria-label="Getting Started">
-      <div class="home-card-icon">🚀</div>
-      <div class="home-card-title">Getting Started</div>
-      <div class="home-card-metric">Quick Start</div>
-      <div class="home-card-hint">Prerequisites, setup, and step-by-step workflow</div>
-    </a>
+  <section class="home-card home-recs">
+    <h2><a href="recommendations.html">Recommendations</a></h2>
+    <strong>{{ glyph("open" if open_rec_count else "fixed") }} {{ open_rec_count }} Open{% if fixed_rec_count > 0 %}, {{ fixed_rec_count }} Fixed{% endif %}</strong>
+    <p class="hint">
+      {% if open_rec_count %}Review suggested fixes from all runs.
+      {% elif matrix and matrix.rows %}No open recommendations. Check the Support Matrix for gaps.
+      {% elif run_count %}No open recommendations. <a href="runs.html">Review run results</a>.
+      {% else %}No open recommendations. <a href="getting-started.html">Run a test</a> to check for failures.
+      {% endif %}
+    </p>
+  </section>
 
-    <a href="support-matrix.html" class="home-card" aria-label="Support Matrix">
-      <div class="home-card-icon">🗂</div>
-      <div class="home-card-title">Support Matrix</div>
-      <div class="home-card-metric">
-        {% if pass_rate_pct is defined %}
-          {{ "%.1f"|format(pass_rate_pct) }}% passing
-        {% else %}
-          0% passing
-        {% endif %}
-      </div>
-      <div class="home-card-hint">Scenario pass rate (passed / all catalog scenarios)</div>
-    </a>
+  <section class="home-card home-coverage">
+    <h2><a href="support-matrix.html">Support Matrix</a></h2>
+    {% if matrix and matrix.rows %}
+    {{ catalog_summary(matrix) }}
+    <p class="hint">Latest result per scenario across the full catalog, including authored-only scenarios.</p>
+    <h3>Current failures</h3>
+    {% if failures %}
+    <ul>
+      {% for scenario_id, run_id, linked in failures %}
+      <li>
+        {{ badge("FAIL") }}
+        {% if linked %}<a href="{{ run_id|urlencode }}/index.html#{{ scenario_id|urlencode }}">{{ scenario_id }}</a>{% else %}{{ scenario_id }}{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if matrix.statuses.FAIL > failures|length %}<a href="support-matrix.html">View all {{ matrix.statuses.FAIL }} failures</a>{% endif %}
+    {% else %}
+    <p>No current catalog failures. <a href="support-matrix.html">Review scenario coverage</a>.</p>
+    {% endif %}
+    {% elif pass_rate_pct %}
+    {{ "%.1f"|format(pass_rate_pct) }}% passing · Catalog counts unavailable
+    {% else %}
+    {{ empty_catalog(matrix) }}
+    {% endif %}
+  </section>
 
-    <a href="runs.html" class="home-card" aria-label="Run History">
-      <div class="home-card-icon">🏃</div>
-      <div class="home-card-title">Run History</div>
-      <div class="home-card-metric">
-        {{ run_count }} {% if run_count == 1 %}Run{% else %}Runs{% endif %}
-      </div>
-      <div class="home-card-hint">All scenario test runs for this chart</div>
-    </a>
-
-    <a href="recommendations.html" class="home-card" aria-label="Recommendations">
-      <div class="home-card-icon">💡</div>
-      <div class="home-card-title">Recommendations</div>
-      <div class="home-card-metric">
-        {{ open_rec_count }} Open{% if fixed_rec_count > 0 %}, {{ fixed_rec_count }} Fixed{% endif %}
-      </div>
-      <div class="home-card-hint">Actionable chart-fix suggestions from FAIL results</div>
-    </a>
-
-    <a href="versions.html" class="home-card" aria-label="Versions">
-      <div class="home-card-icon">🔖</div>
-      <div class="home-card-title">Versions</div>
-      <div class="home-card-metric">
-        {{ version_status | capitalize }}
-      </div>
-      <div class="home-card-hint">Kubernetes, CLI tools and preinstall versions</div>
-    </a>
-
-  </div>
-</section>
-
-</body>
-</html>
+  <section class="home-card home-history">
+    <h2><a href="runs.html">Run History</a> <span class="hint">{{ run_count }} {{ "Run" if run_count == 1 else "Runs" }}</span></h2>
+    {% if history %}
+    <ol>
+      {% for item in history %}
+      <li>
+        <div>{{ run_link(item) }}<div class="hint">{% if item.time %}{{ run_time(item.time) }}{% endif %}</div></div>
+        <div>
+          {{ result_bar(item.counts) }}
+          <div class="counts">
+            {% for status, count in item.counts.items() %}
+            <span class="{{ status_class(status) }}">{{ glyph(status) }} {{ count }} {{ status }}</span>
+            {% else %}No scenarios{% endfor %}
+          </div>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% elif not run_count %}Generate a report to compare runs here.{% endif %}
+  </section>
+</div>
+<div class="home-card home-setup">
+  <a href="getting-started.html">Getting Started</a>
+  <span><a href="versions.html">Versions</a> · {{ version_status|capitalize }}</span>
+</div>
+{% endblock %}

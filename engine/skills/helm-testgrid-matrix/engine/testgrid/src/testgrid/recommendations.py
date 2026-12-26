@@ -849,9 +849,20 @@ def _generate_fix_prompt(
 # ---------------------------------------------------------------------------
 
 
+def run_order(run: Run) -> tuple[str, str]:
+    """Compare quoted ISO times and YAML datetime strings on the same UTC clock."""
+    try:
+        stamp = datetime.fromisoformat(run.timestamp_utc or "")
+    except ValueError:
+        return "", run.run_id
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    return stamp.astimezone(UTC).isoformat(timespec="microseconds"), run.run_id
+
+
 def _ordered_results(runs: list[Run]) -> Iterator[tuple[str, Scenario]]:
     """Preserve the order of repeated attempts within a run."""
-    for run in sorted(runs, key=lambda r: (r.timestamp_utc or "", r.run_id)):
+    for run in sorted(runs, key=run_order):
         for scenario in run.scenarios:
             yield run.run_id, scenario
 

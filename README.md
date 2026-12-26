@@ -252,7 +252,7 @@ for individual integrations.
 | Certificates | cert-manager, manual-tls, mounted-tls |
 | CNI | cilium-ebpf, cilium-ingress, cilium-network-policy |
 | Ingress controllers | traefik, nginx-ingress, contour |
-| Gateway API | envoy-gateway, istio-gateway-api, contour-gateway-api |
+| Gateway API | envoy-gateway, istio-gateway-api, contour-gateway-api, nginx-gateway-fabric, cilium-gateway-api |
 | Service mesh | istio-service-mesh, istio-ingress-gateway, linkerd |
 | Policy | opa-gatekeeper, kyverno |
 

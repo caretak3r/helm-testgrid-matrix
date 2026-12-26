@@ -1,0 +1,6 @@
+---
+# Cilium helm values for gateway-api-cilium-gateway-api-basic (Cilium 1.19.x).
+# kubeProxyReplacement, k8sServiceHost and k8sServicePort come from install-cilium.sh.
+# The Gateway API CRDs exist before Cilium installs (cluster.cni.pre_manifests).
+gatewayAPI:
+  enabled: true

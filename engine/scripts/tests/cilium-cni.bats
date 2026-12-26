@@ -64,6 +64,14 @@ exit 0
 KUBECTL_EOF
   chmod +x "$fake_dir/kubectl"
 
+  # curl stub: logs the call, fails when FAKE_CURL_FAIL=1
+  cat > "$fake_dir/curl" <<'CURL_EOF'
+#!/usr/bin/env bash
+echo "curl $*" >> "${FAKE_BIN_DIR}/calls.log"
+if [ "${FAKE_CURL_FAIL:-}" = "1" ]; then exit 22; fi
+CURL_EOF
+  chmod +x "$fake_dir/curl"
+
   # helm stub
   cat > "$fake_dir/helm" <<'HELM_EOF'
 #!/usr/bin/env bash
@@ -877,4 +885,78 @@ _assert_cilium_waits_pinned() {
   [ "$status" -eq 1 ]
   [ "$(echo "$output" | grep -c 'CLUSTER_NAME is not set')" -eq 1 ]
   [ "$(grep -c '^helm upgrade' "$FAKE_BIN_DIR/calls.log")" -eq 0 ]
+}
+
+# ---------------------------------------------------------------------------
+# Group 9: cni.pre_manifests (Gateway API CRDs before the Cilium operator)
+# ---------------------------------------------------------------------------
+
+@test "cluster-up.sh applies CTS_CNI_PRE_MANIFESTS server-side before the Cilium helm install" {
+  export FAKE_KIND_CLUSTERS="helm-testgrid-matrix-cilium-test" FAKE_NO_CILIUM_DS=1
+  export CTS_CNI_PRE_MANIFESTS="https://example.test/a.yaml https://example.test/b.yaml"
+  _run_cilium_cluster_up
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [ "$(grep -c "^curl .*--max-time [0-9]* https://example.test/[ab].yaml" "$LOG")" -eq 2 ]
+  [ "$(grep -c "^kubectl --context $CTX apply --server-side --force-conflicts -f -$" "$LOG")" -eq 2 ]
+  local apply_line helm_line
+  apply_line=$(grep -n 'apply --server-side' "$LOG" | tail -1 | cut -d: -f1)
+  helm_line=$(grep -n '^helm upgrade --install cilium' "$LOG" | head -1 | cut -d: -f1)
+  [ "$apply_line" -lt "$helm_line" ]
+}
+
+@test "cluster-up.sh applies no pre-manifest when CTS_CNI_PRE_MANIFESTS is unset" {
+  export FAKE_KIND_CLUSTERS="helm-testgrid-matrix-cilium-test" FAKE_NO_CILIUM_DS=1
+  unset CTS_CNI_PRE_MANIFESTS
+  _run_cilium_cluster_up
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [ "$(grep -c 'apply --server-side' "$LOG")" -eq 0 ]
+}
+
+@test "scenario schema accepts https cni.pre_manifests and rejects other schemes" {
+  run jq -e '.properties.cluster.properties.cni.properties.pre_manifests.items.pattern == "^https://\\S+$"' "$CANONICAL_SCHEMA"
+  [ "$status" -eq 0 ]
+  local scen="$BATS_TEST_TMPDIR/s.yaml"
+  cp "$ROOT_DIR/examples/sample-product-chart/chart-test/scenarios/gateway-api/gateway-api-cilium-gateway-api-basic.yaml" "$scen"
+  run check-jsonschema --schemafile "$CANONICAL_SCHEMA" "$scen"
+  [ "$status" -eq 0 ]
+  sed -i.bak 's|https://github.com|http://github.com|' "$scen"
+  run check-jsonschema --schemafile "$CANONICAL_SCHEMA" "$scen"
+  [ "$status" -ne 0 ]
+}
+
+@test "cluster-up.sh aborts before the Cilium helm install when a pre-manifest fetch fails" {
+  export FAKE_KIND_CLUSTERS="helm-testgrid-matrix-cilium-test" FAKE_NO_CILIUM_DS=1
+  export CTS_CNI_PRE_MANIFESTS="https://example.test/a.yaml" FAKE_CURL_FAIL=1
+  _run_cilium_cluster_up
+  [ "$status" -ne 0 ]
+  [ "$(grep -c '^helm upgrade --install cilium' "$LOG")" -eq 0 ]
+}
+
+# Stub CLIs make every run hermetic: an accepted entry stops at the Docker check, a rejected one stops before it.
+_run_pre_manifest_scheme() {
+  local scen="$BATS_TEST_TMPDIR/s.yaml" stub="$BATS_TEST_TMPDIR/stub" c
+  cp "$ROOT_DIR/examples/sample-product-chart/chart-test/scenarios/gateway-api/gateway-api-cilium-gateway-api-basic.yaml" "$scen"
+  ENTRY="$1" yq -i '.cluster.cni.pre_manifests = [strenv(ENTRY)]' "$scen"
+  mkdir -p "$stub"
+  for c in kind docker kubectl helm minikube k3d; do
+    printf '#!/bin/sh\nexit 97\n' > "$stub/$c"
+    chmod +x "$stub/$c"
+  done
+  run env PATH="$stub:$PATH" PROJECT_DIR="$ROOT_DIR/examples/sample-product-chart" REPORTS_DIR="$BATS_TEST_TMPDIR/reports" \
+    CLUSTER_NAME=helm-testgrid-matrix-prem-test "$BASH" "$CANONICAL_RUN_SCENARIO" "$scen"
+}
+
+@test "run-scenario.sh accepts an https cni.pre_manifests entry" {
+  _run_pre_manifest_scheme "https://example.test/crds.yaml"
+  [[ "$output" != *"must be an https:// URL"* ]]
+}
+
+@test "run-scenario.sh rejects a non-https cni.pre_manifests entry before any cluster call" {
+  local entry
+  for entry in "http://example.test/a.yaml" "file:///etc/passwd" "ftp://example.test/a.yaml" \
+    ";touch /tmp/pwned" '$(touch /tmp/pwned)' "https://example.test/a.yaml b.yaml"; do
+    _run_pre_manifest_scheme "$entry"
+    [ "$status" -eq 1 ] || { echo "entry '$entry' exit $status: $output" >&2; false; }
+    [[ "$output" == *"must be an https:// URL"* ]] || { echo "entry '$entry': $output" >&2; false; }
+  done
 }

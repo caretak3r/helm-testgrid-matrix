@@ -35,7 +35,7 @@ _render_diff() {
         then del(.metadata.labels["app.kubernetes.io/managed-by"]) else . end |
       reduce (["metadata","annotations"], ["metadata","labels"],
               ["spec","template","metadata","annotations"], ["spec","template","metadata","labels"]) as $p
-        (.; if getpath($p) | . == null or . == {} then delpaths([$p]) else . end) |
+        (.; if (try getpath($p) catch 0) | . == null or . == {} then delpaths([$p]) else . end) |
       if .kind == "Secret" then del(.data, .stringData) else . end;
 
     def changes($a; $b; $path):

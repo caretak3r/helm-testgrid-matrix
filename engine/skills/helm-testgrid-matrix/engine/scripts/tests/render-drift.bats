@@ -274,3 +274,32 @@ EOF2
   run grep -E 'one|two' "$DRIFT"
   [ "$status" -eq 1 ]
 }
+
+@test "a scalar or array spec.template in a custom resource does not make the comparison fail" {
+  cat > "$RENDER" <<'EOF2'
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: example.org/v1
+    kind: Widget
+    metadata: {name: scalar}
+    spec: {template: t}
+  - apiVersion: example.org/v1
+    kind: Widget
+    metadata: {name: array}
+    spec: {template: [a, b]}
+  - apiVersion: example.org/v1
+    kind: Widget
+    metadata: {name: plain}
+    spec: scalar-spec
+EOF2
+  cat > "$LIVE" <<'EOF2'
+{"kind":"List","items":[
+  {"apiVersion":"example.org/v1","kind":"Widget","metadata":{"name":"scalar","namespace":"shop"},"spec":{"template":"t"}},
+  {"apiVersion":"example.org/v1","kind":"Widget","metadata":{"name":"array","namespace":"shop"},"spec":{"template":["a","b"]}},
+  {"apiVersion":"example.org/v1","kind":"Widget","metadata":{"name":"plain","namespace":"shop"},"spec":"scalar-spec"}
+]}
+EOF2
+  run_drift
+  yq -o=json '.' "$DRIFT" | jq -e '.status == "match" and .rendered == 3 and .differences == []'
+}

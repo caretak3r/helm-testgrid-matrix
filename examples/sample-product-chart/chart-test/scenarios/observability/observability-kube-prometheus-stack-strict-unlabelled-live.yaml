@@ -1,0 +1,49 @@
+---
+id: observability-kube-prometheus-stack-strict-unlabelled-live
+name: "kube-prometheus-stack — Strict selectors ignore an unlabelled ServiceMonitor / PodMonitor"
+description: >-
+  Negative control for observability-kube-prometheus-stack-permissive-live. Installs
+  kube-prometheus-stack 94.6.0 with its default release-label selectors, then deploys the same
+  storefront product values as the permissive scenario (monitoring.enabled, NO release label).
+  The probe (KPS_SELECTOR_MODE=strict-unlabelled) proves that Prometheus is healthy and scrapes
+  its own targets, and that no product target, no product nginx_up series and no product rule
+  group appears for the whole absence window.
+labels: {customer: any, profile: observability}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: helm
+      chart: prometheus-community/kube-prometheus-stack
+      version: 94.6.0
+      release: kps
+      namespace: monitoring
+      repo:
+        name: prometheus-community
+        url: "https://prometheus-community.github.io/helm-charts"
+      values: chart-test/fixtures/observability/kube-prometheus-stack-values.yaml
+      wait: pods-ready
+      wait_timeout: 10m
+  helm_timeout: 10m
+product:
+  chart: integration-charts/kube-prometheus-stack
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/observability/kube-prometheus-stack-unlabelled-product-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: kps
+    namespace: monitoring
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: smoke-script
+    path: chart-test/assertions/kube-prometheus-stack-strict-unlabelled-live.sh
+tags: [nightly]
+mechanisms: ['addon:kube-prometheus-stack', 'feature:prometheus-operator']
+category: observability
+integration: kube-prometheus-stack
+tier: live

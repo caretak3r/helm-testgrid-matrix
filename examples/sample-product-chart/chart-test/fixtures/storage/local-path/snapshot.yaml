@@ -1,0 +1,8 @@
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: backup
+spec:
+  volumeSnapshotClassName: htm-hostpath
+  source:
+    persistentVolumeClaimName: data-sample-0

@@ -1,0 +1,36 @@
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: sample-gw
+  namespace: sample
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: tcp
+      protocol: TCP
+      port: 9000
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds: [{kind: TCPRoute}]
+---
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TCPRoute
+metadata:
+  name: sample-tcp-route
+  namespace: sample
+spec:
+  parentRefs:
+    - name: sample-gw
+      sectionName: tcp
+  rules:
+    - backendRefs:
+        - name: tcp-echo
+          port: 9000

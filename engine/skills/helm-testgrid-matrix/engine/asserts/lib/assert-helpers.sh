@@ -81,9 +81,11 @@ wait_with_backoff() {
       break
     fi
 
-    # Calculate backoff: 1s, 2s, 4s, 8s, 16s, 30s (capped)
-    local delay=$(( 1 << (attempt - 1) ))
-    [ "$delay" -gt 30 ] && delay=30
+    # Cap before shifting so long waits cannot overflow at attempt 64.
+    local delay=30
+    if [ "$attempt" -le 5 ]; then
+      delay=$(( 1 << (attempt - 1) ))
+    fi
 
     # Ensure we don't sleep past the timeout ceiling
     now=$(date +%s 2>/dev/null || printf '%s' "$SECONDS")
@@ -345,6 +347,26 @@ count_rendered_docs() {
   yq '.kind // ""' "$file" 2>/dev/null | grep -Evc '^$|^null$|^---$' || true
 }
 
+# Empty documents still occupy a yq document index. A count of non-empty
+# documents is only a preflight check, not an upper bound on those indices.
+rendered_doc_indices() {
+  if [ "$(count_rendered_docs "$1")" -eq 0 ]; then
+    echo "FAIL: no documents found in rendered output" >&2
+    return 1
+  fi
+  yq -N 'select(.kind) | di' "$1"
+}
+
+# Return the yq path to the object with the pod's metadata and spec.
+pod_template_path() {
+  case "$1" in
+    Pod) echo . ;;
+    CronJob) echo .spec.jobTemplate.spec.template ;;
+    Deployment|StatefulSet|DaemonSet|Job|ReplicaSet) echo .spec.template ;;
+    *) return 1 ;;
+  esac
+}
+
 # ──────────────────────────────────────────────────────────────────────
 # release_manifest  —  The rendered manifest of the installed release.
 #
@@ -419,6 +441,7 @@ release_objects() {
   wanted=$(printf '%s' "$kinds" | tr '[:upper:]' '[:lower:]')
   # kubectl rejects -n <ns> for a document with another namespace, so each document
   # carries its namespace and the call has no -n.
+  # shellcheck disable=SC2016  # yq binds $d to the current document.
   docs=$(printf '%s\n' "$manifest" | WANTED="$wanted" NS="$ns" yq -o json -I0 \
     'select(.kind) | . as $d | select((env(WANTED) | split(",")) | any_c(. == ($d.kind | downcase)))
      | .metadata.namespace = (.metadata.namespace // strenv(NS))') \

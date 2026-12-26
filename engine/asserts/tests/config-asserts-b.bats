@@ -128,6 +128,9 @@ EOF
 }
 
 @test "init-containers: schema validates valid scenario" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/initcontainers-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: initcontainers-schema-valid
@@ -149,6 +152,9 @@ EOF
 }
 
 @test "init-containers: schema rejects missing expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/initcontainers-schema-no-ep.yaml"
   cat > "$s" <<'EOF'
 id: initcontainers-schema-no-ep
@@ -265,6 +271,9 @@ EOF
 }
 
 @test "host-network: schema validates valid scenario" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/hostnet-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: hostnet-schema-valid
@@ -286,6 +295,9 @@ EOF
 }
 
 @test "host-network: schema rejects missing expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/hostnet-schema-no-ep.yaml"
   cat > "$s" <<'EOF'
 id: hostnet-schema-no-ep
@@ -403,6 +415,9 @@ EOF
 }
 
 @test "lifecycle-hooks: schema validates valid scenario" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/lifecycle-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: lifecycle-schema-valid
@@ -424,6 +439,9 @@ EOF
 }
 
 @test "lifecycle-hooks: schema rejects missing expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/lifecycle-schema-no-ep.yaml"
   cat > "$s" <<'EOF'
 id: lifecycle-schema-no-ep
@@ -565,6 +583,9 @@ EOF
 }
 
 @test "dns-config: schema validates valid scenario" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/dns-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: dns-schema-valid
@@ -586,6 +607,9 @@ EOF
 }
 
 @test "dns-config: schema rejects missing expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/dns-schema-no-ep.yaml"
   cat > "$s" <<'EOF'
 id: dns-schema-no-ep
@@ -673,6 +697,9 @@ EOF
 # ═══════════════════════════════════════════════════════════════════════
 
 @test "config-asserts-b: all 4 types validate via check-jsonschema" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   for assert_type in init-containers host-network lifecycle-hooks dns-config; do
     local s="$TEST_TMPDIR/${assert_type}-valid.yaml"
     cat > "$s" <<EOF

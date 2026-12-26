@@ -7,6 +7,44 @@ in the bundled engine (a copy of the original at
 See also `docs/scenario-authoring.md` in the canonical engine repo for
 the human-readable walk-through with examples.
 
+## Scenario packs (v2)
+
+Use `capabilities` for integrations and `configurations` for chart settings.
+Each list is optional. List the packs in the required order.
+
+```yaml
+id: secure-ingress
+product: {chart: ./chart, release: app, namespace: app}
+capabilities:
+  - ref: certificates/cert-manager
+  - ref: ingress-controllers/nginx
+configurations:
+  - ref: security-context/restricted
+asserts: []
+```
+
+Each entry has one field, `ref`. Use `category/name`. Start each part with
+a lowercase letter or digit. Use only lowercase letters, digits and hyphens.
+The deprecated v1 strings `integration` and `capability` can appear together.
+They correspond to `capabilities` and `configurations`, respectively.
+
+Without pack references, include `cluster` and at least one assertion.
+With a pack reference, you can omit `cluster` and use an empty `asserts`
+list. The schema checks the references only for syntax. Use the scenario
+sweep to validate the packs and check for duplicate Helm release names
+in the same namespace. This check includes the product release.
+
+If you omit `cluster`, the runner uses `kind`. It applies
+`cluster.preinstall` first, then the prerequisites in declaration order
+across both lists. Use `--preinstall-only` to stop after these steps.
+
+For a full run, map each pack intent in the project's values map. Repeated
+requests for an intent must agree in type and value, including requests
+from `product.intents`. Explicit `product.set` overrides apply last.
+The runner executes the pack assertions first, then the scenario assertions.
+Each pack assertion result has a `pack` field in `axis/category/name` form.
+The replay bundle includes the resolved inputs.
+
 ## Provenance field (`generated_by`)
 
 Scenarios produced by this skill MUST set:

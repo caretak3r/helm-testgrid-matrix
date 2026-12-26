@@ -82,6 +82,22 @@ Run `scripts/introspect-chart.sh "$chart_dir"`. Emits a JSON profile:
 `kinds` lists every kind in the template source, including kinds that the
 default values disable. `signals` is the input to **Scan**.
 
+### Draft the values map for `init` only
+
+Use the project-relative `values_map` path from the v2 config. The default
+is `chart-test/values-map.yaml`. If the file exists, keep it and finish
+`init` without another prompt.
+
+Run `scripts/introspect-chart.sh "$chart_dir" --values-map` with `uv`.
+It prints a v1 YAML draft to stdout and ambiguous choices to stderr.
+Check each path against the chart defaults and template source. Ask the
+user to confirm **all ambiguous paths in one request**. Move only the
+confirmed choices from `unsupported` to `intents`. Keep all other gaps
+with their reasons. In headless mode, leave ambiguous paths unresolved.
+Save the map once, validate it against `engine/templates/values-map.schema.json`,
+and finish `init`. Do not start a cluster. The CLI `init` command already
+creates this draft. Do not repeat its review.
+
 ## Phase 6 — feasibility verdict
 
 Walk every requirement in the primer's feasibility checklist against the
@@ -233,9 +249,10 @@ Drives the engine pipeline: `cluster-up.sh` (idempotent) → `apply-scenario.sh`
 and `--wait` → each `asserts[*]` via `engine/asserts/<type>.sh`.
 
 Results: `$project_dir/chart-test/reports/scenario-<id>-<ts>/result.yaml`
-plus `logs/`. On FAIL, do NOT delete the cluster (default `KEEP_CLUSTER=1`)
-— tell the user the `kubectl --context kind-helm-testgrid-matrix` context +
+plus `logs/`. By default, the runner removes the cluster on early failure or interruption. To retain it for diagnosis on FAIL, set `KEEP_ON_FAILURE=1` before the run and leave `KEEP_CLUSTER=1` (the default for success and failed assertions)
+— tell the user the `kubectl --context kind-<CLUSTER_NAME>` context (default `kind-helm-testgrid-matrix-default`) +
 namespace to triage.
+With `--profile`, the runner deletes the scenario namespace it created even on FAIL, while the dispatcher keeps the shared cluster between scenarios and deletes it on exit.
 
 ## Phase 12 — update testgrid + show dashboard
 

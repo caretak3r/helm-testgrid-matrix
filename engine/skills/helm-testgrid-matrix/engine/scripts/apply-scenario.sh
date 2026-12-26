@@ -23,11 +23,13 @@ Usage: $(basename "$0") <scenario.yaml> [OPTIONS]
 Apply a scenario's preinstall list (helm charts and/or raw manifests)
 to the current kubectl context, then install the product chart (unless
 --preinstall-only is given). Assumes the cluster is already running.
+Product replay includes upgrade_from and idempotency. Use run-scenario.sh
+for assertions and rollback.
 
 Options:
   --help              Show this usage banner and exit
-  --preinstall-only   Apply only cluster.preinstall items; skip product
-                      chart install (backward compat for run-scenario.sh).
+  --preinstall-only   Apply cluster.preinstall and pack prerequisites in order.
+                      Skip the product chart install.
 
 Environment:
   PROJECT_DIR  Root directory of the consumer chart project (for resolving
@@ -60,20 +62,10 @@ fi
 SCENARIO="${1:?usage: apply-scenario.sh <scenario.yaml>}"
 [ -f "$SCENARIO" ] || { echo "ERROR: scenario not found: $SCENARIO" >&2; exit 1; }
 command -v yq   >/dev/null 2>&1 || { echo "ERROR: yq required (brew install yq)" >&2; exit 1; }
-command -v kubectl >/dev/null 2>&1 || { echo "ERROR: kubectl required" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-
-# Invocation-scoped helm repo state: under run-scenario.sh these are already
-# exported; standalone runs get a private temp dir so the user's global helm
-# config is never mutated.
-# shortcut: standalone tmp repo dir is not trap-cleaned, upgrade if this script gains an EXIT trap.
-if [ -z "${HELM_REPOSITORY_CONFIG:-}" ]; then
-  _helm_scope_dir="$(mktemp -d "${TMPDIR:-/tmp}/htm-helm-repo.XXXXXX")"
-  export HELM_REPOSITORY_CONFIG="$_helm_scope_dir/repositories.yaml"
-  export HELM_REPOSITORY_CACHE="$_helm_scope_dir/cache"
-fi
+. "$SCRIPT_DIR/lib/scenario-packs.sh"
 
 kubectl_ctx() {
   if [ -n "${KUBE_CONTEXT:-}" ]; then
@@ -116,6 +108,30 @@ cts_cleanup_tempfiles() {
 }
 # Trap EXIT, INT, TERM so tempfiles are cleaned up even on SIGTERM mid-loop
 trap 'cts_cleanup_tempfiles' EXIT INT TERM
+
+_INTENT_SET_ARGS=()
+plan=$(scenario_pack_plan "$SCENARIO" "$PROJECT_DIR")
+if [[ -n "$plan" ]]; then
+  SCENARIO=$(mktemp)
+  _CTS_TEMPFILES+=("$SCENARIO")
+  jq -e '.scenario' <<< "$plan" > "$SCENARIO"
+  if [[ "$PREINSTALL_ONLY" == 0 ]]; then
+    . "$SCRIPT_DIR/lib/product-intents.sh"
+    load_product_intents "$(jq -r '.id' "$SCENARIO")" "$(jq -c '.product.intents' "$SCENARIO")"
+    if [[ "$INTENT_GAPS" != '[]' ]]; then
+      echo "==> SKIP: intent '$(jq -r '.[0].intent' <<< "$INTENT_GAPS")' declared unsupported: $(jq -r '.[0].reason' <<< "$INTENT_GAPS")"
+      exit 0
+    fi
+  fi
+fi
+command -v kubectl >/dev/null 2>&1 || { echo "ERROR: kubectl required" >&2; exit 1; }
+
+# Set up standalone Helm state only after the complete preinstall list validates.
+if [ -z "${HELM_REPOSITORY_CONFIG:-}" ]; then
+  _helm_scope_dir="$(mktemp -d "${TMPDIR:-/tmp}/htm-helm-repo.XXXXXX")"
+  export HELM_REPOSITORY_CONFIG="$_helm_scope_dir/repositories.yaml"
+  export HELM_REPOSITORY_CACHE="$_helm_scope_dir/cache"
+fi
 
 resolve_path() {
   # Make a path absolute, relative to PROJECT_DIR if it isn't already.
@@ -322,6 +338,11 @@ apply_helm() {
 if [ "$PREINSTALL_ONLY" -eq 0 ]; then
   . "$SCRIPT_DIR/lib/product-namespace.sh"
   PRODUCT_NS_LABELS=$(product_namespace_labels "$SCENARIO")
+  . "$SCRIPT_DIR/lib/product-lifecycle.sh"
+  load_product_lifecycle
+  if [[ "$ROLLBACK" == true ]]; then
+    echo "==> Skipping rollback during product replay. Use run-scenario.sh to check assertions before rollback."
+  fi
 fi
 
 count=$(yq '.cluster.preinstall // [] | length' "$SCENARIO")
@@ -400,10 +421,18 @@ ensure_product_namespace "$PRODUCT_NS" "$PRODUCT_NS_LABELS" || {
 
 command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 
-helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
-# Do not let Helm recreate a labeled namespace without its policy.
-[ -n "$PRODUCT_NS_LABELS" ] || helm_args+=(--create-namespace)
-helm_args+=(--wait --timeout 5m)
+HELM_TIMEOUT=5m
+if [[ -n "$UPGRADE_CHART" || "$IDEMPOTENCY" == true ]]; then
+  HELM_TIMEOUT=$(yq '.cluster.helm_timeout // "5m"' "$SCENARIO")
+fi
+if [[ -n "$UPGRADE_CHART" ]]; then
+  helm_args=(upgrade "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+else
+  helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+  # Do not let Helm recreate a labeled namespace without its policy.
+  [ -n "$PRODUCT_NS_LABELS" ] || helm_args+=(--create-namespace)
+fi
+helm_args+=(--wait --timeout "$HELM_TIMEOUT")
 
 # Handle product.values files
 if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
@@ -415,6 +444,7 @@ if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
 fi
 
 # Handle product.set inline values via --set-json (keys as-is, values JSON-typed)
+helm_args+=("${_INTENT_SET_ARGS[@]}")
 set_count=$(yq '.product.set // {} | length' "$SCENARIO")
 if [ "$set_count" -gt 0 ]; then
   while IFS= read -r _entry; do
@@ -424,11 +454,17 @@ if [ "$set_count" -gt 0 ]; then
   done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
 fi
 
+if [[ -n "$UPGRADE_CHART" ]]; then
+  install_upgrade_source
+fi
 echo "    helm: ${helm_args[*]}"
 helm_ctx "${helm_args[@]}" || {
   echo "ERROR: product chart install failed" >&2
   exit 1
 }
+if [[ "$IDEMPOTENCY" == true ]]; then
+  check_product_idempotency "${helm_args[@]}"
+fi
 
 echo ""
 echo "==> OK: product chart installed"

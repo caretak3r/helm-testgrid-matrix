@@ -1,0 +1,37 @@
+---
+id: storage-local-path-snapshot
+name: CSI VolumeSnapshot restore
+description: >-
+  Use a kind cluster with the host-path CSI driver and snapshot controller. Restore a new volume and check the data after the source changes.
+category: storage
+integration: local-path
+tier: live
+tags: [storage-snapshot]
+mechanisms: ["addon:csi-driver-host-path", "storage:VolumeSnapshot"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: raw_manifest
+      path: chart-test/fixtures/storage/local-path/classes.yaml
+product:
+  chart: integration-charts/local-path
+  release: sample
+  namespace: storage-snapshot
+  set:
+    replicaCount: 1
+    storageClassName: htm-hostpath
+asserts:
+  - type: pods-ready
+    namespace: storage-snapshot
+    selector: app.kubernetes.io/instance=sample
+    timeout: 3m
+  - type: volume-mounts-present
+    namespace: storage-snapshot
+    source: rendered
+    expect_present: true
+    volume_name: data
+    mountPath: /data
+  - type: smoke-script
+    name: pvc-snapshot
+    path: chart-test/assertions/storage-local.sh

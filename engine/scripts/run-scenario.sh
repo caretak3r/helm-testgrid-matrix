@@ -8,6 +8,7 @@
 #   artifacts/applied-overrides.yaml  — helm_values map (single merged) + raw_manifest_refs seq
 #   artifacts/fixtures/               — byte-identical copies of ALL referenced fixture files
 #   artifacts/manifests/              — kubectl get -o yaml dumps of created resources
+#   artifacts/render-drift.yaml       — changed field paths after product installation
 #   artifacts/versions.json           — {helm, kubectl, kind, minikube, k8s_server}
 #   artifacts/logs/                   — all captured logs
 #
@@ -58,7 +59,6 @@ fi
 SCENARIO="${1:?usage: run-scenario.sh <scenario.yaml>}"
 [ -f "$SCENARIO" ] || { echo "ERROR: scenario not found: $SCENARIO" >&2; exit 1; }
 command -v yq   >/dev/null 2>&1 || { echo "ERROR: yq required" >&2; exit 1; }
-command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -66,6 +66,7 @@ ROOT_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 ASSERTS_DIR="$ENGINE_DIR/asserts"
 
 restore_original_context() {
+  if [[ -n "$EXPANDED_SCENARIO" ]]; then rm -f "$EXPANDED_SCENARIO"; fi
   if [ -n "${ORIGINAL_KUBE_CONTEXT:-}" ]; then
     current="$(kubectl config current-context 2>/dev/null || echo "")"
     if [ "$current" != "$ORIGINAL_KUBE_CONTEXT" ]; then
@@ -90,6 +91,9 @@ _interrupted=0
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 . "$SCRIPT_DIR/lib/redact-secrets.sh"
+. "$SCRIPT_DIR/lib/render-drift.sh"
+. "$SCRIPT_DIR/lib/scenario-packs.sh"
+. "$SCRIPT_DIR/lib/product-intents.sh"
 
 # Resolve PROJECT_DIR (same logic as apply-scenario.sh; could share but keep
 # explicit for greppability).
@@ -104,6 +108,19 @@ resolve_project_dir() {
 }
 PROJECT_DIR="${PROJECT_DIR:-$(resolve_project_dir)}"
 export PROJECT_DIR
+SOURCE_SCENARIO=$SCENARIO
+EXPANDED_SCENARIO=""
+ASSERTION_PACKS=()
+plan=$(scenario_pack_plan "$SCENARIO" "$PROJECT_DIR")
+if [[ -n "$plan" ]]; then
+  EXPANDED_SCENARIO=$(mktemp)
+  trap 'rm -f "$EXPANDED_SCENARIO"' EXIT
+  SCENARIO="$EXPANDED_SCENARIO"
+  yq -p=json -o=yaml -e '.scenario' <<< "$plan" > "$SCENARIO"
+  mapfile -t ASSERTION_PACKS < <(jq -r '.assertion_packs[]' <<< "$plan")
+  unset plan
+fi
+command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 
 resolve_path() {
   case "$1" in /*) echo "$1" ;; *) echo "$PROJECT_DIR/$1" ;; esac
@@ -146,11 +163,15 @@ _validate_assert_field() {
   fi
 
   case "$value" in
-    *\"*|*"'"*|*\`*|*\$*|*\;*|*\&*|*\|*|*\<*|*\>*|*\(*|*\)*|*$'\n'*|*$'\r'*|*..*)
-      echo "ERROR: assert field '$field' contains disallowed characters: $value" >&2
-      return 1
+    *\"*|*"'"*|*\`*|*\$*|*\;*|*\&*|*\|*|*\<*|*\>*|*$'\n'*|*$'\r'*|*$'\t'*|*..*) ;;
+    # Set-based selectors are passed to kubectl as one quoted -l argument.
+    *'('*|*')'*|*','*|*'!'*|*' '*)
+      [[ "$field" == *.selector && "$value" == *[[:alnum:]]* ]] && return 0
       ;;
+    *) return 0 ;;
   esac
+  echo "ERROR: assert field '$field' contains disallowed characters: $value" >&2
+  return 1
 }
 
 validate_assert_fields() {
@@ -224,6 +245,8 @@ esac
 KUBE_CONTEXT="${KUBE_CONTEXT:-$(scenario_context)}"
 export KUBE_CONTEXT
 export HELM_KUBECONTEXT="$KUBE_CONTEXT"
+. "$SCRIPT_DIR/lib/product-lifecycle.sh"
+load_product_lifecycle
 
 kubectl_ctx() {
   kubectl --context "$KUBE_CONTEXT" "$@"
@@ -279,34 +302,52 @@ RESULT="$REPORT_DIR/result.yaml"
 echo "==> Scenario:   $SCEN_ID"
 echo "==> Report dir: $REPORT_DIR"
 
+# Assertions read the scenario directly. Bind only product references, leaving
+# controller namespaces, release names and the original source path intact.
+if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  if [[ $PROVIDER != kind || $KUBE_CONTEXT != "kind-$CLUSTER_NAME" ||
+        $KEEP_CLUSTER != 1 || $KEEP_ON_FAILURE != 1 ||
+        ! $CTS_PROFILE_NAMESPACE =~ ^htm-[a-z0-9-]{1,24}-[1-9][0-9]{0,9}$ ]]; then
+    echo "INFRA_ERROR: invalid profile runner context or namespace" >&2
+    exit 2
+  fi
+  yq -o=json '.' "$SCENARIO" | jq --arg ns "$CTS_PROFILE_NAMESPACE" '
+    .product.namespace as $old | .product.namespace = $ns |
+    ((.asserts[]?, .cluster.preinstall[]?) | select(.namespace == $old)).namespace = $ns |
+    (.asserts[]? | select((.service // "") | endswith("." + $old))).service |=
+      (rtrimstr("." + $old) + "." + $ns)
+  ' | yq -p=json -o=yaml '.' > "$REPORT_DIR/profile-scenario.yaml"
+  SCENARIO="$REPORT_DIR/profile-scenario.yaml"
+  PRODUCT_NS=$CTS_PROFILE_NAMESPACE
+fi
+
 # ---- Emit partial artifacts early so even crashed runs leave breadcrumbs ----
 # scenario.yaml (verbatim copy of input — will be rewritten with bundle-relative paths below)
 cp "$SCENARIO" "$ARTIFACTS_DIR/scenario.yaml"
 
 # ---- Vendor chart into artifacts/chart/ (F1.4 bundle replay) ----
 vendor_chart() {
-  local chart_src
-  chart_src=$(resolve_path "$PRODUCT_CHART")
-  mkdir -p "$ARTIFACTS_DIR/chart"
+  local chart_src="$1" dest="$2"
+  mkdir -p "$dest"
   if [ -d "$chart_src" ]; then
     # Chart at the project root: the default reports dir is inside the chart,
     # so skip any top-level entry that contains this run's artifacts.
     # .helmignore is the only dotfile vendored (never .git/).
-    local art chart_entry real
+    local art chart_src_entry real
     art=$(cd "$ARTIFACTS_DIR" && pwd -P)
-    for chart_entry in "$chart_src"/* "$chart_src"/.helmignore; do
-      [ -e "$chart_entry" ] || continue
-      if [ -d "$chart_entry" ]; then
-        real=$(cd "$chart_entry" && pwd -P)
+    for chart_src_entry in "$chart_src"/* "$chart_src"/.helmignore; do
+      [ -e "$chart_src_entry" ] || continue
+      if [ -d "$chart_src_entry" ]; then
+        real=$(cd "$chart_src_entry" && pwd -P)
         case "$art/" in
           "$real"/*)
-            echo "==> Chart vendoring skipped '$(basename "$chart_entry")/' (it contains this run's reports)"
+            echo "==> Chart vendoring skipped '$(basename "$chart_src_entry")/' (it contains this run's reports)"
             continue ;;
         esac
       fi
-      cp -R "$chart_entry" "$ARTIFACTS_DIR/chart/"
+      cp -R "$chart_src_entry" "$dest/"
     done
-    echo "==> Chart vendored to $ARTIFACTS_DIR/chart/"
+    echo "==> Chart vendored to $dest/"
   elif [[ "$PRODUCT_CHART" == oci://* ]] || [[ "$PRODUCT_CHART" == *://* ]]; then
     # OCI/URL refs can't be vendored; write a pointer file
     echo "chart_ref: $PRODUCT_CHART" > "$ARTIFACTS_DIR/chart/CHART_REF.yaml"
@@ -315,7 +356,16 @@ vendor_chart() {
     echo "WARN: chart path '$chart_src' is not a directory, cannot vendor" >&2
   fi
 }
-vendor_chart
+vendor_chart "$(resolve_path "$PRODUCT_CHART")" "$ARTIFACTS_DIR/chart"
+if [[ "$UPGRADE_CHART" == /* ]]; then
+  if [[ -d "$UPGRADE_CHART" ]]; then
+    vendor_chart "$UPGRADE_CHART" "$ARTIFACTS_DIR/upgrade-from"
+    yq -i '.lifecycle.upgrade_from.chart = "./upgrade-from"' "$ARTIFACTS_DIR/scenario.yaml"
+  else
+    cp -f "$UPGRADE_CHART" "$ARTIFACTS_DIR/upgrade-from.tgz"
+    yq -i '.lifecycle.upgrade_from.chart = "./upgrade-from.tgz"' "$ARTIFACTS_DIR/scenario.yaml"
+  fi
+fi
 
 # ---- Copy fixtures into artifacts/fixtures/ (early, so rewrite can reference them) ----
 copy_fixtures_early() {
@@ -325,12 +375,13 @@ copy_fixtures_early() {
     local i item_kind manifest_path resolved
     for i in $(seq 0 $((preinstall_count - 1))); do
       item_kind=$(yq ".cluster.preinstall[$i].kind // \"helm\"" "$SCENARIO")
+      if [[ -n "$EXPANDED_SCENARIO" ]]; then mkdir -p "$ARTIFACTS_DIR/fixtures/preinstall-$i"; fi
       if [ "$item_kind" = "raw_manifest" ]; then
         manifest_path=$(yq ".cluster.preinstall[$i].path" "$SCENARIO")
         case "$manifest_path" in http://*|https://*) continue ;; esac
         resolved=$(resolve_path "$manifest_path")
         if [ -f "$resolved" ]; then
-          cp -f "$resolved" "$ARTIFACTS_DIR/fixtures/$(basename "$resolved")"
+          cp -f "$resolved" "$ARTIFACTS_DIR/fixtures/$(preinstall_fixture_name "$i" "$resolved")"
         fi
       fi
       if [ "$item_kind" = "helm" ] || [ "$item_kind" = "" ]; then
@@ -342,7 +393,7 @@ copy_fixtures_early() {
           local resolved_vpath
           resolved_vpath=$(resolve_path "$vpath")
           if [ -f "$resolved_vpath" ]; then
-            cp -f "$resolved_vpath" "$ARTIFACTS_DIR/fixtures/$(basename "$resolved_vpath")"
+            cp -f "$resolved_vpath" "$ARTIFACTS_DIR/fixtures/$(preinstall_fixture_name "$i" "$resolved_vpath")"
           fi
         fi
       fi
@@ -426,7 +477,7 @@ rewrite_scenario_for_bundle() {
           http://*|https://*) ;;  # Keep URLs as-is
           *)
             local mbasename
-            mbasename=$(basename "$manifest_path")
+            mbasename=$(preinstall_fixture_name "$i" "$manifest_path")
             yq -i ".cluster.preinstall[$i].path = \"./fixtures/$mbasename\"" "$bundle_scenario"
             ;;
         esac
@@ -441,7 +492,7 @@ rewrite_scenario_for_bundle() {
           vnode=$(yq ".cluster.preinstall[$i].values" "$SCENARIO")
           if [ -n "$vnode" ] && [ "$vnode" != "null" ]; then
             local vbasename
-            vbasename=$(basename "$vnode")
+            vbasename=$(preinstall_fixture_name "$i" "$vnode")
             yq -i ".cluster.preinstall[$i].values = \"./fixtures/$vbasename\"" "$bundle_scenario"
           fi
         fi
@@ -457,6 +508,7 @@ rewrite_scenario_for_bundle() {
   fi
 }
 rewrite_scenario_for_bundle
+bundle_pack_assertions
 
 # ---- Resolve preinstall versions from versions.yaml config ----
 # Global associative arrays populated by _resolve_versions():
@@ -496,6 +548,11 @@ _resolve_versions() {
     local item_kind
     item_kind=$(yq ".cluster.preinstall[$i].kind // \"helm\"" "$SCENARIO")
     [ "$item_kind" = "helm" ] || continue
+    # The profile owns shared releases. A scenario pin applies to standalone
+    # replay only and is not evidence of the version on the warm cluster.
+    if [[ -n ${CTS_PROFILE_NAMESPACE:-} && $(yq ".cluster.preinstall[$i].namespace" "$SCENARIO") != "$PRODUCT_NS" ]]; then
+      continue
+    fi
 
     local release version
     release=$(yq ".cluster.preinstall[$i].release" "$SCENARIO")
@@ -520,72 +577,31 @@ _resolve_versions() {
 }
 _resolve_versions || true
 
-# Resolve once, before any cluster access. Keep paths as data, including escaped
-# dots, and distinguish boolean true from the string "true" and false defaults.
-_INTENT_SET_ARGS=()
 _resolve_intents() {
-  local map_file cfg
-  local requested resolved name reason pairs pair overrides
+  local requested name reason gaps
   requested=$(yq -o=json -I0 '.product.intents // {}' "$SCENARIO")
-  [ "$requested" != '{}' ] || return 0
-  . "$SCRIPT_DIR/lib/project-config.sh"
-  cfg=$(project_config "$PROJECT_DIR")
-  map_file=$(project_values_map "$PROJECT_DIR" "$cfg")
-  if [ ! -f "$map_file" ]; then
-    echo "ERROR: scenario '$SCEN_ID' uses product.intents but $map_file does not exist" >&2
-    echo "       No cluster will be created." >&2
-    exit 1
-  fi
-
-  # Resolve the whole request before deciding to skip. A declared gap must
-  # never conceal a different intent that the chart author has not reviewed.
-  if ! resolved=$(yq -o=json '.' "$map_file" | jq -sce --argjson requested "$requested" '
-    (if length != 1 or .[0].schema_version != 1 or (.[0].intents | type) != "object"
-     then error("expected one v1 values map") else .[0] end) as $map |
-    $requested | to_entries | map(
-      .key as $name |
-      if ($map.intents | has($name)) then
-        $map.intents[$name] as $entry |
-        (if .value == true and ($entry | has("value")) then $entry.value else .value end) as $value |
-        if ($entry.path | type) != "string" or ($entry.path | test("^$|[\r\n\u0000]"))
-        then error("invalid path for " + $name)
-        elif ($value | type | IN("boolean", "number", "string") | not)
-        then error("invalid value for " + $name)
-        else {key: $entry.path, value: $value} end
-      else
-        (first($map.unsupported[]? | select(.intent == $name) | .reason) // null) as $reason |
-        if ($reason | type) == "string" and $reason != ""
-        then {intent: $name, reason: $reason} else {missing: $name} end
-      end
-    )'); then
-    echo "ERROR: cannot resolve intents using $map_file. No cluster will be created." >&2
-    exit 1
-  fi
-
-  if name=$(jq -er 'first(.[] | select(has("missing")) | .missing)' <<< "$resolved"); then
-    echo "ERROR: intent '$name' not present in values-map (never guess silently); add it to intents: or unsupported:" >&2
-    echo "       No cluster will be created." >&2
-    exit 1
-  fi
-  if name=$(jq -er 'first(.[] | select(has("intent")) | .intent)' <<< "$resolved"); then
-    reason=$(jq -r 'first(.[] | select(has("intent")) | .reason)' <<< "$resolved")
-    # The collector and aggregate CSV read scenario notes from fail_msg.
-    RESULT_NOTE="intent '$name' unsupported by this chart: $reason" \
-      _result_write "$RESULT" '.fail_msg = strenv(RESULT_NOTE) | .fail_msg style="double"' "$RESULT"
+  load_product_intents "$SCEN_ID" "$requested"
+  [[ "$requested" != '{}' ]] || return 0
+  gaps="$INTENT_GAPS"
+  if [ "$gaps" != '[]' ]; then
+    name=$(jq -r '.[0].intent' <<< "$gaps")
+    reason=$(jq -r '.[0].reason' <<< "$gaps")
+    # Keep the first reason for the CSV. Recommendations need every requested
+    # gap, without the values from successful mappings.
+    RESULT_GAPS="$gaps" RESULT_NOTE="intent '$name' unsupported by this chart: $reason" \
+      _result_write "$RESULT" '
+        .fail_msg = strenv(RESULT_NOTE) |
+        .unsupported_intents = (strenv(RESULT_GAPS) | from_json) |
+        (.fail_msg, .unsupported_intents[].intent, .unsupported_intents[].reason) style="double"
+      ' "$RESULT"
     result_finalize "$RESULT" SKIP "$LOG_DIR"
     echo "==> SKIP: intent '$name' declared unsupported: $reason"
     exit 0
   fi
 
-  pairs=$(jq -r '.[] | .key + "=" + (.value | tojson)' <<< "$resolved")
-  while IFS= read -r pair; do
-    _INTENT_SET_ARGS+=(--set-json "$pair")
-  done <<< "$pairs"
-
   # Replay has no values map. Store the resolved paths in its product.set
   # with the same precedence as the install command.
-  overrides=$(jq -c 'from_entries' <<< "$resolved")
-  RESOLVED_SET="$overrides" yq -i '
+  RESOLVED_SET="$INTENT_OVERRIDES" yq -i '
     .product.set = ((strenv(RESOLVED_SET) | from_json) * (.product.set // {})) |
     del(.product.intents)
   ' "$ARTIFACTS_DIR/scenario.yaml"
@@ -669,7 +685,7 @@ capture_gateway_crds_version() {
 . "$SCRIPT_DIR/lib/result-emit.sh"
 
 # Start result.yaml as we go so a crashed run still leaves breadcrumbs.
-result_init "$RESULT" "$SCEN_ID" "$SCENARIO" "$PROJECT_DIR" "$PROVIDER"
+result_init "$RESULT" "$SCEN_ID" "$SOURCE_SCENARIO" "$PROJECT_DIR" "$PROVIDER"
 
 fail() {
   local stage="$1" msg="$2"
@@ -949,17 +965,83 @@ validate_fixture_paths() {
 validate_fixture_paths
 _resolve_intents
 
+# Build the values arguments once. Let Helm merge defaults, ordered files,
+# resolved intents and typed overrides identically for preflight and install.
+PCHART="$(resolve_path "$PRODUCT_CHART")"
+helm_args=()
+for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
+  vpath="$(resolve_path "$vfile")"
+  helm_args+=(-f "$vpath")
+done
+helm_args+=("${_INTENT_SET_ARGS[@]}")
+
+# --set-json preserves escaped-dot paths, tabs, commas and YAML types.
+set_count=$(yq '.product.set // {} | length' "$SCENARIO")
+if [ "$set_count" -gt 0 ]; then
+  while IFS= read -r _entry; do
+    _k=$(jq -r '.key' <<<"$_entry")
+    _vjson=$(jq -c '.value' <<<"$_entry")
+    helm_args+=(--set-json "${_k}=${_vjson}")
+  done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
+fi
+
+# Render-based probes read product.set directly. Give them the same effective
+# overrides as replay, without changing the input or duplicating Helm arguments.
+if [[ -n "$EXPANDED_SCENARIO" && "$INTENT_OVERRIDES" != '{}' ]]; then
+  EFFECTIVE_SET=$(yq -o=json -I0 '.product.set' "$ARTIFACTS_DIR/scenario.yaml") \
+    yq -i '.product.set = (strenv(EFFECTIVE_SET) | from_json) | del(.product.intents)' "$SCENARIO"
+fi
+
+# Render once for drift. Only a local values schema makes this a blocking gate.
+render_error=""
+render_product_chart() {
+  local stage=values-preflight msg="Helm could not check product values" diagnostic stderr_file
+  local args=(template "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+  [[ -z "$UPGRADE_CHART" ]] || args+=(--is-upgrade)
+  [[ -z "$K8S_VER" ]] || args+=(--kube-version "$K8S_VER")
+  # Keep potentially sensitive manifests in memory, separate from diagnostics.
+  stderr_file=$(mktemp)
+  if rendered_product=$(helm "${args[@]}" "${helm_args[@]}" 2>"$stderr_file"); then
+    rm -f "$stderr_file"
+    return 0
+  fi
+  diagnostic=$(<"$stderr_file")
+  rm -f "$stderr_file"
+  rendered_product=""
+  render_error=render-failed
+  [[ -f "$PCHART/values.schema.json" ]] || return 0
+  if grep -q "^Error: values don't meet the specifications of the schema" <<<"$diagnostic"; then
+    stage=schema-mismatch
+    msg="Product values failed validation against values.schema.json"
+  elif grep -Eq '^Error: (execution error at |template: |chart requires kubeVersion:)' <<<"$diagnostic"; then
+    # Helm checks the schema before rendering. A lookup or capability check
+    # can require the real cluster, so leave that verdict to the install.
+    echo "WARN: client-side render failed after values validation. Deferring rendering to Helm install." >&2
+    return 0
+  fi
+  printf '%s\n' "$diagnostic" > "$LOG_DIR/$stage.log"
+  msg="$msg. See $LOG_DIR/$stage.log"
+  # fail() tears down clusters. This runner does not own one yet.
+  result_mark_failed "$RESULT" "$stage" "$msg"
+  echo "FAIL ($stage): $msg" >&2
+  exit 1
+}
+render_product_chart
+
 # Both context capture and the initial server version probe need kubectl.
 ORIGINAL_KUBE_CONTEXT="$(kubectl config current-context 2>/dev/null || echo "")"
 trap 'restore_original_context' EXIT
 trap 'cleanup_on_signal' INT TERM
 write_versions_json || true
 
-echo "==> Cluster up (provider=$PROVIDER cluster=$CLUSTER_NAME)"
-# Defer context restore to run-scenario.sh so the scenario workflow never
-# races the caller's kubectl by restoring the global context prematurely.
-CTS_NO_CONTEXT_RESTORE=1 bash "$SCRIPT_DIR/cluster-up.sh" 2>&1 | tee "$LOG_DIR/cluster-up.log" \
-  || fail cluster-up "see $LOG_DIR/cluster-up.log"
+if [[ -z ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  echo "==> Cluster up (provider=$PROVIDER cluster=$CLUSTER_NAME)"
+  # Defer context restore to run-scenario.sh for the entire workflow.
+  CTS_NO_CONTEXT_RESTORE=1 bash "$SCRIPT_DIR/cluster-up.sh" 2>&1 | tee "$LOG_DIR/cluster-up.log" \
+    || fail cluster-up "see $LOG_DIR/cluster-up.log"
+else
+  echo "==> Using ready profile cluster $CLUSTER_NAME in namespace $PRODUCT_NS"
+fi
 
 # Pin all subsequent kubectl/helm operations to the scenario cluster context.
 kubectl config use-context "$KUBE_CONTEXT" >/dev/null 2>&1 \
@@ -978,6 +1060,11 @@ if [ -n "$K8S_VER" ] && [ "$K8S_VER" != "null" ] \
 fi
 
 # ---- 2. Preinstall addons --------------------------------------------------
+if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  . "$SCRIPT_DIR/lib/profile-scenario.sh"
+  profile_create_namespace
+  profile_preinstalls
+fi
 echo "==> Apply scenario preinstall"
 PROJECT_DIR="$PROJECT_DIR" bash "$SCRIPT_DIR/apply-scenario.sh" --preinstall-only "$SCENARIO" 2>&1 \
   | tee "$LOG_DIR/preinstall.log" \
@@ -991,37 +1078,25 @@ echo "==> Install product chart: $PRODUCT_RELEASE ($PRODUCT_CHART)"
 ensure_product_namespace "$PRODUCT_NS" "$PRODUCT_NS_LABELS" \
   || fail product-install "failed to prepare product namespace '$PRODUCT_NS'"
 
-PCHART="$(resolve_path "$PRODUCT_CHART")"
 [ -e "$PCHART" ] || [[ "$PRODUCT_CHART" == oci://* ]] || [[ "$PRODUCT_CHART" == *://* ]] \
   || fail product-install "chart not found at $PCHART (and not an OCI/URL ref)"
 
 HELM_TIMEOUT=$(yq '.cluster.helm_timeout // "5m"' "$SCENARIO")
-helm_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
-# Do not let Helm recreate a labeled namespace without its policy.
-[ -n "$PRODUCT_NS_LABELS" ] || helm_args+=(--create-namespace)
-helm_args+=(--wait --timeout "$HELM_TIMEOUT")
+install_stage=product-install
+if [[ -n "$UPGRADE_CHART" ]]; then
+  install_stage=upgrade
+  helm_install_args=(upgrade "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+else
+  helm_install_args=(upgrade --install "$PRODUCT_RELEASE" "$PCHART" --namespace "$PRODUCT_NS")
+  # Do not let Helm recreate a labeled namespace without its policy.
+  [ -n "$PRODUCT_NS_LABELS" ] || helm_install_args+=(--create-namespace)
+fi
+helm_install_args+=(--wait --timeout "$HELM_TIMEOUT")
 if [ "${#PRODUCT_VALUES_FILES[@]}" -gt 0 ]; then
   for vfile in "${PRODUCT_VALUES_FILES[@]}"; do
     vpath="$(resolve_path "$vfile")"
     [ -f "$vpath" ] || fail product-install "product values file missing: $vpath"
-    helm_args+=(-f "$vpath")
   done
-fi
-
-# Apply resolved intents after all values files and before explicit overrides.
-if [ "${#_INTENT_SET_ARGS[@]}" -gt 0 ]; then
-  helm_args+=("${_INTENT_SET_ARGS[@]}")
-fi
-
-# --set-json overrides (keys pass through as-is, preserving escaped-dot paths;
-# values are JSON so tabs, commas and YAML types survive)
-set_count=$(yq '.product.set // {} | length' "$SCENARIO")
-if [ "$set_count" -gt 0 ]; then
-  while IFS= read -r _entry; do
-    _k=$(jq -r '.key' <<<"$_entry")
-    _vjson=$(jq -c '.value' <<<"$_entry")
-    helm_args+=(--set-json "${_k}=${_vjson}")
-  done < <(yq -o=json -I0 '.product.set // {} | to_entries | .[]' "$SCENARIO")
 fi
 
 # Best-effort: save pod/event listings and echo one cause line (reason strings
@@ -1042,104 +1117,131 @@ product_install_cause() {
     // empty' 2>/dev/null | head -1 || true
 }
 
-if ! helm_ctx "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/product-install.log"; then
+if [[ -n "$UPGRADE_CHART" ]]; then
+  install_upgrade_source 2>&1 | tee "$LOG_DIR/upgrade-from.log" \
+    || fail upgrade-from "helm install failed. See $LOG_DIR/upgrade-from.log"
+fi
+if ! helm_ctx "${helm_install_args[@]}" "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/product-install.log"; then
   install_msg="helm install failed; see $LOG_DIR/product-install.log"
+  [[ "$install_stage" != upgrade ]] || install_msg="helm upgrade failed. See $LOG_DIR/product-install.log"
   install_cause="$(product_install_cause || true)"
   [ -z "$install_cause" ] || install_msg="$install_msg (cause: $install_cause; events: $LOG_DIR/product-events.txt)"
-  fail product-install "$install_msg"
+  fail "$install_stage" "$install_msg"
 fi
+
+# Take the snapshot before assertions can mutate the release. Drift is evidence,
+# independent of the scenario verdict.
+capture_render_drift "$PRODUCT_NS" "$ARTIFACTS_DIR/render-drift.yaml" "$render_error" <<< "$rendered_product" \
+  || echo "WARN: could not write render-drift.yaml" >&2
+unset rendered_product
 
 # ---- 4. Run asserts --------------------------------------------------------
 emit_assert() {
   # $1=type $2=status $3=notes [$4=depth_level] [$5=detail] [$6=name]
-  result_emit_assert "$RESULT" "$@" || fail assert "Cannot record assertion '$1'"
+  result_emit_assert "$RESULT" "$@" "${ASSERTION_PACKS[$i]:-}" || fail assert "Cannot record assertion '$1'"
 }
 
 acount=$(yq '.asserts | length' "$SCENARIO")
-echo "==> Running $acount assert(s)"
 overall=PASS
-for i in $(seq 0 $((acount - 1))); do
-  atype=$(yq ".asserts[$i].type" "$SCENARIO")
-  aname=$(yq ".asserts[$i].name // \"\"" "$SCENARIO")
-  asrc=$(yq ".asserts[$i].source // \"\"" "$SCENARIO")
+run_assertions() {
+  local phase="$1"
+  echo "==> Running $acount assert(s)${phase:+ after $phase}"
+  for i in $(seq 0 $((acount - 1))); do
+    atype=$(yq ".asserts[$i].type" "$SCENARIO")
+    aname=$(yq ".asserts[$i].name // \"\"" "$SCENARIO")
+    asrc=$(yq ".asserts[$i].source // \"\"" "$SCENARIO")
 
-  # Validate assert name if present (must match ^[a-z0-9][a-z0-9_-]{0,62}$)
-  if [ -n "$aname" ] && ! [[ $aname =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]]; then
-    echo "ERROR: Invalid assert name '$aname' at index $i — must match ^[a-z0-9][a-z0-9_-]{0,62}$"
-    registry_depth=$(lookup_depth "$atype")
-    depth="${registry_depth/dynamic/}" # never record "dynamic": no script ran, depth unknown
-    emit_assert "$atype" FAIL "Invalid assert name '$aname' — must start with a-z0-9, then a-z0-9_- up to 63 chars total. No paths or special chars allowed." "$depth" "" ""
-    overall=FAIL
-    continue
-  fi
-
-  # Build label for log filename and export (name takes precedence over type)
-  label="${aname:-$atype}"
-  alog="$LOG_DIR/assert-$i-$label.log"
-  echo ""
-  echo "==> assert[$i] type=$atype${aname:+ name=$aname}"
-
-  # ── Resolve depth_level from the registry before dispatch ─────────
-  registry_depth=$(lookup_depth "$atype")
-  depth="${registry_depth/dynamic/}" # early FAIL emits: "dynamic" is never recorded
-
-  # ── Consumer-first assert resolution (Area E, architecture §3.E.1) ─
-  # Single source of truth: resolve_assert_script() in output-contract.sh.
-  # Prefer $PROJECT_DIR/chart-test/asserts/<type>.sh when present AND
-  # executable; otherwise fall back to the engine assert.
-  resolved_line=$(resolve_assert_script "$atype" "${PROJECT_DIR:-}/chart-test/asserts" "$ASSERTS_DIR")
-  resolved=""
-
-  case "$resolved_line" in
-    RESOLVED:*)
-      resolved="${resolved_line#RESOLVED:}"
-      ;;
-    FAIL:*)
-      # No runnable script — consumer non-executable (VAL-PLUGGABLE-006)
-      # or engine assert missing.
-      emit_assert "$atype" FAIL "${resolved_line#FAIL:}" "$depth" "" "$aname"
+    # Validate assert name if present (must match ^[a-z0-9][a-z0-9_-]{0,62}$)
+    if [ -n "$aname" ] && ! [[ $aname =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]]; then
+      echo "ERROR: Invalid assert name '$aname' at index $i — must match ^[a-z0-9][a-z0-9_-]{0,62}$"
+      registry_depth=$(lookup_depth "$atype")
+      depth="${registry_depth/dynamic/}" # never record "dynamic": no script ran, depth unknown
+      emit_assert "$atype" FAIL "Invalid assert name '$aname' — must start with a-z0-9, then a-z0-9_- up to 63 chars total. No paths or special chars allowed." "$depth" "" ""
       overall=FAIL
       continue
-      ;;
-  esac
+    fi
 
-  # Export everything an assert might need (VAL-PLUGGABLE-007).
-  export RELEASE="$PRODUCT_RELEASE"
-  export NAMESPACE="$PRODUCT_NS"
-  export PROJECT_DIR
-  export ASSERT_INDEX="$i"
-  export ASSERT_NAME="$label"
-  export REPORT_DIR ARTIFACTS_DIR
-  export SCENARIO
+    # Build label for log filename and export (name takes precedence over type)
+    label="${aname:-$atype}"
+    alog="$LOG_DIR/${phase:+$phase-}assert-$i-$label.log"
+    echo ""
+    echo "==> assert[$i] type=$atype${aname:+ name=$aname}"
 
-  set +e
-  PROJECT_DIR="$PROJECT_DIR" bash "$resolved" "$SCENARIO" "$i" \
-       > "$alog" 2>&1
-  _assert_ec=$?
-  set -e
+    # ── Resolve depth_level from the registry before dispatch ─────────
+    registry_depth=$(lookup_depth "$atype")
+    depth="${registry_depth/dynamic/}" # early FAIL emits: "dynamic" is never recorded
 
-  # ── Parse structured output contract, with exit-code fallback ─────
-  # Consumer assert exit-code contract preserved (VAL-PLUGGABLE-008):
-  # exit 0 → PASS, non-zero → FAIL (unless overridden by ASSERTION_RESULT).
-  parse_assert_log "$alog" "$_assert_ec"
+    # ── Consumer-first assert resolution (Area E, architecture §3.E.1) ─
+    # Single source of truth: resolve_assert_script() in output-contract.sh.
+    # Prefer $PROJECT_DIR/chart-test/asserts/<type>.sh when present AND
+    # executable; otherwise fall back to the engine assert.
+    resolved_line=$(resolve_assert_script "$atype" "${PROJECT_DIR:-}/chart-test/asserts" "$ASSERTS_DIR")
+    resolved=""
 
-  # ── Capture notes (PASS → tail 20, FAIL/SKIP → tail 40) ───────────
-  notes="$(tail -n 20 "$alog" | sed 's/[[:cntrl:]]//g')"
-  [ "$_PARSED_RESULT" != "PASS" ] && notes="$(tail -n 40 "$alog" | sed 's/[[:cntrl:]]//g')"
+    case "$resolved_line" in
+      RESOLVED:*)
+        resolved="${resolved_line#RESOLVED:}"
+        ;;
+      FAIL:*)
+        # No runnable script — consumer non-executable (VAL-PLUGGABLE-006)
+        # or engine assert missing.
+        emit_assert "$atype" FAIL "${resolved_line#FAIL:}" "$depth" "" "$aname"
+        overall=FAIL
+        continue
+        ;;
+    esac
 
-  # Registry depth is a ceiling; the assert may report less (ASSERTION_DEPTH).
-  depth=$(resolve_effective_depth "$registry_depth" "${_PARSED_DEPTH:-}" "$asrc")
-  if [ -n "$_PARSED_DEPTH" ] && [ "$depth" != "$_PARSED_DEPTH" ]; then
-    notes="assert claimed depth ${_PARSED_DEPTH} above registry ceiling ${registry_depth}; recorded ${depth}"$'\n'"$notes"
-  fi
+    # Export everything an assert might need (VAL-PLUGGABLE-007).
+    export RELEASE="$PRODUCT_RELEASE"
+    export NAMESPACE="$PRODUCT_NS"
+    export PROJECT_DIR
+    export ASSERT_INDEX="$i"
+    export ASSERT_NAME="$label"
+    export REPORT_DIR ARTIFACTS_DIR
+    export SCENARIO
 
-  emit_assert "$atype" "$_PARSED_RESULT" "$notes" "$depth" "${_PARSED_DETAIL:-}" "$aname"
+    set +e
+    PROJECT_DIR="$PROJECT_DIR" bash "$resolved" "$SCENARIO" "$i" \
+         > "$alog" 2>&1
+    _assert_ec=$?
+    set -e
 
-  # SKIP is non-failing (VAL-CROSS-003): only FAIL flips overall.
-  if [ "$_PARSED_RESULT" = "FAIL" ]; then
-    overall=FAIL
-  fi
-done
+    # ── Parse structured output contract, with exit-code fallback ─────
+    # Consumer assert exit-code contract preserved (VAL-PLUGGABLE-008):
+    # exit 0 → PASS, non-zero → FAIL (unless overridden by ASSERTION_RESULT).
+    parse_assert_log "$alog" "$_assert_ec"
+
+    # ── Capture notes (PASS → tail 20, FAIL/SKIP → tail 40) ───────────
+    notes="$(tail -n 20 "$alog" | sed 's/[[:cntrl:]]//g')"
+    [ "$_PARSED_RESULT" != "PASS" ] && notes="$(tail -n 40 "$alog" | sed 's/[[:cntrl:]]//g')"
+
+    # Registry depth is a ceiling; the assert may report less (ASSERTION_DEPTH).
+    depth=$(resolve_effective_depth "$registry_depth" "${_PARSED_DEPTH:-}" "$asrc")
+    if [ -n "$_PARSED_DEPTH" ] && [ "$depth" != "$_PARSED_DEPTH" ]; then
+      notes="assert claimed depth ${_PARSED_DEPTH} above registry ceiling ${registry_depth}; recorded ${depth}"$'\n'"$notes"
+    fi
+
+    notes="${phase:+[$phase] }$notes"
+    emit_assert "$atype" "$_PARSED_RESULT" "$notes" "$depth" "${_PARSED_DETAIL:-}" "$aname"
+
+    # SKIP is non-failing (VAL-CROSS-003): only FAIL flips overall.
+    if [ "$_PARSED_RESULT" = "FAIL" ]; then
+      overall=FAIL
+    fi
+  done
+}
+
+run_assertions ""
+if [[ "$overall" == PASS && "$IDEMPOTENCY" == true ]]; then
+  check_product_idempotency "${helm_install_args[@]}" "${helm_args[@]}" 2>&1 | tee "$LOG_DIR/idempotency.log" \
+    || fail idempotency "Helm reapply or manifest comparison failed. See $LOG_DIR/idempotency.log"
+  run_assertions idempotency
+fi
+if [[ "$overall" == PASS && "$ROLLBACK" == true ]]; then
+  helm_ctx rollback "$PRODUCT_RELEASE" 1 --namespace "$PRODUCT_NS" --wait --timeout "$HELM_TIMEOUT" \
+    2>&1 | tee "$LOG_DIR/rollback.log" || fail rollback "Helm rollback failed. See $LOG_DIR/rollback.log"
+  run_assertions rollback
+fi
 
 # ---- 5. Capture artifacts --------------------------------------------------
 echo "==> Capturing artifacts"
@@ -1151,12 +1253,19 @@ write_applied_overrides
 capture_manifests
 
 # ---- 6. Wrap result --------------------------------------------------------
+if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  # A stuck namespace is an infrastructure failure. Never publish PASS first.
+  trap 'restore_original_context' EXIT
+  profile_delete_namespace
+fi
 result_finalize "$RESULT" "$overall" "$LOG_DIR"
 
-# ---- 7. Teardown (if KEEP_CLUSTER=0) --------------------------------------
-if [ "$KEEP_CLUSTER" = "0" ]; then
+# ---- 7. Teardown (if KEEP_CLUSTER=0, unless KEEP_ON_FAILURE=1 and the run failed) ----
+if [ "$KEEP_CLUSTER" = "0" ] && { [ "$overall" = "PASS" ] || [ "$KEEP_ON_FAILURE" != "1" ]; }; then
   echo "==> Tearing down cluster (KEEP_CLUSTER=0)"
   PROVIDER="$PROVIDER" CLUSTER_NAME="$CLUSTER_NAME" bash "$SCRIPT_DIR/cluster-down.sh" || true
+elif [ "$KEEP_CLUSTER" = "0" ]; then
+  echo "==> Keeping cluster after failure (KEEP_ON_FAILURE=1)"
 else
   echo "==> Keeping cluster (KEEP_CLUSTER=$KEEP_CLUSTER)"
 fi

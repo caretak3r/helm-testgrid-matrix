@@ -12,9 +12,23 @@
     "status": { "$ref": "#/$defs/status" },
     "started_at": { "type": "string", "format": "date-time" },
     "finished_at": { "type": "string", "format": "date-time" },
+    "duration_s": { "type": "number", "minimum": 0 },
     "log_dir": { "type": "string" },
     "fail_stage": { "type": "string" },
     "fail_msg": { "type": "string" },
+    "unsupported_intents": {
+      "description": "Requested intents that caused a preflight SKIP, with their values-map reasons.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["intent", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "intent": { "type": "string" },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "asserts": {
       "type": "array",
       "items": {
@@ -23,6 +37,7 @@
         "properties": {
           "type": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
           "name": { "type": "string" },
+          "pack": { "type": "string", "pattern": "^(capabilities|configurations)/[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$", "description": "Pack that supplied this assertion, in axis/category/name form." },
           "status": { "$ref": "#/$defs/status" },
           "notes": { "type": "string" },
           "depth_level": { "type": "string" },

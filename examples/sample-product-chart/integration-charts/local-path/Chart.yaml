@@ -1,0 +1,8 @@
+apiVersion: v2
+name: local-path
+description: Exercise StatefulSet data volumes on a disposable kind node.
+type: application
+version: 0.1.0
+appVersion: "1.36"
+annotations:
+  helm-testgrid-matrix/integration: local-path

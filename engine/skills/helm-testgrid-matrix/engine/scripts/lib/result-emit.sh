@@ -34,7 +34,7 @@ result_init() {
     '
 }
 
-# file type status notes [depth_level] [detail JSON] [name]
+# file type status notes [depth_level] [detail JSON] [name] [pack]
 result_emit_assert() {
   local detail="null"
   if ! [[ $2 =~ ^[a-z0-9_-]+$ ]]; then
@@ -50,30 +50,40 @@ result_emit_assert() {
     fi
   fi
   RESULT_TYPE="$2" RESULT_STATUS="$3" RESULT_NOTES="$4" RESULT_DEPTH="${5:-}" \
-    RESULT_DETAIL="$detail" RESULT_NAME="${7:-}" _result_write "$1" '
+    RESULT_DETAIL="$detail" RESULT_NAME="${7:-}" RESULT_PACK="${8:-}" _result_write "$1" '
       .asserts += [{
         "type": strenv(RESULT_TYPE),
         "name": strenv(RESULT_NAME),
+        "pack": strenv(RESULT_PACK),
         "status": strenv(RESULT_STATUS),
         "depth_level": strenv(RESULT_DEPTH),
         "detail": (strenv(RESULT_DETAIL) | from_json),
         "notes": strenv(RESULT_NOTES)
-      } | del((.name, .depth_level) | select(. == ""))
+      } | del((.name, .pack, .depth_level) | select(. == ""))
         | del(.detail | select(. == null))
         | (.. | select(tag == "!!str")) style="double"]
     ' "$1"
 }
 
-_result_mark_failure() {
+# Publish timing and verdict together. $3 is a fixed yq expression from
+# the caller. A backwards wall-clock adjustment must not give negative time.
+_result_finish() {
   _result_validate_status "$2" || return 1
-  RESULT_STATUS="$2" RESULT_STAGE="$3" RESULT_MSG="$4" \
-    RESULT_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" _result_write "$1" '
+  RESULT_STATUS="$2" RESULT_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    _result_write "$1" '
       .status = strenv(RESULT_STATUS) |
-      .fail_stage = strenv(RESULT_STAGE) |
-      .fail_msg = strenv(RESULT_MSG) |
       .finished_at = strenv(RESULT_TIME) |
-      (.fail_stage, .fail_msg) style="double"
-    ' "$1"
+      .duration_s = ((.finished_at | to_unix) - (.started_at | to_unix)) |
+      (.duration_s | select(. < 0)) = 0 |
+    '"$3" "$1"
+}
+
+_result_mark_failure() {
+  RESULT_STAGE="$3" RESULT_MSG="$4" _result_finish "$1" "$2" '
+    .fail_stage = strenv(RESULT_STAGE) |
+    .fail_msg = strenv(RESULT_MSG) |
+    (.fail_stage, .fail_msg) style="double"
+  '
 }
 
 result_mark_failed() {
@@ -85,14 +95,10 @@ result_mark_interrupted() {
 }
 
 result_finalize() {
-  _result_validate_status "$2" || return 1
-  RESULT_STATUS="$2" RESULT_LOG="$3" RESULT_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    _result_write "$1" '
-      .status = strenv(RESULT_STATUS) |
-      .finished_at = strenv(RESULT_TIME) |
-      .log_dir = strenv(RESULT_LOG) |
-      .log_dir style="double"
-    ' "$1"
+  RESULT_LOG="$3" _result_finish "$1" "$2" '
+    .log_dir = strenv(RESULT_LOG) |
+    .log_dir style="double"
+  '
 }
 
 # Authored-only scenarios bypass the runner. Publish their evidence in one write.

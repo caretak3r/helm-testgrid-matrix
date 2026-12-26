@@ -5,7 +5,7 @@
 Envoy Gateway is the official Kubernetes Gateway API implementation built on
 the Envoy proxy. It runs a control plane (the `gateway-helm` deployment) that
 watches Gateway API resources — GatewayClass, Gateway, HTTPRoute, GRPCRoute,
-TLSRoute — and dynamically programs Envoy proxy instances as the data plane.
+TLSRoute and TCPRoute — and dynamically programs Envoy proxy instances as the data plane.
 The controller is packaged as an OCI Helm chart at
 `oci://docker.io/envoyproxy/gateway-helm` and manages the full lifecycle:
 CRD installation, controller deployment, and Envoy proxy provisioning.
@@ -28,6 +28,8 @@ Use Envoy Gateway scenarios when the Helm chart under test:
   through the Envoy data plane).
 - Exposes a gRPC service and needs a GRPCRoute to handle protocol-aware
   routing (HTTP/2, gRPC reflection).
+- Routes TLS by server name and terminates TLS at the product.
+- Carries a line protocol over raw TCP.
 - Requires layer-7 policy enforcement via Envoy Gateway's SecurityPolicy CRD
   (CORS, JWT authentication, rate limiting).
 - Terminates TLS on the Gateway listener using a cert-manager-issued
@@ -38,8 +40,6 @@ Use Envoy Gateway scenarios when the Helm chart under test:
 
 - The chart merely needs a classic Ingress controller — use traefik or
   nginx-ingress primers (Milestone 4).
-- The routing logic is layer-4 only (TCPRoute/TLSRoute) — Envoy Gateway
-  supports these but the sample-product chart does not yet exercise them.
 - You are testing a different Gateway API implementation (istio-gateway-api
   or contour-gateway-api) — each has its own primer.
 
@@ -60,12 +60,13 @@ gatewayRoute:
 
 When `gatewayRoute.enabled` is `true`, the chart creates an HTTPRoute resource
 referencing the named Gateway parent. The chart does **not** create GatewayClass
-or Gateway resources itself — those are cluster-level objects managed by the
-scenario's smoke-script assertion.
+or Gateway resources. The scenario applies those fixtures during preinstall
+or in a smoke script.
 
 ### Scenario pattern
 
-Every Envoy Gateway scenario follows this pattern:
+Use this pattern for HTTPRoute scenarios. For other protocols, use the
+[protocol checks](#protocol-checks) below.
 
 1. **Preinstall Gateway API CRDs** (raw_manifest) — applies the upstream
    `standard-install.yaml` from `kubernetes-sigs/gateway-api` to register
@@ -158,13 +159,14 @@ Certificate to provision a TLS Secret. The Gateway listener's
 
 ## Variants
 
-Four scenario variants are available under
-`examples/sample-product-chart/chart-test/scenarios/`:
+The sample product includes these Envoy Gateway scenarios in the Gateway API category.
 
 | Variant | File | Key behavior |
 |---|---|---|
 | httproute | `gateway-api-envoy-gateway-httproute.yaml` | GatewayClass `envoy` Accepted=True; Gateway Programmed=True; HTTPRoute Accepted=True; HTTP curl returns 200 |
-| grpcroute | `gateway-api-envoy-gateway-grpcroute.yaml` | GRPCRoute Accepted=True; in-cluster grpcurl reflection probe lists ≥ 1 service |
+| grpcroute | `gateway-api-envoy-gateway-grpcroute.yaml` | gRPC reflection lists the configured application service |
+| tlsroute | `gateway-api-envoy-gateway-tlsroute.yaml` | The product serves its own certificate only for the matching SNI |
+| tcproute | `gateway-api-envoy-gateway-tcproute.yaml` | A TCP server returns a fresh line with the expected prefix |
 | security-policy-attach | `gateway-api-envoy-gateway-security-policy-attach.yaml` | SecurityPolicy targetRef binds HTTPRoute/Gateway with Accepted=True; CORS header on preflight |
 | cert-manager-tls | `gateway-api-envoy-gateway-cert-manager-tls.yaml` | Gateway listener tls.certificateRefs points to cert-manager Secret; HTTPS curl returns 200 with expected cert |
 
@@ -174,7 +176,7 @@ M3 (certificates).
 
 ## Assertions
 
-Every Envoy Gateway scenario uses three assertion types:
+Use the relevant checks for the scenario.
 
 | Type | Purpose |
 |---|---|
@@ -187,6 +189,57 @@ The smoke-script assertions live under
 `path` from the scenario. Each script receives `RELEASE`, `NAMESPACE`,
 `KUBECONFIG`, `KUBE_CONTEXT`, and `PROJECT_DIR` via the environment.
 
+## Protocol checks
+
+Run each nightly scenario in its own kind cluster. The fixtures reuse the same
+Gateway name. The TCP and TLS scenarios apply the Gateway API v1.2.1
+experimental CRDs before they install Envoy Gateway v1.3.0. They use
+`v1alpha2` for TCPRoute and TLSRoute. The standard CRDs alone do not supply
+those types at this version. The gRPC scenario keeps its existing v1.1.2
+controller and v1 GRPCRoute.
+
+Set `namespace`, `gateway_name`, `listener`, `route_name` and `backend_service`.
+Use a single Service backend in the same namespace as the Route and Gateway.
+Bind the Route to the listener with `parentRefs[].sectionName`. Set
+`controller_namespace` to the namespace of the proxy Service. For Envoy,
+use `envoy-gateway-system`. Each check selects the proxy by the Gateway name
+and namespace and uses the listener port. No external IP is necessary.
+
+Each check requires a current accepted GatewayClass, a programmed listener
+and current `Accepted=True` and `ResolvedRefs=True` conditions for that
+controller and parent. Use `retries` and `timeout` to allow for proxy startup.
+A missing resource or failed client command fails the check after retries.
+
+### GRPCRoute
+
+Use `grpc-routes-traffic` on an HTTP listener. Enable gRPC server reflection.
+Set `gateway_host` to the exact Route hostname and `expected_service` to the
+fully qualified service name. The sample smoke script creates the Route.
+The L3 check sends a plaintext gRPC reflection request with that authority
+through the proxy and requires an exact match for `grpcbin.GRPCBin`.
+Application methods need separate checks.
+
+### TLSRoute
+
+Use `tls-passthrough-routes-traffic` on a TLS listener with
+`tls.mode: Passthrough`. Set `gateway_host` to the exact Route hostname.
+The sample uses cert-manager to issue the product certificate. The Gateway
+has no certificate reference. The client sends the same SNI directly to the
+backend and through the proxy. Both HTTPS requests to `/` must return 200
+and the same public leaf certificate. A handshake for `unmatched.invalid`
+must fail on that listener. Reserve that name for the negative check.
+The probe compares certificates without CA validation. It does not read a
+Kubernetes Secret or prove trust in a public issuer.
+
+### TCPRoute
+
+Use `tcp-routes-traffic` on a dedicated TCP listener. Send traffic to an
+echo Service that reads one line, prepends `response_prefix` and closes
+the connection. The sample uses `echo:` on port 9000. Each attempt sends a
+new token. A stale reply, a bare TCP connection or a different prefix fails
+the check. The TCP and gRPC backends are test fixtures. The TLS backend is
+the product Service.
+
 ## Known gotchas
 
 - **GatewayClass must be named `envoy`** — The envoy-gateway controller only
@@ -196,12 +249,12 @@ The smoke-script assertions live under
 
 - **Envoy Gateway takes up to 3m to provision the data plane** — After creating
   a Gateway, the controller provisions an Envoy Proxy deployment and service.
-  Use `kubectl wait gateway/<name> --for=condition=Programmed --timeout=5m`.
+  Check the named listener in `status.listeners`. The top-level Gateway
+  can still report `AddressNotAssigned` on kind.
 
 - **Gateway address on kind** — Envoy Gateway creates a LoadBalancer Service
   for the Envoy proxy. On kind clusters without MetalLB, the Service external IP
-  stays in `<pending>`. Use the Envoy proxy pod IP or Service ClusterIP directly
-  instead.
+  stays in `<pending>`. Use the proxy Service DNS name from a client Pod.
 
 - **GRPCRoute requires a gRPC backend** — The chart's standard nginx pod does
   not speak gRPC. The grpcroute variant deploys a separate gRPC reflection

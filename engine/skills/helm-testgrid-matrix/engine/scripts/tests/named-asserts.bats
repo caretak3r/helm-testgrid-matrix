@@ -278,6 +278,9 @@ YAML
 # Schema validation tests
 # ----------------------------------------------------------------------------
 @test "schema accepts valid assert name" {
+  if ! command -v uv >/dev/null 2>&1; then
+    skip "uv not installed"
+  fi
   schema="$ENGINE_DIR/templates/scenario.schema.json"
   
   cat > "$WORK_DIR/valid-name.yaml" <<YAML
@@ -303,6 +306,9 @@ YAML
 }
 
 @test "schema rejects invalid assert name with path" {
+  if ! command -v uv >/dev/null 2>&1; then
+    skip "uv not installed"
+  fi
   schema="$ENGINE_DIR/templates/scenario.schema.json"
   
   cat > "$WORK_DIR/invalid-name.yaml" <<YAML

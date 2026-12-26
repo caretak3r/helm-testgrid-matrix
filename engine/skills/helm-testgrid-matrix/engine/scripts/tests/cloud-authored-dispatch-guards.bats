@@ -252,6 +252,9 @@ setup() {
 #    backward compatible ──────────────────────────────────────────────────
 
 @test "VAL-CLOUDX-014: all cloud-authored scenarios validate against the schema" {
+    if ! command -v check-jsonschema >/dev/null 2>&1; then
+        skip "check-jsonschema not installed"
+    fi
     for f in "$SCEN_DIR"/cloud-native/cloud-native-*.yaml; do
         [ -f "$f" ] || continue
         check-jsonschema --schemafile "$SCHEMA" "$f"
@@ -259,6 +262,9 @@ setup() {
 }
 
 @test "VAL-CLOUDX-014: a legacy field-less scenario still validates (backward compat)" {
+    if ! command -v check-jsonschema >/dev/null 2>&1; then
+        skip "check-jsonschema not installed"
+    fi
     # The minimal scenario (in capability subdir) has no tier/category/integration fields
     legacy="$SCEN_DIR/capability/minimal.yaml"
     [ -f "$legacy" ]
@@ -266,6 +272,9 @@ setup() {
 }
 
 @test "VAL-CLOUDX-014: schema accepts tier=authored-only" {
+    if ! command -v check-jsonschema >/dev/null 2>&1; then
+        skip "check-jsonschema not installed"
+    fi
     # Create a minimal temp scenario with tier: authored-only
     tmpdir="$(mktemp -d)"
     tmp="$tmpdir/test-cloud-tier.yaml"
@@ -290,6 +299,9 @@ EOF
 }
 
 @test "VAL-CLOUDX-014: schema accepts tier=live and tier=capability" {
+    if ! command -v check-jsonschema >/dev/null 2>&1; then
+        skip "check-jsonschema not installed"
+    fi
     tmpdir="$(mktemp -d)"
     tmp="$tmpdir/test-tier-live.yaml"
     cat > "$tmp" <<'EOF'

@@ -4,11 +4,17 @@
   "title": "helm-testgrid-matrix scenario",
   "description": "One customer-shaped cluster + product chart + assertions. Path fields are resolved relative to the consumer project root (the dir containing helm-testgrid-matrix.yaml).",
   "type": "object",
-  "required": ["id", "cluster", "product", "asserts"],
-  "not": {
-    "type": "object",
-    "required": ["capability", "integration"],
-    "description": "capability and integration are mutually exclusive — a scenario must have one or neither, never both."
+  "required": ["id", "product", "asserts"],
+  "if": {
+    "description": "Scenarios without pack references must supply their own cluster and assertions.",
+    "properties": {
+      "capabilities": { "maxItems": 0 },
+      "configurations": { "maxItems": 0 }
+    }
+  },
+  "then": {
+    "required": ["cluster"],
+    "properties": { "asserts": { "minItems": 1 } }
   },
   "additionalProperties": false,
   "properties": {
@@ -88,9 +94,28 @@
         }
       }
     },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "upgrade_from": {
+          "description": "Install this chart as revision 1 before upgrading the release to product.chart.",
+          "type": "object",
+          "required": ["chart", "version"],
+          "additionalProperties": false,
+          "properties": {
+            "chart": { "type": "string", "pattern": "^(?!.*[\\x00-\\x1f])[^\\s-].*$" },
+            "version": { "type": "string", "pattern": "^(?!.*[\\r\\n])[a-zA-Z0-9][a-zA-Z0-9._+-]*$" }
+          }
+        },
+        "idempotency": { "type": "boolean", "default": false, "description": "Reapply the product, require an unchanged Helm manifest and repeat the assertions." },
+        "rollback": { "type": "boolean", "default": false, "description": "After successful checks, restore revision 1 and repeat the assertions." }
+      },
+      "if": { "required": ["rollback"], "properties": { "rollback": { "const": true } } },
+      "then": { "required": ["upgrade_from"] }
+    },
     "asserts": {
       "type": "array",
-      "minItems": 1,
       "items": { "$ref": "#/$defs/assertion" }
     },
     "tags": {
@@ -102,13 +127,25 @@
       "type": "string",
       "description": "Library taxonomy category (e.g. networking, gateway-api, service-mesh, certificates, storage, capability, cloud-native). Drives catalog grouping and support-matrix placement."
     },
+    "capabilities": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pack_ref" },
+      "description": "Ordered capability packs, e.g. certificates/cert-manager."
+    },
+    "configurations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pack_ref" },
+      "description": "Ordered configuration packs, e.g. security-context/restricted."
+    },
     "capability": {
       "type": "string",
-      "description": "Chart capability/compliance test name (e.g. label-all-objects, scheme-enforced). Mutually exclusive with 'integration' at the scenario level — one or the other (or neither)."
+      "deprecated": true,
+      "description": "Deprecated v1 alias for a single configuration. Use configurations for pack references."
     },
     "integration": {
       "type": "string",
-      "description": "Integration target name (e.g. cert-manager, traefik, istio). Mutually exclusive with 'capability' at the scenario level — one or the other (or neither)."
+      "deprecated": true,
+      "description": "Deprecated v1 alias for a single capability. Use capabilities for pack references."
     },
     "tier": {
       "enum": ["live", "authored-only", "capability"],
@@ -132,6 +169,19 @@
     }
   },
   "$defs": {
+    "pack_ref": {
+      "type": "object",
+      "required": ["ref"],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "Pack identifier in category/name form.",
+          "pattern": "^(?!.*[\\r\\n])[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$"
+        }
+      }
+    },
+    "route_name": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
     "preinstall_item": {
       "type": "object",
       "properties": {
@@ -246,7 +296,7 @@
           "properties": {
             "type":        { "const": "annotations-present" },
             "namespace":   { "type": "string", "description": "Product namespace." },
-            "annotations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Map of key=value annotations expected on ALL objects (both .metadata.annotations and pod template annotations)." },
+            "annotations": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Expected annotations on each selected object or its pod template. Rendered cluster-autoscaler.kubernetes.io/safe-to-evict and karpenter.sh/do-not-disrupt must match on the pods themselves." },
             "source":      { "enum": ["rendered", "live", "both"], "default": "both", "description": "Where to inspect." },
             "kinds":       { "type": "array", "items": { "type": "string" }, "description": "Kubernetes kinds to check (default: all rendered/live kinds)." }
           },
@@ -340,7 +390,7 @@
           "required": ["namespace", "expect_present"]
         },
         {
-          "description": "Addon-less capability assert: scheduling knobs (nodeSelector, tolerations, affinity, topologySpreadConstraints) are rendered with configured values on ALL workloads (expect_present=true) or absent (expect_present=false).",
+          "description": "Addon-less capability assert: scheduling knobs (nodeSelector, tolerations, affinity, topologySpreadConstraints and optional runtimeClassName) are rendered with configured values on ALL workloads (expect_present=true) or absent (expect_present=false).",
           "properties": {
             "type":                            { "const": "scheduling-present" },
             "namespace":                       { "type": "string", "description": "Product namespace." },
@@ -350,6 +400,8 @@
             "check_tolerations":               { "type": "boolean", "default": true, "description": "Check tolerations field on pod specs." },
             "check_affinity":                  { "type": "boolean", "default": true, "description": "Check affinity field on pod specs." },
             "check_topologySpreadConstraints": { "type": "boolean", "default": true, "description": "Check topologySpreadConstraints field on pod specs." },
+            "check_runtimeClassName":          { "type": "boolean", "description": "Check runtimeClassName on pod specs. Defaults to true only when runtimeClassName is specified." },
+            "runtimeClassName":                { "type": "string", "minLength": 1, "description": "Expected RuntimeClass name, such as gvisor or kata. Checked when expect_present is true." },
             "nodeSelector":                    { "type": "object", "description": "Expected nodeSelector key=value pairs. Checked when expect_present=true and check_nodeSelector=true.", "additionalProperties": true },
             "tolerations":                     { "type": "array", "description": "Expected tolerations entries. Checked when expect_present=true and check_tolerations=true.", "items": { "type": "object", "additionalProperties": true } },
             "affinity":                        { "type": "object", "description": "Expected affinity block. Checked when expect_present=true and check_affinity=true.", "additionalProperties": true },
@@ -454,6 +506,43 @@
           },
           "required": ["namespace", "gateway_host", "gateway_class", "gateway_name", "controller_namespace", "expected_status"],
           "additionalProperties": false
+        },
+        {
+          "description": "L3 traffic through a named Gateway listener and a same-namespace Route with a single Service backend.",
+          "properties": {
+            "namespace":            { "$ref": "#/$defs/route_name" },
+            "gateway_name":         { "$ref": "#/$defs/route_name" },
+            "listener":             { "$ref": "#/$defs/route_name" },
+            "route_name":           { "$ref": "#/$defs/route_name" },
+            "controller_namespace": { "$ref": "#/$defs/route_name" },
+            "backend_service":      { "$ref": "#/$defs/route_name" },
+            "timeout":              { "type": "string", "pattern": "^[1-9][0-9]*[smh]?$" }
+          },
+          "required": ["namespace", "gateway_name", "listener", "route_name", "controller_namespace", "backend_service"],
+          "oneOf": [
+            {
+              "properties": {
+                "type":             { "const": "grpc-routes-traffic" },
+                "gateway_host":     { "$ref": "#/$defs/route_name" },
+                "expected_service": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$" }
+              },
+              "required": ["gateway_host", "expected_service"]
+            },
+            {
+              "properties": {
+                "type":         { "const": "tls-passthrough-routes-traffic" },
+                "gateway_host": { "$ref": "#/$defs/route_name" }
+              },
+              "required": ["gateway_host"]
+            },
+            {
+              "properties": {
+                "type": { "const": "tcp-routes-traffic" },
+                "response_prefix": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]+$" }
+              },
+              "required": ["response_prefix"]
+            }
+          ]
         },
         {
           "description": "L3 behavioral assert: proves an admission policy actually denies a violating object and admits a compliant one. SKIPs when the platform capability is absent.",
@@ -597,7 +686,7 @@
         {
           "description": "Consumer-custom or unknown assert type — structural validation deferred to depth enforcement and the consumer assert script. Accepts any properties via additionalProperties.",
           "properties": {
-            "type": { "not": { "enum": ["pods-ready", "service-reachable", "helm-status-deployed", "smoke-script", "labels-present", "annotations-present", "scheme-enforced", "rbac-objects", "security-context", "network-policy", "resources-present", "qos-class-enforced", "imagepullsecrets-present", "serviceaccount-annotations", "scheduling-present", "priority-class-present", "probes-present", "volume-mounts-present", "pdb-present", "hpa-present", "init-containers", "host-network", "lifecycle-hooks", "dns-config", "network-policy-enforced", "mesh-mtls-enforced", "tls-cert-valid", "ingress-routes-traffic", "gateway-routes-traffic", "policy-denies-violation", "rbac-effective", "scheduled-on-target"] } }
+            "type": { "not": { "enum": ["pods-ready", "service-reachable", "helm-status-deployed", "smoke-script", "labels-present", "annotations-present", "scheme-enforced", "rbac-objects", "security-context", "network-policy", "resources-present", "qos-class-enforced", "imagepullsecrets-present", "serviceaccount-annotations", "scheduling-present", "priority-class-present", "probes-present", "volume-mounts-present", "pdb-present", "hpa-present", "init-containers", "host-network", "lifecycle-hooks", "dns-config", "network-policy-enforced", "mesh-mtls-enforced", "tls-cert-valid", "ingress-routes-traffic", "gateway-routes-traffic", "grpc-routes-traffic", "tls-passthrough-routes-traffic", "tcp-routes-traffic", "policy-denies-violation", "rbac-effective", "scheduled-on-target"] } }
           },
           "required": ["type"],
           "additionalProperties": true

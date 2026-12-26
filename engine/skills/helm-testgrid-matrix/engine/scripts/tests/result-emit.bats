@@ -112,6 +112,9 @@ _check_result() {
 }
 
 @test "schema accepts complete results and rejects invalid scenario and assertion statuses" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local schema="$ENGINE_DIR/templates/result.schema.json"
   result_emit_assert "$result" probe PASS "yes" L1 '{"ready":true}' alpha
   result_finalize "$result" PASS logs
@@ -125,6 +128,9 @@ _check_result() {
 }
 
 @test "authored-only results meet the scenario schema without running a cluster" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   result_write_authored "$result" "on" gke
   _check_result
   [ "$(yq '.scenario_id' "$result")" = "on" ]

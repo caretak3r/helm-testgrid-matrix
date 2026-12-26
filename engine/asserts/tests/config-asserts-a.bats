@@ -160,6 +160,9 @@ EOF
 }
 
 @test "probes-present: schema validates valid scenario" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/probes-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: probes-schema-valid
@@ -181,6 +184,9 @@ EOF
 }
 
 @test "probes-present: schema rejects missing expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/probes-schema-no-ep.yaml"
   cat > "$s" <<'EOF'
 id: probes-schema-no-ep
@@ -273,6 +279,9 @@ EOF
 }
 
 @test "volume-mounts-present: schema validates valid scenario" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/volmounts-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: volmounts-schema-valid
@@ -294,6 +303,9 @@ EOF
 }
 
 @test "volume-mounts-present: schema rejects missing expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/volmounts-schema-no-ep.yaml"
   cat > "$s" <<'EOF'
 id: volmounts-schema-no-ep
@@ -386,6 +398,9 @@ EOF
 }
 
 @test "pdb-present: schema validates valid scenario" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/pdb-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: pdb-schema-valid
@@ -407,6 +422,9 @@ EOF
 }
 
 @test "pdb-present: schema rejects missing expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/pdb-schema-no-ep.yaml"
   cat > "$s" <<'EOF'
 id: pdb-schema-no-ep
@@ -499,6 +517,9 @@ EOF
 }
 
 @test "hpa-present: schema validates valid scenario" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/hpa-schema-valid.yaml"
   cat > "$s" <<'EOF'
 id: hpa-schema-valid
@@ -520,6 +541,9 @@ EOF
 }
 
 @test "hpa-present: schema rejects missing expect_present" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   local s="$TEST_TMPDIR/hpa-schema-no-ep.yaml"
   cat > "$s" <<'EOF'
 id: hpa-schema-no-ep
@@ -572,6 +596,9 @@ EOF
 # ═══════════════════════════════════════════════════════════════════════
 
 @test "config-asserts-a: all 4 types validate via check-jsonschema" {
+  if ! command -v check-jsonschema >/dev/null 2>&1; then
+    skip "check-jsonschema not installed"
+  fi
   for assert_type in probes-present volume-mounts-present pdb-present hpa-present; do
     local s="$TEST_TMPDIR/${assert_type}-valid.yaml"
     cat > "$s" <<EOF

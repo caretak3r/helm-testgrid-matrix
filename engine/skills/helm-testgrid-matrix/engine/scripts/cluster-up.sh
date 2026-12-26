@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bring up a local cluster. kind by default; minikube or k3d if PROVIDER is set.
-# Idempotent — re-running with the same CLUSTER_NAME is a no-op.
+# Reuse an existing cluster unless a kind profile requires a fresh one.
 # Does NOT mutate the user's global active kubeconfig context.
 set -euo pipefail
 
@@ -10,7 +10,7 @@ usage() {
 Usage: $(basename "$0") [OPTIONS]
 
 Bring up a local Kubernetes cluster (kind by default; minikube or k3d if PROVIDER is set).
-Idempotent — re-running with the same CLUSTER_NAME is a no-op.
+Reuses CLUSTER_NAME unless CTS_REQUIRE_FRESH=1 requests a new kind cluster.
 Does NOT mutate the user's global active kubeconfig context.
 
 Options:
@@ -21,6 +21,7 @@ Environment:
   PROVIDER       Cluster provider: kind|minikube|k3d (default: kind)
   K8S_VERSION    Kubernetes version, e.g. v1.30.0
   KIND_CONFIG    Path to kind --config file
+  CTS_REQUIRE_FRESH  Set to 1 to let kind reject an existing cluster name
 EOF
   exit 0
 }
@@ -97,8 +98,13 @@ fi
 # without a race window where the global context flips back to the caller's.
 CTS_NO_CONTEXT_RESTORE="${CTS_NO_CONTEXT_RESTORE:-0}"
 
-# Cleanup: restore the original kubeconfig context on exit (only when not deferred).
+created_kind=0
+# On a failed fresh start, remove only a cluster this process created.
 restore_context() {
+  local rc=$?
+  if [[ $rc != 0 && $created_kind == 1 && ${CTS_REQUIRE_FRESH:-0} == 1 ]]; then
+    kind delete cluster --name "$CLUSTER_NAME" >&2 || echo "ERROR: teardown failed for $CLUSTER_NAME" >&2
+  fi
   if [ "$CTS_NO_CONTEXT_RESTORE" = "1" ]; then
     return 0
   fi
@@ -133,9 +139,15 @@ case "$PROVIDER" in
     # kind can also run on podman/nerdctl
     [ "${KIND_EXPERIMENTAL_PROVIDER:-docker}" = "docker" ] && require_docker
 
+    # Never reuse a cluster with unknown addons for a profile. Let kind
+    # enforce name uniqueness at creation, including concurrent starts.
+    reuse_kind_cluster() {
+      [ "${CTS_REQUIRE_FRESH:-0}" != 1 ] && kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"
+    }
+
     # ---- Cilium CNI support ----
     if [ "${CTS_CNI:-}" = "cilium" ]; then
-      if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
+      if reuse_kind_cluster; then
         echo "==> kind cluster '$CLUSTER_NAME' already exists (CNI: Cilium) — re-verifying"
       else
         # With disableDefaultCNI:true in the kind config, nodes never become
@@ -146,6 +158,7 @@ case "$PROVIDER" in
         [ -n "$KIND_CONFIG" ] && args+=(--config "$KIND_CONFIG")
         [ -n "$K8S_VERSION" ] && args+=(--image "kindest/node:${K8S_VERSION}")
         kind create cluster "${args[@]}"
+        created_kind=1
       fi
       cilium_context="kind-${CLUSTER_NAME}"
       # Pinned to the kind context. This block runs only in the kind branch, so it never reaches a cloud cluster (VAL-CLOUDX-015).
@@ -188,7 +201,7 @@ case "$PROVIDER" in
     fi
     # ---- End Cilium CNI support ----
 
-    if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
+    if reuse_kind_cluster; then
       echo "==> kind cluster '$CLUSTER_NAME' already exists"
     else
       echo "==> Creating kind cluster '$CLUSTER_NAME' (provider=$PROVIDER)"
@@ -196,6 +209,7 @@ case "$PROVIDER" in
       [ -n "$KIND_CONFIG" ] && args+=(--config "$KIND_CONFIG")
       [ -n "$K8S_VERSION" ] && args+=(--image "kindest/node:${K8S_VERSION}")
       kind create cluster "${args[@]}"
+      created_kind=1
     fi
     CONTEXT="kind-${CLUSTER_NAME}"
     ;;

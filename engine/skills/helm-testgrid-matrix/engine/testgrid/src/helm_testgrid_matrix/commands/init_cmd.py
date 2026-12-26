@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 
 from helm_testgrid_matrix.commands.project_resolve import project_config, scenario_output_dir
+from helm_testgrid_matrix.commands.values_map import draft_values_map
 
 CONFIG_TMPL = """\
 # Project config for helm-testgrid-matrix. It tells the engine where the scenarios are.
@@ -125,6 +126,27 @@ def init_cmd(project_dir: str | None, chart: str | None) -> None:
             (scenarios / "minimal.yaml", SCENARIO_TMPL.format(chart=chart_yaml, name=name))
         )
 
+    values_map = project / config.get("values_map", "chart-test/values-map.yaml")
+    target = values_map.resolve()
+    chart_path = (project / chart_rel).resolve()
+    if not target.is_relative_to(project):
+        _fail("values_map escapes project directory")
+    if (
+        target in {chart_path / "values.yaml", chart_path / ".helmignore"}
+        or target.is_relative_to(chart_path / "templates")
+        or any(target == path.resolve() for path, _ in files)
+        or (values_map.is_symlink() and not values_map.exists())
+        or values_map.is_dir()
+    ):
+        _fail("values_map must name a separate file")
+    if not values_map.is_file():
+        interactive = os.environ.get("CTS_NON_INTERACTIVE") != "1" and sys.stdin.isatty()
+        try:
+            draft = draft_values_map(chart_path, interactive=interactive)
+        except ValueError as exc:
+            _fail(str(exc))
+        files.append((values_map, draft))
+
     created: list[Path] = []
     for sub in ("fixtures", "assertions"):
         directory = project / "chart-test" / sub
@@ -134,7 +156,8 @@ def init_cmd(project_dir: str | None, chart: str | None) -> None:
     for path, content in files:
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content)
+            with path.open("x") as output:
+                output.write(content)
             created.append(path)
 
     # The one deliberate edit of an existing file: in the root layout Helm would pack
@@ -148,6 +171,8 @@ def init_cmd(project_dir: str | None, chart: str | None) -> None:
         print(f"+ {path.relative_to(project)}{'/' if path.is_dir() else ''}")
     if helmignore:
         print(helmignore)
+    if values_map in created:
+        print(f"Review the draft in {values_map.relative_to(project)} before using intents.")
     flag = f" --project-dir {shlex.quote(project_dir)}" if project_dir else ""
     # `run` only writes agent briefs; `test` is the command that executes scenarios.
     print(f"\nNext: htm test --suite pr-subset --no-fix{flag}")

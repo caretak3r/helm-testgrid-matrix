@@ -46,7 +46,7 @@ executing. This file is just the dispatcher.
 | `run <scenario-id>` | Execute an existing scenario through the engine |
 | `swarm <suite>` | Dispatch a whole suite (`pr-subset`/`nightly-full`/`customer-replica`) |
 | `dashboard` | Build + open the testgrid dashboard |
-| `init` | Manual `chart-test/` scaffold (auto-scaffold is the default) |
+| `init` | Scaffold `chart-test/` and review a draft values map once per chart (Phase 5) |
 | `status` | Scenarios known, last run, dashboard link |
 
 ## Supported integrations
@@ -55,6 +55,21 @@ The primer tree at `references/integrations/` is the source of truth.
 `references/signals.yaml` selects candidates from this tree; selection is
 not a compatibility verdict. If a requested primer is absent, report that
 gap instead of inventing an integration recipe.
+
+## Packs, values map and matrix
+
+- Packs sit in `engine/packs/<axis>/<category>/<name>/pack.yaml` (axes
+  `capabilities`, `configurations`). A consumer pack in
+  `chart-test/packs/<axis>/<ref>/` wins; the loader never mixes the two. See
+  `references/scenario-schema.md` and `engine/templates/pack.schema.json`.
+- A pack sets `min_depth` to `L2` or `L3`, checked against the merged registry
+  (`engine/asserts/registry.yaml` plus a consumer overlay).
+- `chart-test/values-map.yaml` maps each pack intent to a values path; `init`
+  writes a draft. An absent intent stops the run before any cluster work; an
+  `unsupported` intent records SKIP. See `references/workflow.md`.
+- `chart-test/matrix.yaml` (optional) expands with
+  `helm-testgrid-matrix generate matrix` (`full`, `curated`; `pairwise` is
+  rejected). Schema: `engine/templates/matrix.schema.json`.
 
 ## Phase overview
 
@@ -69,7 +84,7 @@ failed item does not abort the remaining integrations.
 | 3 | Scaffold `chart-test/` (`scripts/scaffold-chart-test.sh`) | dirs + config |
 | 4 | Load primer (`references/integrations/<category>/<x>.md`) | checklist + patterns |
 | 5 | Introspect (`scripts/introspect-chart.sh`) | chart profile JSON |
-| 6 | **Feasibility verdict** | POSSIBLE / WITH-CAVEATS / IMPOSSIBLE |
+| 6 | **Feasibility verdict** | POSSIBLE / POSSIBLE-WITH-CAVEATS / IMPOSSIBLE |
 | 7 | Generate values override | `chart-test/fixtures/<id>-values.yaml` |
 | 8 | Generate helm tests (gated) | `chart/templates/tests/<id>-test.yaml` |
 | 8.5 | Generate smoke-script | `chart-test/assertions/<id>-helm-test.sh` |
@@ -82,24 +97,15 @@ failed item does not abort the remaining integrations.
 
 ## Discipline
 
-- **Never generate after IMPOSSIBLE.** Report the blocker; touch no cluster for that item.
-- **Review planned changes before writing.** Phase 10 defines interactive and headless behavior.
-- **Never edit the chart's own `values.yaml`.** Test config lives in
-  `chart-test/fixtures/`.
-- **Helm tests are opt-in.** Follow Phase 8's safe gate and the batch workflow's per-item testID.
-- **Preflight is non-negotiable** — prove Docker/kind/kubectl/helm/yq/jq
-  before any cluster work. A missing tool is information, not a runtime
-  problem to solve.
-- **No PASS without positive proof; no FAIL without a repro command.**
-- **Cluster retention is explicit.** Single runs can keep failures; batch runs clean up their own clusters.
-- **Cite the profile** when justifying a verdict.
-- **Self-improve** — write a lessons-learned stanza each run; recurring
-  pitfalls escalate into the integration primer.
+Read [Feasibility discipline](references/feasibility-discipline.md) before
+you assess a chart or write a primer. Cite the chart profile for each
+verdict. On **IMPOSSIBLE**, report the blocker. Do not generate artifacts
+or use a cluster for that item.
 
 ## References
 
 - `references/workflow.md` — full phase-by-phase procedure (read first)
-- `references/scenario-schema.md` — scenario contract + provenance
+- `references/scenario-schema.md` — scenario contract + provenance + pack references
 - `references/batch-workflow.md` — headless scan → generate → run loop (`test`)
 - `references/integrations/<category>/*.md` — per-integration primers (source of truth
   for supported integrations)
@@ -107,3 +113,6 @@ failed item does not abort the remaining integrations.
 - `scripts/` — locate-chart, scaffold-chart-test, introspect-chart, scan-chart, sync-engine
 - `assets/` — scenario + helm-test + suite-config templates
 - `engine/` — bundled runner (run-scenario, build-dashboard, asserts, testgrid)
+- `engine/packs/` — bundled capability and configuration packs
+- `engine/asserts/registry.yaml` — assertion types and depths
+- `engine/templates/{pack,matrix,values-map}.schema.json` — pack, matrix and values-map schemas

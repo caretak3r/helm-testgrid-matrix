@@ -328,12 +328,24 @@ def list_variants_cmd(
     )
 
 
-# -- generate (sub-typer with pick / author / explore) -------------------------
+# -- generate (sub-typer with matrix / pick / author / explore) ----------------
 
 generate_app = typer.Typer(
-    help="Generate scenario YAMLs via LLM-driven exploration.",
+    help="Generate scenario YAMLs from a matrix, a catalog or LLM-driven exploration.",
     no_args_is_help=True,
 )
+
+
+@generate_app.command(name="matrix")
+def generate_matrix_cmd(
+    project_dir: str | None = typer.Option(
+        None, "--project-dir", metavar="DIR", help="Consumer project root (default: auto-detected)."
+    ),
+) -> None:
+    """Expand chart-test/matrix.yaml into full or curated scenarios without running them."""
+    from helm_testgrid_matrix.commands.generate_matrix_cmd import generate_matrix
+
+    generate_matrix(project_dir)
 
 
 @generate_app.command(name="pick")

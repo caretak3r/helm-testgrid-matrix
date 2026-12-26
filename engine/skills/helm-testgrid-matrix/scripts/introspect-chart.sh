@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
 # Build a JSON profile of a Helm chart for feasibility analysis.
 #
-# Usage: introspect-chart.sh <chart_dir>
-# Output (stdout): JSON conforming to the shape documented in SKILL.md phase 5.
+# Usage: introspect-chart.sh <chart_dir> [--values-map]
+# Output: phase 5 profile JSON, or a draft v1 YAML map with --values-map.
 #
 # This is a HEURISTIC scan — it answers questions like "is this pod template's
 # volumes block driven by .Values?" via grep, not full Go-template evaluation.
 # Good enough for feasibility verdicts; never substitutes for a real helm install.
 set -euo pipefail
 
-CHART_DIR="${1:?usage: introspect-chart.sh <chart_dir>}"
+CHART_DIR="${1:?usage: introspect-chart.sh <chart_dir> [--values-map]}"
+if [ "${2:-}" = --values-map ] && [ "$#" -eq 2 ]; then
+  [ -f "$CHART_DIR/Chart.yaml" ] || { echo "ERROR: no Chart.yaml in $CHART_DIR" >&2; exit 1; }
+  grid="$(cd "$(dirname "${BASH_SOURCE[0]}")/../engine/testgrid" && pwd)"
+  # Keep the draft read-only, including in a vendored skill with no virtualenv.
+  exec uv run --quiet --project "$grid" --frozen --isolated --no-dev \
+    python -I -m helm_testgrid_matrix.commands.values_map "$CHART_DIR"
+fi
+[ "$#" -eq 1 ] || { echo "usage: introspect-chart.sh <chart_dir> [--values-map]" >&2; exit 2; }
 [ -d "$CHART_DIR/templates" ] || { echo "ERROR: no templates/ in $CHART_DIR" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "ERROR: jq required" >&2; exit 1; }
 

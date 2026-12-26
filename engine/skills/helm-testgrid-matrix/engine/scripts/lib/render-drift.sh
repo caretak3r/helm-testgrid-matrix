@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Sourced by run-scenario.sh with pipefail and the scenario's kubectl_ctx.
+# Keep manifests off the command line and out of the report. Only identities,
+# operations and JSON Pointer paths leave the comparison.
+
+# Accept one object, multiple documents, or a Kubernetes List. A successful
+# --ignore-not-found read can also return no documents at all.
+_drift_objects() {
+  jq -cs --arg source "$1" --arg ns "$2" '
+    def resources:
+      .[] | if .kind == "List" then
+        if (.items | type) == "array" then .items[] else error("invalid list") end
+      else . end |
+      select($source != "render" or .metadata.annotations["helm.sh/hook"] == null) |
+      if .metadata.namespace == "" then del(.metadata.namespace) else . end |
+      if all((.apiVersion, .kind, .metadata.name); type == "string" and length > 0)
+        and (.metadata.namespace == null or (.metadata.namespace | type) == "string")
+      then . else error("invalid object identity") end;
+    reduce resources as $obj ({};
+      ($obj | [.apiVersion, .kind, (.metadata.namespace // $ns), .metadata.name] | tojson) as $key |
+      if has($key) then error("duplicate object identity") else .[$key] = $obj end)'
+}
+
+# stdin contains two maps keyed by resource identity, in render and live order.
+_render_diff() {
+  jq -s --arg ns "$1" '
+    def normalize:
+      del(.status, .metadata.namespace, .metadata.uid, .metadata.resourceVersion,
+          .metadata.generation, .metadata.creationTimestamp, .metadata.managedFields,
+          .metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"],
+          .metadata.annotations["deployment.kubernetes.io/revision"],
+          .metadata.annotations["meta.helm.sh/release-name"],
+          .metadata.annotations["meta.helm.sh/release-namespace"]) |
+      if .metadata.labels["app.kubernetes.io/managed-by"] == "Helm"
+        then del(.metadata.labels["app.kubernetes.io/managed-by"]) else . end |
+      if .metadata.annotations == {} then del(.metadata.annotations) else . end |
+      if .metadata.labels == {} then del(.metadata.labels) else . end |
+      if .kind == "Secret" then del(.data, .stringData) else . end;
+
+    def changes($a; $b; $path):
+      if $a == $b then empty
+      elif ($a|type) == ($b|type) and ($a|type|IN("object","array")) then
+        (($a|keys) + ($b|keys) | unique[]) as $k |
+        ($path + "/" + ($k|tostring|gsub("~";"~0")|gsub("/";"~1"))) as $p |
+        if ($a|has($k)|not) then {op:"add", path:$p}
+        elif ($b|has($k)|not) then {op:"remove", path:$p}
+        else changes($a[$k]; $b[$k]; $p) end
+      else {op:"replace", path:$path} end;
+
+    .[1] as $live |
+    [ .[0] | to_entries[] | $live[.key] as $got | .value | . as $want |
+      {apiVersion, kind, name:.metadata.name,
+       namespace:(if $got then $got.metadata.namespace else .metadata.namespace // $ns end)} +
+      (if $got == null then {missing:true}
+       else [changes(($want|normalize); ($got|normalize); "")] |
+         select(length > 0) | {changes:.} end)
+    ] as $diff |
+    {status:(if $diff == [] then "match" else "drift" end), rendered:(.[0]|length), differences:$diff}'
+}
+
+# Read only named resources. Supply the default namespace on each reference
+# because a global -n would reject charts with explicit sibling namespaces.
+capture_render_drift() {
+  local ns=$1 out=$2 reason=$3 rendered live report
+  if [[ -z $reason ]]; then
+    if ! rendered=$(yq -o=json -I0 'select(. != null)' - | _drift_objects render "$ns"); then
+      reason="invalid-render"
+    elif [[ $rendered == '{}' ]]; then
+      reason="no-resources"
+    elif ! live=$(jq -c --arg ns "$ns" '.[] | {apiVersion,kind,
+        metadata:{name:.metadata.name, namespace:(.metadata.namespace // $ns)}}' <<< "$rendered" |
+        kubectl_ctx get -f - -o json --ignore-not-found --request-timeout=10s); then
+      reason="live-read-failed"
+    elif ! live=$(_drift_objects live "$ns" <<< "$live"); then
+      reason="invalid-live-data"
+    elif ! report=$(printf '%s\n%s\n' "$rendered" "$live" | _render_diff "$ns" | yq -p=json -o=yaml -P '.'); then
+      reason="comparison-failed"
+    fi 2>/dev/null
+  fi
+  if [[ -n $reason ]]; then
+    echo "WARN: render drift unavailable ($reason)" >&2
+    printf 'status: unavailable\nreason: %s\n' "$reason" > "$out"
+  else
+    printf '%s\n' "$report" > "$out"
+  fi
+}

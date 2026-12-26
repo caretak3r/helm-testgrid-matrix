@@ -79,7 +79,8 @@ spec:
               mountPath: /var/cache/bind
       containers:
         - name: named
-          image: ubuntu/bind9:9.20-26.04_stable
+          # Pinned by multi-arch index digest; tag 9.20-26.04_stable is rolling. Digest read 2026-12-22 (amd64 + arm64 + s390x + ppc64le). To update: re-read the digest for the tag and change both.
+          image: ubuntu/bind9:9.20-26.04_stable@sha256:61dfc331131125c9e3bd0a9373c6e2d07082fd1b909b1547fd2da59ea0491b7e
           # -n 2 caps worker threads: named sizes memory per node CPU and is
           # OOMKilled at the 128Mi limit on a many-core kind node otherwise.
           command: ["/usr/sbin/named", "-g", "-n", "2", "-c", "/etc/bind-fixture/named.conf"]

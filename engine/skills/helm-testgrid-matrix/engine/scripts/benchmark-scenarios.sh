@@ -61,6 +61,7 @@ ROOT_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 
 # Shared cluster-name guard and run-id slug helper
 . "$SCRIPT_DIR/lib/prefix-check.sh"
+. "$SCRIPT_DIR/lib/result-emit.sh"
 
 DEFAULT_SCENARIOS_DIR="$ROOT_DIR/examples/sample-product-chart/chart-test/scenarios"
 DEFAULT_OUTPUT_CSV="$ROOT_DIR/reports/benchmarks/results.csv"
@@ -226,7 +227,7 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
   # Record start timestamp (ISO 8601 UTC)
   TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   # Use python3 for sub-second precision (macOS date lacks %N)
-  START_TS=$(python3 -c 'import time; print(time.time())')
+  START_TS=$(python3 -c 'import time; print(time.monotonic())')
 
   # Run the scenario under /usr/bin/time for peak-memory capture.
   # -o writes resource usage to TIME_LOG; child stdout+stderr go to SCENARIO_LOG.
@@ -242,8 +243,7 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
         bash "$SCRIPT_DIR/run-scenario.sh" "$SCENARIO_FILE" \
     > "$SCENARIO_LOG" 2>&1 || RUN_EXIT=$?
 
-  END_TS=$(python3 -c 'import time; print(time.time())')
-  DURATION=$(python3 -c "print(f'{float(${END_TS}) - float(${START_TS}):.1f}')")
+  DURATION=$(python3 -c 'import sys, time; print("%.1f" % (time.monotonic() - float(sys.argv[1])))' "$START_TS")
 
   # Parse peak memory from /usr/bin/time output
   PEAK_MEMORY_BYTES=$(parse_peak_memory_bytes "$TIME_LOG")
@@ -262,9 +262,16 @@ for SCENARIO_FILE in "${SCENARIO_FILES[@]}"; do
   # Status comes from result.yaml evidence only, never from the exit code
   STATUS="FAIL"
   if [ -n "$ARTIFACTS_PATH" ] && [ -f "$ARTIFACTS_PATH/result.yaml" ]; then
-    RESULT_STATUS=$(yq '.status' "$ARTIFACTS_PATH/result.yaml" 2>/dev/null || echo "FAIL")
+    RESULT_STATUS=$(yq '.status' "$ARTIFACTS_PATH/result.yaml" 2>/dev/null) || RESULT_STATUS=""
     if [ -n "$RESULT_STATUS" ] && [ "$RESULT_STATUS" != "null" ]; then
       STATUS="$RESULT_STATUS"
+      # Benchmarks time the entire invocation, including teardown. Store the
+      # CSV measurement without changing the runner's timestamps or verdict.
+      if [ "$STATUS" != AUTHORED ] && _result_validate_status "$STATUS"; then
+        RESULT_DURATION="$DURATION" _result_write "$ARTIFACTS_PATH/result.yaml" \
+          '.duration_s = env(RESULT_DURATION)' "$ARTIFACTS_PATH/result.yaml" \
+          || echo "WARN: cannot record duration_s for '$SCEN_ID'" >&2
+      fi
     fi
   else
     echo "==> WARN: no result.yaml evidence for '$SCEN_ID' (exit=$RUN_EXIT) — recording FAIL" >&2

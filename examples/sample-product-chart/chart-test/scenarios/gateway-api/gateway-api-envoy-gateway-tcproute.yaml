@@ -1,0 +1,51 @@
+---
+id: gateway-api-envoy-gateway-tcproute
+name: "Envoy Gateway TCPRoute"
+description: "Send a fresh line of raw TCP data through Envoy and require the echo backend to return it with its prefix."
+category: gateway-api
+integration: envoy-gateway
+tier: live
+tags: [nightly]
+mechanisms: ["addon:envoy-gateway", "gateway-api:envoy"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  helm_timeout: 10m
+  preinstall:
+    - kind: raw_manifest
+      path: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/experimental-install.yaml
+    - kind: helm
+      chart: oci://docker.io/envoyproxy/gateway-helm
+      version: v1.3.0
+      release: envoy-gateway
+      namespace: envoy-gateway-system
+      wait: helm-deployed
+      wait_timeout: 5m
+    - kind: raw_manifest
+      path: chart-test/fixtures/gateway-api/envoy-gateway-tcproute-backend.yaml
+      namespace: sample
+    - kind: raw_manifest
+      path: chart-test/fixtures/gateway-api/envoy-gateway-tcproute-gateway.yaml
+      namespace: sample
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    selector: app=tcp-echo
+    timeout: 5m
+  - type: tcp-routes-traffic
+    namespace: sample
+    gateway_name: sample-gw
+    listener: tcp
+    route_name: sample-tcp-route
+    controller_namespace: envoy-gateway-system
+    backend_service: tcp-echo
+    response_prefix: "echo:"
+    retries: 12
+    timeout: 5m

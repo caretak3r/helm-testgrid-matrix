@@ -1,0 +1,6 @@
+---
+# Turn on the storefront Prometheus Operator integration and set NO selector label.
+# The ServiceMonitor, PodMonitor and PrometheusRule carry no `release` label, so only a
+# permissive Prometheus selects them. A strict one (release: kps) ignores them.
+monitoring:
+  enabled: true

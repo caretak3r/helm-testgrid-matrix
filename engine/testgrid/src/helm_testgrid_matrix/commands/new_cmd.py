@@ -21,12 +21,13 @@ import stat
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import NoReturn
 
 import yaml
 
 from helm_testgrid_matrix.commands.init_cmd import chart_dns_name
 from helm_testgrid_matrix.commands.project_resolve import (
+    product_defaults,
     project_config,
     resolve_project_dir,
     scenario_output_dir,
@@ -241,26 +242,6 @@ def _determine_tier(category: str, kind: str) -> str:
 def _now_utc_iso() -> str:
     """Return current UTC time as ISO-8601 string."""
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _product_defaults(project_root: Path, config: dict[str, Any]) -> tuple[str, str]:
-    """Return ``(chart, release)`` for the scenario ``product`` block.
-
-    release = ``project.name`` from ``helm-testgrid-matrix.yaml`` when present;
-    chart = v2 ``chart_dir``, otherwise infer from ``Chart.yaml``.
-    Anything not found keeps the historical default (``./chart``, ``sample``).
-    """
-    chart, release = "./chart", "sample"
-    if (project_root / "chart" / "Chart.yaml").is_file():
-        chart = "./chart"
-    elif (project_root / "Chart.yaml").is_file():
-        chart = "."
-    chart = config.get("chart_dir", chart)
-    project = config.get("project")
-    name = project.get("name") if isinstance(project, dict) else None
-    if isinstance(name, str) and name:
-        release = name
-    return chart, release
 
 
 def _product_namespace(project_root: Path, scenarios_dir: Path, chart: str) -> str:
@@ -736,7 +717,7 @@ def _scaffold_integration(
 
     # Generate content
     project_root = chart_test_dir.parent
-    chart, release = _product_defaults(project_root, config)
+    chart, release = product_defaults(project_root, config)
     namespace = _product_namespace(project_root, scenario_dir.parent, chart)
     fixture_content = _generate_fixture_values(
         kind="integration",
@@ -856,7 +837,7 @@ def _scaffold_capability(
 
     # Generate content
     project_root = chart_test_dir.parent
-    chart, release = _product_defaults(project_root, config)
+    chart, release = product_defaults(project_root, config)
     namespace = _product_namespace(project_root, scenario_dir.parent, chart)
     fixture_content = _generate_fixture_values(
         kind="capability",

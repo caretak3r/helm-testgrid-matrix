@@ -1,0 +1,31 @@
+---
+id: storage-local-path-restart
+name: Ordered StatefulSet startup and PVC persistence
+description: >-
+  Check ordinal readiness, replace Pod zero and read its marker on the original claim.
+category: storage
+integration: local-path
+tier: live
+tags: [nightly]
+mechanisms: ["addon:local-path", "storage:volumeClaimTemplates"]
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+product:
+  chart: integration-charts/local-path
+  release: sample
+  namespace: storage-restart
+asserts:
+  - type: pods-ready
+    namespace: storage-restart
+    selector: app.kubernetes.io/instance=sample
+    timeout: 3m
+  - type: volume-mounts-present
+    namespace: storage-restart
+    source: rendered
+    expect_present: true
+    volume_name: data
+    mountPath: /data
+  - type: smoke-script
+    name: pvc-restart
+    path: chart-test/assertions/storage-local.sh

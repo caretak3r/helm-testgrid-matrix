@@ -51,6 +51,17 @@ asserts:
     timeout: 5m
   - type: smoke-script
     path: chart-test/assertions/envoy-gateway-grpcroute.sh
+  - type: grpc-routes-traffic
+    namespace: sample
+    gateway_name: sample-gw
+    listener: http
+    route_name: sample-grpc-route
+    controller_namespace: envoy-gateway-system
+    backend_service: grpc-backend
+    gateway_host: grpc-backend.sample.svc.cluster.local
+    expected_service: grpcbin.GRPCBin
+    retries: 5
+    timeout: 2m
 tags: [nightly]
 mechanisms: ['addon:envoy-gateway', 'gateway-api:envoy']
 category: gateway-api

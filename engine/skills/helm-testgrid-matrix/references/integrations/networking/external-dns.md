@@ -42,7 +42,7 @@ Use this primer when a chart has one or more of these:
 | Component | Source | Version |
 |---|---|---|
 | external-dns chart | `https://kubernetes-sigs.github.io/external-dns/` (`external-dns/external-dns`) | 1.24.0 (app v0.24.0) |
-| BIND fixture image | `ubuntu/bind9` | `9.20-26.04_stable` (multi-arch) |
+| BIND fixture image | `ubuntu/bind9` | `9.20-26.04_stable`, pinned by index digest in the fixture (multi-arch) |
 | DNS probe image | `registry.k8s.io/e2e-test-images/jessie-dnsutils` | 1.7 (multi-arch, has `dig`) |
 
 ## Cluster preinstall

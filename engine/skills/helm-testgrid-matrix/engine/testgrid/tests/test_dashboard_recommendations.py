@@ -73,6 +73,14 @@ def test_tags_label_each_category_and_severity_pair_once_per_status(tmp_path: Pa
     ]
 
 
+def test_category_filter_offers_chart_gap(tmp_path: Path) -> None:
+    html = render_recommendations(
+        tmp_path, [{**_rec("gap", "open"), "category": "chart-gap"}]
+    ).read_text()
+    assert '<option value="chart-gap">chart-gap</option>' in html
+    assert 'data-category="chart-gap"' in html
+
+
 def test_static_actions_are_scoped_to_active_rows(tmp_path: Path) -> None:
     recs = [_rec(s, s) for s in ("fixed", "dismissed", "open", "in_progress")]
     html = render_recommendations(tmp_path, recs).read_text()

@@ -29,6 +29,7 @@ signals:
   network-policy:         # NetworkPolicy template
     - cni/cilium
   persistent-storage:     # PVC template or volumeClaimTemplates
+    - storage/local/local-path
     - storage/csi/aws-ebs-csi
     - storage/csi/azure-disk-file-csi
     - storage/csi/gcp-pd-csi

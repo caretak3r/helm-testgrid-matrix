@@ -1,0 +1,31 @@
+---
+id: scheduling-runtime-class
+name: "Capability: propagate the sandbox RuntimeClass to each pod template"
+description: >-
+  Check the rendered templates only. A live install needs a cluster that
+  provides the gvisor RuntimeClass and runtime handler.
+cluster: {provider: kind, k8s_version: v1.36.1}
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample
+  set:
+    scope.enabled: true
+    darkroom.enabled: true
+    runtimeClassName: gvisor
+asserts:
+  - type: scheduling-present
+    namespace: sample
+    source: rendered
+    expect_present: true
+    check_nodeSelector: false
+    check_tolerations: false
+    check_affinity: false
+    check_topologySpreadConstraints: false
+    check_runtimeClassName: true
+    runtimeClassName: gvisor
+tags: [capability, compliance]
+category: capability
+capability: runtime-class
+tier: authored-only
+mechanisms: ["capability:scheduling"]

@@ -1,0 +1,51 @@
+---
+id: observability-kube-prometheus-stack-permissive-live
+name: "kube-prometheus-stack — Permissive selectors scrape an unlabelled ServiceMonitor / PodMonitor"
+description: >-
+  Installs kube-prometheus-stack 94.6.0 (Prometheus Operator v0.95.2) with
+  prometheus.prometheusSpec.{serviceMonitor,podMonitor,rule,probe}SelectorNilUsesHelmValues=false,
+  then deploys the storefront product chart with monitoring.enabled and NO release label.
+  The probe (KPS_SELECTOR_MODE=permissive) proves: (1) the Prometheus selectors are empty and the
+  product objects carry no release label, (2) the unlabelled product ServiceMonitor and PodMonitor
+  targets are health "up" for the product's own pods, (3) nginx_up is 1, (4) the unlabelled product
+  PrometheusRule group is loaded with health "ok". The strict twin that selects nothing is
+  observability-kube-prometheus-stack-strict-unlabelled-live.
+labels: {customer: any, profile: observability}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: helm
+      chart: prometheus-community/kube-prometheus-stack
+      version: 94.6.0
+      release: kps
+      namespace: monitoring
+      repo:
+        name: prometheus-community
+        url: "https://prometheus-community.github.io/helm-charts"
+      values: chart-test/fixtures/observability/kube-prometheus-stack-permissive-values.yaml
+      wait: pods-ready
+      wait_timeout: 10m
+  helm_timeout: 10m
+product:
+  chart: integration-charts/kube-prometheus-stack
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/observability/kube-prometheus-stack-unlabelled-product-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: kps
+    namespace: monitoring
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: smoke-script
+    path: chart-test/assertions/kube-prometheus-stack-permissive-live.sh
+tags: [nightly]
+mechanisms: ['addon:kube-prometheus-stack', 'feature:prometheus-operator']
+category: observability
+integration: kube-prometheus-stack
+tier: live

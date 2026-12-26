@@ -2,8 +2,7 @@
 # DEPTH: L2
 # Assert: all release-scoped pods reach condition=Ready within timeout.
 # Uses wait_with_backoff from the shared helper library, honoring retries.
-# Release-scoped via app.kubernetes.io/instance label; falls back to
-# an explicit selector from the scenario config.
+# An explicit selector takes precedence over release discovery.
 # Returns {status: PASS|FAIL, detail} via exit code + stdout.
 set -euo pipefail
 
@@ -15,7 +14,7 @@ SCENARIO="$1"; IDX="$2"
 NS=$(yq      ".asserts[$IDX].namespace" "$SCENARIO")
 SEL=$(yq     ".asserts[$IDX].selector // \"\"" "$SCENARIO")
 TIMEOUT=$(yq ".asserts[$IDX].timeout  // \"5m\"" "$SCENARIO")
-RETRIES=$(yq ".asserts[$IDX].retries  // \"0\"" "$SCENARIO")
+RETRIES=$(yq ".asserts[$IDX].retries  // \"\"" "$SCENARIO")
 RELEASE="${RELEASE:-$(yq '.product.release' "$SCENARIO")}"
 
 kubectl_args=()
@@ -33,59 +32,67 @@ if [ -z "$SEL" ] || [ "$SEL" = "null" ]; then
   SEL=""
 fi
 
-# Convert timeout from Go-style (e.g. "5m") to seconds for wait_with_backoff
-timeout_sec=300  # default 5 minutes
-case "$TIMEOUT" in
-  *s) timeout_sec="${TIMEOUT%s}";;
-  *m) timeout_sec=$((${TIMEOUT%m} * 60));;
-  *h) timeout_sec=$((${TIMEOUT%h} * 3600));;
-  *)   timeout_sec="$TIMEOUT";;  # assume raw seconds
-esac
-
-# Validate timeout_sec is numeric
-case "$timeout_sec" in
-  ''|*[!0-9]*) timeout_sec=300;;
-esac
-
-# Check that release pods EXIST before checking readiness.
-# This prevents vacuous PASS when zero release pods exist
-# (kubectl wait --all returns success on empty set).
-if [ "$explicit_sel" -eq 1 ]; then
-  echo "Checking for release-scoped pods in ns/$NS (selector=$SEL)..."
-  pod_count=$(kubectl "${kubectl_args[@]}" get pods -n "$NS" -l "$SEL" -o name 2>/dev/null | wc -l | tr -d ' ')
-  if [ "$pod_count" -eq 0 ]; then
-    echo "FAIL: no matching pods found in ns/$NS with selector '$SEL' — 0 release pods exist" >&2
-    exit 1
-  fi
-  PAIRS=$(printf '%s\t%s' "$NS" "$SEL")
-else
-  echo "Checking for release-scoped pods in ns/$NS..."
-  rc=0
-  PAIRS=$(release_pod_selectors "$NS") || rc=$?
-  if [ "$rc" -eq 2 ]; then
-    echo "ASSERTION_RESULT: FAIL"
-    exit 1
-  elif [ "$rc" -ne 0 ]; then
-    echo "FAIL: 0 release pods exist in ns/$NS" >&2
-    exit 1
-  fi
-  pod_count=$(while IFS=$'\t' read -r pns s; do kubectl "${kubectl_args[@]}" get pods -n "$pns" -l "$s" -o name 2>/dev/null; done <<< "$PAIRS" | wc -l | tr -d ' ')
-  SEL=$(while IFS=$'\t' read -r pns s; do printf '%s in ns/%s\n' "$s" "$pns"; done <<< "$PAIRS")
+# The shortest backoff is one second. With retries omitted, let the timeout
+# stop the loop. An explicit zero still gives exactly one attempt.
+timeout_sec=300
+if [[ "$TIMEOUT" =~ ^([0-9]+)([smh]?)$ ]]; then
+  timeout_sec=$((10#${BASH_REMATCH[1]}))
+  case "${BASH_REMATCH[2]}" in
+    m) timeout_sec=$((timeout_sec * 60)) ;;
+    h) timeout_sec=$((timeout_sec * 3600)) ;;
+  esac
 fi
-echo "  Found $pod_count release-scoped pod(s) (selector=${SEL//$'\n'/ | })"
+RETRIES=${RETRIES:-$timeout_sec}
+
+echo "Checking for release-scoped pods in ns/$NS${SEL:+ (selector=$SEL)}..."
+pod_count=0
+# shellcheck disable=SC2329  # Called by wait_with_backoff.
+probe_pods() {
+  local pns s
+  # An operator may create its pods after preinstall. Discover them within
+  # the readiness budget, then keep probing the same scoped selectors.
+  if [ "$pod_count" -eq 0 ]; then
+    if [ "$explicit_sel" -eq 1 ]; then
+      PAIRS=$(printf '%s\t%s' "$NS" "$SEL")
+    else
+      # wait_with_backoff silences probe stderr. Keep selector diagnostics
+      # on the original stderr and stop immediately on an ownership error.
+      PAIRS=$(release_pod_selectors "$NS" 2>&3) || {
+        if [ "$?" -eq 2 ]; then
+          echo "ASSERTION_RESULT: FAIL"
+          exit 1
+        fi
+        return 1
+      }
+      SEL=$(while IFS=$'\t' read -r pns s; do printf '%s in ns/%s\n' "$s" "$pns"; done <<< "$PAIRS")
+    fi
+    pod_count=$(while IFS=$'\t' read -r pns s; do
+      kubectl "${kubectl_args[@]}" get pods -n "$pns" -l "$s" -o name || exit 1
+    done <<< "$PAIRS" | wc -l | tr -d ' ') || { pod_count=0; return 1; }
+    [ "$pod_count" -gt 0 ] || return 1
+    echo "  Found $pod_count release-scoped pod(s) (selector=${SEL//$'\n'/ | })"
+  fi
+  CTS_PROBE_SELECTOR="$PAIRS" bash "$SCRIPT_DIR/lib/probe-pods-ready.sh"
+}
 
 show_pods() {
   local pns s
   while IFS=$'\t' read -r pns s; do "$@" -n "$pns" -l "$s" 2>/dev/null || true; done <<< "$PAIRS"
 }
 
-# Use wait_with_backoff for retry logic with the shared helper. Scenario-derived
-# values flow to the static probe as environment data, never as shell text.
-export CTS_PROBE_SELECTOR="$PAIRS"
-if wait_with_backoff "$RETRIES" "$timeout_sec" -- bash "$SCRIPT_DIR/lib/probe-pods-ready.sh"; then
+if wait_with_backoff "$RETRIES" "$timeout_sec" -- probe_pods 3>&2; then
   echo "PASS: pods Ready in ns/$NS (selector=${SEL//$'\n'/ | })"
   show_pods kubectl "${kubectl_args[@]}" -n "$NS" get pods
   exit 0
+fi
+
+if [ "$pod_count" -eq 0 ]; then
+  if [ "$explicit_sel" -eq 1 ]; then
+    echo "FAIL: no matching pods found in ns/$NS with selector '$SEL' — 0 release pods exist" >&2
+  else
+    echo "FAIL: 0 release pods exist in ns/$NS" >&2
+  fi
+  exit 1
 fi
 
 echo "FAIL: pods not Ready in ns/$NS within timeout (selector=${SEL//$'\n'/ | })" >&2

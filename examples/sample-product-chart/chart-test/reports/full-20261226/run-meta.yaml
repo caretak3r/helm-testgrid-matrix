@@ -1,0 +1,12 @@
+run_id: full-20261226
+timestamp_utc: 2026-12-26T17:18:11Z
+num_agents: 1
+suite: all
+cluster_provider: kind
+k8s_version: "v1.36.1"
+project:
+  name: sample-product-chart
+  dir: /Users/rohit/.treehouse/chart-test-swarm-905a31/2/chart-test-swarm/examples/sample-product-chart
+chart:
+  name: sample-product
+  version: 0.1.0

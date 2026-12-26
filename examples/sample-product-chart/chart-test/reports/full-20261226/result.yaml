@@ -1,0 +1,268 @@
+run_id: "full-20261226"
+suite: "all"
+timestamp_utc: "2026-12-26T19:45:26Z"
+total: 130
+pass: 126
+fail: 4
+skip: 0
+scenarios:
+  - id: "annotations-off"
+    status: PASS
+  - id: "annotations-on"
+    status: PASS
+  - id: "capability-generated-scenario"
+    status: PASS
+  - id: "imagepullsecrets-off"
+    status: PASS
+  - id: "imagepullsecrets-on"
+    status: PASS
+  - id: "labels-off"
+    status: PASS
+  - id: "labels-on"
+    status: PASS
+  - id: "minimal"
+    status: PASS
+  - id: "network-policy-off"
+    status: PASS
+  - id: "network-policy-on"
+    status: PASS
+  - id: "priority-class-off"
+    status: PASS
+  - id: "priority-class-on"
+    status: PASS
+  - id: "rbac-effective-boundary"
+    status: FAIL
+  - id: "rbac-off"
+    status: PASS
+  - id: "rbac-on"
+    status: PASS
+  - id: "resources-off"
+    status: PASS
+  - id: "resources-on"
+    status: PASS
+  - id: "scheduling-affinity-on"
+    status: PASS
+  - id: "scheduling-disruption-annotations"
+    status: FAIL
+  - id: "scheduling-nodeselector-on"
+    status: PASS
+  - id: "scheduling-off"
+    status: PASS
+  - id: "scheduling-target-node"
+    status: PASS
+  - id: "scheduling-tolerations-on"
+    status: PASS
+  - id: "scheduling-topology-spread-on"
+    status: PASS
+  - id: "scheme-allow-http"
+    status: PASS
+  - id: "scheme-https-only"
+    status: PASS
+  - id: "security-context-off"
+    status: PASS
+  - id: "security-context-on"
+    status: PASS
+  - id: "serviceaccount-annotations-off"
+    status: PASS
+  - id: "serviceaccount-annotations-on"
+    status: PASS
+  - id: "values-map-intent-smoke"
+    status: PASS
+  - id: "certificates-cert-manager-jks-pkcs12"
+    status: PASS
+  - id: "certificates-cert-manager-lets-encrypt-staging"
+    status: PASS
+  - id: "certificates-cert-manager-self-signed-ca"
+    status: PASS
+  - id: "certificates-cert-manager-wildcard"
+    status: PASS
+  - id: "certificates-manual-tls-secret-basic"
+    status: PASS
+  - id: "certificates-manual-tls-secret-ecdsa"
+    status: PASS
+  - id: "certificates-manual-tls-secret-multiple-sans"
+    status: PASS
+  - id: "certificates-mounted-tls-certs-csi-secret-store"
+    status: PASS
+  - id: "certificates-mounted-tls-certs-projected-volume"
+    status: PASS
+  - id: "certificates-mounted-tls-certs-pvc-mount"
+    status: PASS
+  - id: "tls-cert-manager-self-signed"
+    status: PASS
+  - id: "tls-manual-secret"
+    status: PASS
+  - id: "tls-mounted-projected"
+    status: PASS
+  - id: "tls-mounted-pvc"
+    status: PASS
+  - id: "with-cert-manager"
+    status: PASS
+  - id: "cni-cilium-ebpf-kube-proxy-replacement"
+    status: PASS
+  - id: "cni-cilium-ingress"
+    status: PASS
+  - id: "cni-cilium-network-policy"
+    status: PASS
+  - id: "envoy-gateway"
+    status: PASS
+  - id: "gateway-api-backend-tls-policy"
+    status: PASS
+  - id: "gateway-api-cilium-gateway-api-basic"
+    status: PASS
+  - id: "gateway-api-contour-gateway-api-basic"
+    status: PASS
+  - id: "gateway-api-contour-gateway-api-response-header-modifier"
+    status: PASS
+  - id: "gateway-api-contour-gateway-api-route-precedence"
+    status: PASS
+  - id: "gateway-api-envoy-gateway-cert-manager-tls"
+    status: PASS
+  - id: "gateway-api-envoy-gateway-grpcroute"
+    status: PASS
+  - id: "gateway-api-envoy-gateway-httproute-filters"
+    status: PASS
+  - id: "gateway-api-envoy-gateway-httproute-timeout-retry"
+    status: PASS
+  - id: "gateway-api-envoy-gateway-httproute-weighted-split"
+    status: PASS
+  - id: "gateway-api-envoy-gateway-httproute"
+    status: PASS
+  - id: "gateway-api-envoy-gateway-security-policy-attach"
+    status: PASS
+  - id: "gateway-api-envoy-gateway-tcproute"
+    status: PASS
+  - id: "gateway-api-envoy-gateway-tlsroute"
+    status: PASS
+  - id: "gateway-api-istio-egress"
+    status: PASS
+  - id: "gateway-api-istio-gateway-api-backend-tls-policy"
+    status: PASS
+  - id: "gateway-api-istio-gateway-api-basic"
+    status: PASS
+  - id: "gateway-api-istio-gateway-api-multi-listener"
+    status: PASS
+  - id: "gateway-api-istio-ingress"
+    status: PASS
+  - id: "gateway-api-nginx-gateway-fabric-live"
+    status: PASS
+  - id: "gateway-api-reference-grant"
+    status: PASS
+  - id: "ingress-controllers-f5-nginx-ingress-live"
+    status: PASS
+  - id: "ingress-controllers-contour-basic-httpproxy"
+    status: PASS
+  - id: "ingress-controllers-contour-rate-limit"
+    status: PASS
+  - id: "ingress-controllers-contour-tls-delegation"
+    status: PASS
+  - id: "ingress-controllers-nginx-ingress-basic"
+    status: PASS
+  - id: "ingress-controllers-nginx-ingress-canary"
+    status: PASS
+  - id: "ingress-controllers-nginx-ingress-default-backend"
+    status: PASS
+  - id: "ingress-controllers-nginx-ingress-snippet-annotations"
+    status: PASS
+  - id: "ingress-controllers-nginx-ingress-tls-cert-manager"
+    status: PASS
+  - id: "ingress-controllers-traefik-basic"
+    status: PASS
+  - id: "ingress-controllers-traefik-ingressroute-crd"
+    status: PASS
+  - id: "ingress-controllers-traefik-middleware-chain"
+    status: PASS
+  - id: "ingress-controllers-traefik-tls-passthrough"
+    status: PASS
+  - id: "networking-external-dns-live"
+    status: PASS
+  - id: "networking-kong-ingress"
+    status: PASS
+  - id: "networking-metallb-loadbalancer"
+    status: FAIL
+  - id: "networking-traefik-ingress"
+    status: PASS
+  - id: "observability-alertmanager-live"
+    status: PASS
+  - id: "observability-grafana-dashboard-live"
+    status: PASS
+  - id: "observability-kube-prometheus-stack-live"
+    status: PASS
+  - id: "observability-kube-prometheus-stack-permissive-live"
+    status: PASS
+  - id: "observability-kube-prometheus-stack-strict-unlabelled-live"
+    status: PASS
+  - id: "observability-thanos-query-live"
+    status: PASS
+  - id: "customer-b-gatekeeper"
+    status: PASS
+  - id: "policy-kyverno-engine-deny"
+    status: PASS
+  - id: "policy-kyverno-generate"
+    status: PASS
+  - id: "policy-kyverno-image-verify"
+    status: PASS
+  - id: "policy-kyverno-mutate"
+    status: PASS
+  - id: "policy-kyverno-validate"
+    status: PASS
+  - id: "policy-opa-gatekeeper-image-allowlist"
+    status: PASS
+  - id: "policy-opa-gatekeeper-required-labels"
+    status: PASS
+  - id: "policy-opa-gatekeeper-resource-limits"
+    status: PASS
+  - id: "policy-opa-gatekeeper-sync-config"
+    status: PASS
+  - id: "policy-qos-best-effort"
+    status: PASS
+  - id: "policy-qos-burstable"
+    status: PASS
+  - id: "policy-qos-guaranteed"
+    status: PASS
+  - id: "security-external-secrets-live"
+    status: PASS
+  - id: "security-psa-restricted"
+    status: PASS
+  - id: "customer-a-istio"
+    status: PASS
+  - id: "service-mesh-istio-ambient-live"
+    status: PASS
+  - id: "service-mesh-istio-ingress-gateway-basic"
+    status: PASS
+  - id: "service-mesh-istio-ingress-gateway-jwt"
+    status: PASS
+  - id: "service-mesh-istio-ingress-gateway-multi-host"
+    status: PASS
+  - id: "service-mesh-istio-ingress-gateway-request-authentication"
+    status: PASS
+  - id: "service-mesh-istio-service-mesh-cert-manager-tls"
+    status: PASS
+  - id: "service-mesh-istio-service-mesh-peer-authentication"
+    status: PASS
+  - id: "service-mesh-istio-service-mesh-sidecar-injection"
+    status: PASS
+  - id: "service-mesh-istio-service-mesh-strict-mtls"
+    status: PASS
+  - id: "service-mesh-istio-service-mesh-telemetry-v2"
+    status: PASS
+  - id: "service-mesh-istio-sidecar-live"
+    status: PASS
+  - id: "service-mesh-linkerd-basic-mesh"
+    status: PASS
+  - id: "service-mesh-linkerd-live"
+    status: PASS
+  - id: "service-mesh-linkerd-mtls-rotation"
+    status: PASS
+  - id: "service-mesh-linkerd-multi-cluster-preview"
+    status: PASS
+  - id: "service-mesh-linkerd-service-profile"
+    status: PASS
+  - id: "storage-local-path-restart"
+    status: PASS
+  - id: "storage-local-path-rwx"
+    status: PASS
+  - id: "storage-local-path-snapshot"
+    status: FAIL
+  - id: "subchart-postgres-internal"
+    status: PASS

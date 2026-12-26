@@ -1,0 +1,19 @@
+# Retry policy for retry-route: up to 3 retries on a 500 answer.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: retry-policy
+  namespace: sample
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    name: retry-route
+  retry:
+    numRetries: 3
+    retryOn:
+      httpStatusCodes: [500]
+    perRetry:
+      backOff:
+        baseInterval: 100ms
+        maxInterval: 1s

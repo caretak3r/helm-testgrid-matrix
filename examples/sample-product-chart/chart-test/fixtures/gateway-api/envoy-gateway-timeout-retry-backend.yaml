@@ -1,0 +1,114 @@
+# One busybox httpd backend with two CGI endpoints:
+#   /cgi-bin/slow.cgi?delay=<s>            sleeps <s> seconds, then answers 200.
+#   /cgi-bin/flaky.cgi?key=<k>&fail=<n>    answers 500 for the first <n> requests of key <k>, then 200.
+#                                          The count of requests per key is kept in /tmp/c-<k>.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: timeout-retry-cgi
+  namespace: sample
+data:
+  slow.cgi: |
+    #!/bin/sh
+    d=${QUERY_STRING#delay=}
+    sleep "${d:-0}"
+    printf 'Content-Type: text/plain\r\n\r\nslept %s\n' "$d"
+  flaky.cgi: |
+    #!/bin/sh
+    k=${QUERY_STRING%%&*}
+    k=${k#key=}
+    f=${QUERY_STRING#*fail=}
+    n=$(( $(cat "/tmp/c-$k" 2>/dev/null || echo 0) + 1 ))
+    echo "$n" > "/tmp/c-$k"
+    if [ "$n" -le "$f" ]; then
+      printf 'Status: 500 Internal Server Error\r\nContent-Type: text/plain\r\n\r\nfail %s\n' "$n"
+    else
+      printf 'Content-Type: text/plain\r\n\r\nok %s\n' "$n"
+    fi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: timeout-retry
+  namespace: sample
+  labels:
+    app.kubernetes.io/part-of: envoy-advanced
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: timeout-retry
+  template:
+    metadata:
+      labels:
+        app: timeout-retry
+    spec:
+      containers:
+        - name: httpd
+          image: busybox:1.36
+          command: ["httpd", "-f", "-p", "8080", "-h", "/www"]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+          volumeMounts:
+            - name: cgi
+              mountPath: /www/cgi-bin
+      volumes:
+        - name: cgi
+          configMap:
+            name: timeout-retry-cgi
+            defaultMode: 0755
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: timeout-retry
+  namespace: sample
+spec:
+  selector:
+    app: timeout-retry
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+# Separate routes so the retry policy never touches the timeout route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: timeout-route
+  namespace: sample
+spec:
+  parentRefs:
+    - name: sample-gw
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /cgi-bin/slow.cgi
+      timeouts:
+        request: 3s
+      backendRefs:
+        - name: timeout-retry
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: retry-route
+  namespace: sample
+spec:
+  parentRefs:
+    - name: sample-gw
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /cgi-bin/flaky.cgi
+      backendRefs:
+        - name: timeout-retry
+          port: 80

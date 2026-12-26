@@ -1,0 +1,121 @@
+# Echo backend: returns the Host header, request URI and four request headers it received.
+# nginx is the image the sample product chart already uses.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: filters-echo
+  namespace: sample
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      default_type text/plain;
+      location / {
+        return 200 "host=$http_host\nuri=$request_uri\nx-set=$http_x_set\nx-add=$http_x_add\nx-remove=$http_x_remove\nx-new=$http_x_new\n";
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: filters-echo
+  namespace: sample
+  labels:
+    app.kubernetes.io/part-of: envoy-advanced
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: filters-echo
+  template:
+    metadata:
+      labels:
+        app: filters-echo
+    spec:
+      containers:
+        - name: nginx
+          image: public.ecr.aws/nginx/nginx:1.27-alpine
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+      volumes:
+        - name: conf
+          configMap:
+            name: filters-echo
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: filters-echo
+  namespace: sample
+spec:
+  selector:
+    app: filters-echo
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: filters-route
+  namespace: sample
+spec:
+  parentRefs:
+    - name: sample-gw
+      sectionName: http
+  rules:
+    # Header set/add/remove and a path prefix rewrite: /api/x becomes /v2/x.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-set
+                value: server
+              - name: x-new
+                value: created
+            add:
+              - name: x-add
+                value: added
+            remove:
+              - x-remove
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /v2
+      backendRefs:
+        - name: filters-echo
+          port: 80
+    # Host rewrite only: the path stays as sent.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /host
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            hostname: rewritten.example.test
+      backendRefs:
+        - name: filters-echo
+          port: 80
+    # No filters: the negative control. Nothing here may be changed.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: filters-echo
+          port: 80

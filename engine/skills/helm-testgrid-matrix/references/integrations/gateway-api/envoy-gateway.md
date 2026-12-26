@@ -169,6 +169,9 @@ The sample product includes these Envoy Gateway scenarios in the Gateway API cat
 | tcproute | `gateway-api-envoy-gateway-tcproute.yaml` | A TCP server returns a fresh line with the expected prefix |
 | security-policy-attach | `gateway-api-envoy-gateway-security-policy-attach.yaml` | SecurityPolicy targetRef binds HTTPRoute/Gateway with Accepted=True; CORS header on preflight |
 | cert-manager-tls | `gateway-api-envoy-gateway-cert-manager-tls.yaml` | Gateway listener tls.certificateRefs points to cert-manager Secret; HTTPS curl returns 200 with expected cert |
+| httproute-filters | `gateway-api-envoy-gateway-httproute-filters.yaml` | An echo backend shows the headers, path and Host that reach it after RequestHeaderModifier and URLRewrite; paths outside the rule stay unchanged |
+| httproute-weighted-split | `gateway-api-envoy-gateway-httproute-weighted-split.yaml` | 80/20 backendRefs split over 1000 requests; a backendRef with weight 0 gets none |
+| httproute-timeout-retry | `gateway-api-envoy-gateway-httproute-timeout-retry.yaml` | Route `timeouts.request: 3s` answers 504 for an 8 s backend; a BackendTrafficPolicy retry is counted at the backend |
 
 The httproute variant is the baseline (fastest to run). The cert-manager-tls
 variant is the cross-feature compose scenario spanning M5 (gateway-api) and
@@ -239,6 +242,23 @@ the connection. The sample uses `echo:` on port 9000. Each attempt sends a
 new token. A stale reply, a bare TCP connection or a different prefix fails
 the check. The TCP and gRPC backends are test fixtures. The TLS backend is
 the product Service.
+
+## Advanced HTTPRoute features
+
+The three `httproute-*` variants above prove one feature each with an L3
+probe on a live kind cluster. They use Envoy Gateway v1.1.2. They share
+`assertions/envoy-gateway-advanced-lib.sh`. A curl pod in the product
+namespace sends the requests to the proxy Service.
+
+| Feature | Gateway API field | What the probe proves | Limits |
+|---|---|---|---|
+| Header and rewrite filters | `RequestHeaderModifier` (set, add, remove), `URLRewrite` (`ReplacePrefixMatch`, `hostname`) | The echo backend sees the set, added and removed headers, `/api/x` as `/v2/x`, and the rewritten Host. `/other` and `/apiary` arrive unchanged | `/apiary` shows that `PathPrefix /api` matches whole path segments only |
+| Weighted split | `backendRefs[].weight` | 1000 requests give a v2 count of 135 to 265 for 80/20. Weight 0 gives v2 no request | Envoy Gateway v1.1.2 balances by weighted round robin: v2 was 199 or 200 of 1000 in every run. The probe window also fits a random pick |
+| Timeout | `rules[].timeouts.request` | 504 after 3 s for an 8 s backend. A 1 s backend answers 200 | The v1.1.0 standard CRD has no `timeouts` field. Use the v1.1.0 experimental install (`experimental-install.yaml`) |
+| Retry | Envoy Gateway `BackendTrafficPolicy` `spec.retry` | The backend counts 1 request with no policy, 3 for two failures, 4 when every try fails (1 + `numRetries` 3) | The v1.1.0 CRDs have no HTTPRoute `retry` field. The policy targets the route with `targetRef`. The fixture fails with 500 and the policy retries on 500; 503 was not tested |
+
+The retry count comes from the backend, not from the client status. The fixture
+keeps one counter file per key and the probe reads it with `kubectl exec`.
 
 ## Known gotchas
 

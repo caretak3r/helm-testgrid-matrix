@@ -230,3 +230,47 @@ EOF
   [ "$(yq '.fail_stage' "$REPORTS_DIR"/*/result.yaml)" = product-install ]
   [ ! -e "$CALLS.stdin" ]
 }
+
+@test "null, empty and absent label and annotation maps all match, also in a pod template" {
+  cat > "$RENDER" <<'EOF2'
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Service
+    metadata: {name: web, annotations: null, labels: null}
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata: {name: empty, annotations: {}, labels: {}}
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata: {name: web, annotations: null}
+    spec: {replicas: 2, template: {metadata: {annotations: null, labels: null}}}
+EOF2
+  cat > "$LIVE" <<'EOF2'
+{"kind":"List","items":[
+  {"apiVersion":"v1","kind":"Service","metadata":{"name":"web","namespace":"shop"}},
+  {"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"empty","namespace":"shop"}},
+  {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web","namespace":"shop"},"spec":{"replicas":2,"template":{"metadata":{}}}}
+]}
+EOF2
+  run_drift
+  yq -o=json '.' "$DRIFT" | jq -e '.status == "match" and .rendered == 3 and .differences == []'
+}
+
+@test "a changed or live-only annotation still drifts when the render has a map" {
+  cat > "$RENDER" <<'EOF2'
+apiVersion: v1
+kind: Service
+metadata: {name: web, annotations: {example.org/a: one, example.org/b: one}}
+EOF2
+  cat > "$LIVE" <<'EOF2'
+{"kind":"Service","apiVersion":"v1","metadata":{"name":"web","namespace":"shop",
+  "annotations":{"example.org/a":"one","example.org/b":"two","example.org/c":"one"}}}
+EOF2
+  run_drift
+  yq -o=json '.' "$DRIFT" | jq -e '.status == "drift" and (.differences[0].changes ==
+    [{op:"replace",path:"/metadata/annotations/example.org~1b"}, {op:"add",path:"/metadata/annotations/example.org~1c"}])'
+  run grep -E 'one|two' "$DRIFT"
+  [ "$status" -eq 1 ]
+}

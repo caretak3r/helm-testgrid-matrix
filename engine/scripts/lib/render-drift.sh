@@ -33,8 +33,9 @@ _render_diff() {
           .metadata.annotations["meta.helm.sh/release-namespace"]) |
       if .metadata.labels["app.kubernetes.io/managed-by"] == "Helm"
         then del(.metadata.labels["app.kubernetes.io/managed-by"]) else . end |
-      if .metadata.annotations == {} then del(.metadata.annotations) else . end |
-      if .metadata.labels == {} then del(.metadata.labels) else . end |
+      reduce (["metadata","annotations"], ["metadata","labels"],
+              ["spec","template","metadata","annotations"], ["spec","template","metadata","labels"]) as $p
+        (.; if getpath($p) | . == null or . == {} then delpaths([$p]) else . end) |
       if .kind == "Secret" then del(.data, .stringData) else . end;
 
     def changes($a; $b; $path):

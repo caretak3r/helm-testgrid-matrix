@@ -132,8 +132,16 @@ reads the resources named in the render and writes
 
 The report omits field values. The comparison excludes Helm hooks, Secret
 payloads, status and generated metadata such as resource versions and Helm
-ownership labels. Kubernetes defaults and admission changes can cause drift.
-The report does not change the scenario verdict.
+ownership labels. A null, empty or absent label or annotation map counts as
+the same.
+
+Expect drift on a real install. The report lists Kubernetes defaults and
+admission changes. It also lists fields that the server sets, so a real
+install of a small chart can show dozens of added paths. A render that was made
+without a cluster can differ from the live objects when the chart uses `lookup`
+or `.Capabilities`. The runner always writes the report. The report never
+changes the scenario verdict. The live read has no total time limit. Each
+request stops after 10 seconds.
 
 ## Path resolution
 

@@ -28,6 +28,7 @@ examples/sample-product-chart/chart-test/reports/*
 !examples/sample-product-chart/chart-test/reports/run-f11-2-real-20260601-222435/
 !examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/
 !examples/sample-product-chart/chart-test/reports/sealed-clean-1/
+!examples/sample-product-chart/chart-test/reports/full-20261226/
 
 # Python bytecode from running the testgrid suite
 __pycache__/

@@ -47,7 +47,8 @@ scraping by the plain `prometheus` chart). kps ignores them by default.
 | The chart renders ServiceMonitor / PodMonitor / PrometheusRule | Use this primer and the live scenario |
 | The chart has only `prometheus.io/scrape` annotations | Not this primer. kps does not read the annotations |
 | The chart cannot set labels on its monitoring objects | Expect a FAIL with the kps defaults. Fix the chart (add a `labels` value) |
-| The customer runs kps with `*SelectorNilUsesHelmValues: false` | Permissive mode. Labels are not required, but the strict scenario still proves the chart supports them |
+| The customer runs kps with `*SelectorNilUsesHelmValues: false` | Permissive mode. Labels are not required. Run the permissive variant (see Variants). The strict scenario still proves the chart supports the label |
+| The customer runs kps with the defaults, or you do not know | Strict mode. Run the strict variant. Run the strict-unlabelled variant to prove what a missing label costs |
 
 ## How
 
@@ -156,14 +157,36 @@ prometheus:
 
 ## Variants
 
-| Variant | Scenario file | Selector mode | What it verifies |
-|---|---|---|---|
-| Live strict | `observability-kube-prometheus-stack-live.yaml` | kps defaults (`release: kps`) | ServiceMonitor and PodMonitor targets `up` for every product pod, `nginx_up=1`, rule group loaded with health `ok`, recording rule returns a series |
+| Variant | Scenario file | kps selectors | Product label | Probe mode | What it verifies |
+|---|---|---|---|---|---|
+| Live strict | `observability-kube-prometheus-stack-live.yaml` | defaults (`release: kps`) | `release: kps` | `strict` | ServiceMonitor and PodMonitor targets `up` for every product pod, `nginx_up=1`, rule group loaded with health `ok`, recording rule returns a series |
+| Live permissive | `observability-kube-prometheus-stack-permissive-live.yaml` | `*SelectorNilUsesHelmValues: false`, empty selectors | none | `permissive` | Same evidence as strict, for objects that carry no label |
+| Live strict, unlabelled | `observability-kube-prometheus-stack-strict-unlabelled-live.yaml` | defaults (`release: kps`) | none | `strict-unlabelled` | Negative control: Prometheus is healthy, and no product target, no `nginx_up` series and no rule group appears |
 
-The scenario lives under
-`examples/sample-product-chart/chart-test/scenarios/observability/`. Its
+Pick the variant by how the customer runs kps:
+
+| Customer kps | Run | Do not expect |
+|---|---|---|
+| Defaults (most installs) | strict, and strict-unlabelled to show the cost of a missing label | Unlabelled objects to be scraped |
+| `*SelectorNilUsesHelmValues: false` | permissive | The label to matter. The strict variant still proves the chart can set it |
+| Unknown | strict and permissive. The chart passes both when it ships a `labels` value | A pass in one mode to imply the other |
+
+The permissive and strict-unlabelled scenarios use the same product values and
+differ only in the kps values, so the scrape difference comes from the
+selectors alone. Both are tagged `nightly`. They are not in the `curated-live`
+suite, which stays at 25 members.
+
+The scenarios live under
+`examples/sample-product-chart/chart-test/scenarios/observability/`. The strict
 product values are
 `chart-test/fixtures/observability/kube-prometheus-stack-product-values.yaml`.
+The unlabelled product values are
+`chart-test/fixtures/observability/kube-prometheus-stack-unlabelled-product-values.yaml`.
+The kps values are `kube-prometheus-stack-values.yaml` (strict) and
+`kube-prometheus-stack-permissive-values.yaml`. The permissive file sets
+`serviceMonitorSelectorNilUsesHelmValues`, `podMonitorSelectorNilUsesHelmValues`,
+`ruleSelectorNilUsesHelmValues` and `probeSelectorNilUsesHelmValues` to `false`
+under `prometheus.prometheusSpec`. Each flag exists in chart 94.6.0.
 
 ## Assertions
 
@@ -201,15 +224,43 @@ cannot change the result. Evidence goes to
 `query-recording-rule.json`. The probe creates no cluster objects. Tuning:
 `KPS_PROBE_ATTEMPTS` (default 60) and `KPS_PROBE_INTERVAL` (default 5 seconds).
 
+### Selector modes
+
+All three scenarios run `kube-prometheus-stack-live.sh`. The permissive and
+strict-unlabelled scenarios start it through a two-line wrapper that sets
+`KPS_SELECTOR_MODE` (`kube-prometheus-stack-permissive-live.sh` and
+`kube-prometheus-stack-strict-unlabelled-live.sh`), because `smoke-script`
+takes no environment. The default mode is `strict`, with the checks above.
+
+- `permissive`: the product objects must carry no `release` label, and the
+  `serviceMonitorSelector`, `podMonitorSelector` and `ruleSelector` of the
+  `Prometheus` custom resource must equal `{}`. A selector that is absent
+  selects nothing, so it fails. Checks 2 to 5 then run unchanged.
+- `strict-unlabelled`: the product objects must carry no `release` label and
+  the three selectors must match `release: kps`. The probe first waits for
+  Prometheus to show one `up` target (the positive control: an empty result
+  from a dead API proves nothing). Then it polls `/api/v1/targets` for
+  `KPS_ABSENCE_POLLS` (default 12) times and fails when any target of the
+  product namespace appears. At the end it requires no `nginx_up` series and
+  no rule file `<ns>-<prometheusrule>-` for the product.
+
+Every mode prints `ASSERTION_RESULT: PASS|FAIL`. A passing run prints
+`ASSERTION_DEPTH: L3`.
+
 The hermetic test is `engine/scripts/tests/kube-prometheus-stack-probe.bats`.
 It stubs `kubectl` and proves that the probe fails for each missing or wrong
-piece of evidence.
+piece of evidence in each mode.
 
 ## Known gotchas
 
 - **Release-label selector trap** — See above. A product object without
   `release: <kps release>` is ignored with no error. The probe checks the
   label before it reads Prometheus, so the failure message names the cause.
+  The strict-unlabelled variant proves the trap on purpose.
+
+- **Permissive needs `*SelectorNilUsesHelmValues: false`** — Setting only the
+  selector to `{}` is not enough. While the flag is `true`, the chart replaces
+  an empty selector with `release: <kps release>`.
 
 - **CRDs before the product** — `monitoring.enabled=true` renders
   `monitoring.coreos.com` objects. Without the CRDs, the product install fails

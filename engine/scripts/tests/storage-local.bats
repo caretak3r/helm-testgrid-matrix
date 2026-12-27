@@ -192,11 +192,18 @@ reject() {
 @test "the opt-in CSI classes use the same driver and support a delayed reader" {
   scenario snapshot
   yq -e '(.tags | length) == 1 and .tags[0] == "storage-snapshot"' "$SCENARIO"
-  manifest="$PROJECT_DIR/$(yq '.cluster.preinstall[0].path' "$SCENARIO")"
+  manifest="$PROJECT_DIR/$(yq '.cluster.preinstall[-1].path' "$SCENARIO")"
   yq -e 'select(.kind == "StorageClass") | .metadata.name == "htm-hostpath" and
     .provisioner == "hostpath.csi.k8s.io" and .volumeBindingMode == "WaitForFirstConsumer"' "$manifest"
   yq -e 'select(.kind == "VolumeSnapshotClass") | .metadata.name == "htm-hostpath" and
     .driver == "hostpath.csi.k8s.io" and .deletionPolicy == "Delete"' "$manifest"
+}
+
+@test "the snapshot CRDs, controller and driver come from tagged URLs before the classes" {
+  scenario snapshot
+  yq -e '[.cluster.preinstall[].path | select(test("^https://"))] | length > 0' "$SCENARIO"
+  yq -e '[.cluster.preinstall[].path | select(test("^https://")) | select(test("/v[0-9]+\\.[0-9]+\\.[0-9]+/") | not)] | length == 0' "$SCENARIO"
+  yq -e '.cluster.preinstall[-1].path | test("fixtures/storage/local-path/classes.yaml$")' "$SCENARIO"
 }
 
 @test "snapshot restores the earlier bytes to a different PV and releases temporary objects in order" {

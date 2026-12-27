@@ -13,6 +13,28 @@ cluster:
   k8s_version: v1.36.1
   preinstall:
     - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/external-snapshotter/v8.7.0/client/config/crd/snapshot.storage.k8s.io_volumesnapshotclasses.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/external-snapshotter/v8.7.0/client/config/crd/snapshot.storage.k8s.io_volumesnapshotcontents.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/external-snapshotter/v8.7.0/client/config/crd/snapshot.storage.k8s.io_volumesnapshots.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/external-snapshotter/v8.7.0/deploy/kubernetes/snapshot-controller/rbac-snapshot-controller.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/external-snapshotter/v8.7.0/deploy/kubernetes/snapshot-controller/setup-snapshot-controller.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/csi-driver-host-path/v1.19.0/deploy/kubernetes-1.35/hostpath/csi-hostpath-driverinfo.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/external-provisioner/v6.4.0/deploy/kubernetes/rbac.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/external-attacher/v4.13.0/deploy/kubernetes/rbac.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/external-resizer/v2.3.0/deploy/kubernetes/rbac.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/external-snapshotter/v8.7.0/deploy/kubernetes/csi-snapshotter/rbac-csi-snapshotter.yaml
+    - kind: raw_manifest
+      path: https://raw.githubusercontent.com/kubernetes-csi/csi-driver-host-path/v1.19.0/deploy/kubernetes-1.35/hostpath/csi-hostpath-plugin.yaml
+    - kind: raw_manifest
       path: chart-test/fixtures/storage/local-path/classes.yaml
 product:
   chart: integration-charts/local-path

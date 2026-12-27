@@ -20,6 +20,8 @@ product:
   set:
     image.repository: "public.ecr.aws/nginx/nginx"
     image.tag: "1.29-alpine"
+    serviceAccount.create: true
+    serviceAccount.name: sample
 asserts:
   - type: helm-status-deployed
     release: sample

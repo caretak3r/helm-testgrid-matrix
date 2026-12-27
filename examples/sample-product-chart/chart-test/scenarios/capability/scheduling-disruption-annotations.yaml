@@ -12,6 +12,7 @@ product:
   set:
     scope.enabled: true
     darkroom.enabled: true
+    scope.service.port: 80
     'extraAnnotations.cluster-autoscaler\.kubernetes\.io/safe-to-evict': "false"
     'extraAnnotations.karpenter\.sh/do-not-disrupt': "true"
 asserts:

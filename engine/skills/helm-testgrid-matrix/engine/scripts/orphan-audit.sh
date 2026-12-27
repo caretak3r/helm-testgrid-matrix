@@ -18,7 +18,8 @@ usage() {
 Usage: $(basename "$0") [OPTIONS]
 
 Orphan-cleanup audit: confirm zero helm-testgrid-matrix-* kind/minikube
-clusters and zero helm-testgrid-matrix-* docker containers. Pre-rename
+clusters, zero helm-testgrid-matrix-* docker containers and zero Docker
+networks with the helm-testgrid-matrix.owner label. Pre-rename
 chart-test-swarm-* residue counts as an orphan too.
 
 Options:
@@ -130,6 +131,34 @@ if [ ${#ORPHAN_CONTAINERS[@]} -gt 0 ]; then
   fi
 else
   echo "  OK: zero helm-testgrid-matrix-* docker containers"
+fi
+
+# ---- Docker networks with the owner label (made by cluster-up.sh for MetalLB) ----
+# Runs after the cluster and container fixes: Docker refuses to remove a network in use.
+echo "==> Auditing owned docker networks..."
+ORPHAN_NETWORKS=()
+if command -v docker >/dev/null 2>&1; then
+  while IFS= read -r name; do
+    [ -z "$name" ] && continue
+    ORPHAN_NETWORKS+=("$name")
+  done < <(docker network ls --filter label=helm-testgrid-matrix.owner --format '{{.Name}}' 2>/dev/null | grep -e '^helm-testgrid-matrix-' -e '^chart-test-swarm-' || true)
+fi
+
+if [ ${#ORPHAN_NETWORKS[@]} -gt 0 ]; then
+  echo "  ORPHAN: ${#ORPHAN_NETWORKS[@]} helm-testgrid-matrix-* docker network(s) found:" >&2
+  for n in "${ORPHAN_NETWORKS[@]}"; do
+    echo "    - $(_label "$n")" >&2
+  done
+  ORPHANS_FOUND=1
+
+  if [ $FIX_MODE -eq 1 ]; then
+    echo "  ==> Fixing: removing orphan docker networks..." >&2
+    for n in "${ORPHAN_NETWORKS[@]}"; do
+      docker network rm "$n" >/dev/null 2>&1 && echo "    removed: $n" || echo "    FAILED to remove: $n" >&2
+    done
+  fi
+else
+  echo "  OK: zero helm-testgrid-matrix-* owned docker networks"
 fi
 
 # ---- Summary ----

@@ -897,6 +897,13 @@ cleanup_on_signal() {
 # ---- 1. Bring up cluster ---------------------------------------------------
 export CLUSTER_NAME PROVIDER
 [ -n "$K8S_VER"  ] && [ "$K8S_VER"  != "null" ] && export K8S_VERSION="$K8S_VER"
+# A scenario that installs MetalLB needs a Docker network that only this cluster uses (the MetalLB
+# probe checks it). cluster-up.sh creates it and cluster-down.sh removes it.
+unset CTS_KIND_EXCLUSIVE_NETWORK
+if [ "$PROVIDER" = kind ] && [[ -z ${CTS_PROFILE_NAMESPACE:-} ]] \
+   && [ "$(yq '[.cluster.preinstall[]? | select(.kind == "helm") | (.chart // "") | sub(".*/"; "")] | contains(["metallb"])' "$SCENARIO")" = true ]; then
+  export CTS_KIND_EXCLUSIVE_NETWORK=1 KIND_EXPERIMENTAL_DOCKER_NETWORK="$CLUSTER_NAME"
+fi
 if [ -n "$KIND_CFG" ] && [ "$KIND_CFG" != "null" ]; then
   KIND_CONFIG="$(resolve_path "$KIND_CFG")"
   export KIND_CONFIG

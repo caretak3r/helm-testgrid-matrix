@@ -15,6 +15,9 @@ Options:
 Environment:
   CLUSTER_NAME  Cluster name (must match ^helm-testgrid-matrix-[a-z0-9-]+\$; default: helm-testgrid-matrix-default)
   PROVIDER       Cluster provider: kind|minikube|k3d (default: kind)
+
+A kind cluster may own a Docker network of the same name (see cluster-up.sh). This script removes
+that network too, only if it carries the owner label of this cluster and the engine label.
 EOF
   exit 0
 }
@@ -38,6 +41,7 @@ PROVIDER="${PROVIDER:-kind}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
+. "$SCRIPT_DIR/lib/kind-network.sh"
 
 case "$PROVIDER" in
   kind)
@@ -50,6 +54,8 @@ case "$PROVIDER" in
     else
       echo "==> No kind cluster named '$CLUSTER_NAME' to delete"
     fi
+    # Also removes a network that cluster-up.sh made for this cluster, even when the cluster is already gone.
+    kind_network_remove "$CLUSTER_NAME"
     ;;
 
   minikube)

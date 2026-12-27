@@ -22,7 +22,7 @@ setup() {
   LOG="$BATS_TEST_TMPDIR/calls"
   mkdir -p "$BIN" "$STATE"
   : > "$LOG"
-  for t in kind minikube docker; do : > "$STATE/$t"; done
+  for t in kind minikube docker network network-plain; do : > "$STATE/$t"; done
   export LOG STATE
   unset FAIL_DEL
 
@@ -57,6 +57,12 @@ case "$*" in
   "rm -f "*)
     grep -vx -- "$3" "$STATE/docker" > "$STATE/docker.new"
     mv "$STATE/docker.new" "$STATE/docker" ;;
+  "network ls --filter label=helm-testgrid-matrix.owner "*) cat "$STATE/network" ;;
+  "network ls "*) cat "$STATE/network" "$STATE/network-plain" ;;
+  "network rm "*)
+    [ -z "$FAIL_DEL" ] || exit 1
+    grep -vx -- "$3" "$STATE/network" > "$STATE/network.new"
+    mv "$STATE/network.new" "$STATE/network" ;;
 esac
 exit 0
 EOF
@@ -82,6 +88,8 @@ seed_orphans() {
   seed kind helm-testgrid-matrix-k other-k
   seed minikube chart-test-swarm-m helm-testgrid-matrix-m
   seed docker helm-testgrid-matrix-d unrelated
+  seed network helm-testgrid-matrix-n chart-test-swarm-n other-net
+  seed network-plain helm-testgrid-matrix-plain
 }
 
 @test "orphan-audit: clean state passes and deletes nothing" {
@@ -90,6 +98,7 @@ seed_orphans() {
   [[ "$output" == *"OK: zero helm-testgrid-matrix-* kind clusters"* ]]
   [[ "$output" == *"OK: zero helm-testgrid-matrix-* minikube profiles"* ]]
   [[ "$output" == *"OK: zero helm-testgrid-matrix-* docker containers"* ]]
+  [[ "$output" == *"OK: zero helm-testgrid-matrix-* owned docker networks"* ]]
   [[ "$output" == *"Orphan audit PASSED"* ]]
   ! grep -qE ' (delete|rm) ' "$LOG"
 }
@@ -105,6 +114,11 @@ seed_orphans() {
   [[ "$output" == *"- chart-test-swarm-m (legacy chart-test-swarm prefix"* ]]
   [[ "$output" == *"- helm-testgrid-matrix-m"* ]]
   [[ "$output" == *"- helm-testgrid-matrix-d"* ]]
+  [[ "$output" == *"2 helm-testgrid-matrix-* docker network(s)"* ]]
+  [[ "$output" == *"- helm-testgrid-matrix-n"* ]]
+  [[ "$output" == *"- chart-test-swarm-n (legacy chart-test-swarm prefix"* ]]
+  [[ "$output" != *"other-net"* ]]
+  [[ "$output" != *"helm-testgrid-matrix-plain"* ]]
   [[ "$output" != *"other-k"* ]]
   [[ "$output" != *"unrelated"* ]]
   [[ "$output" == *"use --fix"* ]]
@@ -120,6 +134,9 @@ seed_orphans() {
   [ "$(grep -cx 'minikube delete -p chart-test-swarm-m' "$LOG")" -eq 1 ]
   [ "$(grep -cx 'minikube delete -p helm-testgrid-matrix-m' "$LOG")" -eq 1 ]
   [ "$(grep -cx 'docker rm -f helm-testgrid-matrix-d' "$LOG")" -eq 1 ]
+  [ "$(grep -cx 'docker network rm helm-testgrid-matrix-n' "$LOG")" -eq 1 ]
+  [ "$(grep -cx 'docker network rm chart-test-swarm-n' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^docker network rm ' "$LOG")" -eq 2 ]
   # Once for the audit, once for the exec "$0" re-audit.
   [ "$(grep -cx 'kind get clusters' "$LOG")" -eq 2 ]
 }

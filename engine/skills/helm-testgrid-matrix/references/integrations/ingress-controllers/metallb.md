@@ -50,21 +50,30 @@ speaker on the appropriate node begins advertising it via ARP.
 ### Required kind network lifecycle
 
 The MetalLB scenario requires a Docker bridge that only one invocation owns.
-The outer runner must use this lifecycle:
+`run-scenario.sh` manages it. A scenario asks for the bridge when one of its
+`cluster.preinstall` items is a helm chart named `metallb` (`metallb/metallb`,
+or an OCI path that ends in `/metallb`). No scenario field and no exported
+variable is needed.
 
-1. Select one unique `cluster_name`. Use the same value for `network_name`.
-2. Stop if that cluster or Docker network already exists.
-3. Create the network with label `helm-testgrid-matrix.owner=$cluster_name`.
-4. Record the network ID that `docker network create` returns.
-5. Export `CLUSTER_NAME=$cluster_name`.
-6. Export `KIND_EXPERIMENTAL_DOCKER_NETWORK=$network_name`.
-7. Create the kind cluster and run the scenario.
-8. Delete the exact owned cluster.
-9. Make sure that the cluster is absent.
-10. Remove only the recorded network ID. Stop if removal fails.
+1. `run-scenario.sh` sets `CTS_KIND_EXCLUSIVE_NETWORK=1` and
+   `KIND_EXPERIMENTAL_DOCKER_NETWORK=$CLUSTER_NAME`.
+2. `cluster-up.sh` creates the network `$CLUSTER_NAME` before it creates a new
+   kind cluster. The network has two labels:
+   `helm-testgrid-matrix.owner=$CLUSTER_NAME` and
+   `helm-testgrid-matrix.created-by=engine`. It stops if a network with that
+   name exists and has no owner label for this cluster.
+3. If cluster creation fails, `cluster-up.sh` removes the network it made.
+4. `cluster-down.sh` deletes the cluster, then removes the network. It removes
+   a network only if both labels match. It never uses `--force`.
+5. `KEEP_CLUSTER=1` and `KEEP_ON_FAILURE=1` keep the network with the cluster.
+   Run `cluster-down.sh` later to remove both.
+6. `orphan-audit.sh` lists Docker networks that have the owner label, and
+   `--fix` removes them.
 
-Do not use the shared `kind` network for this scenario. Do not force-remove
-containers or networks that the invocation does not own.
+A network that an outer runner created with only the owner label is used as
+it is and is never removed by the engine. Do not use the shared `kind` network
+for this scenario. Do not force-remove containers or networks that the
+invocation does not own.
 
 ### Probe pattern
 
@@ -213,7 +222,7 @@ does not prove reachability from a physical LAN or public network.
 
 ## Known gotchas
 
-- **The scenario requires an exclusive bridge** — Set
+- **The scenario requires an exclusive bridge** — The engine sets
   `KIND_EXPERIMENTAL_DOCKER_NETWORK` before kind creates the cluster. The
   network name must equal `CLUSTER_NAME`. Its owner label must also equal
   `CLUSTER_NAME`. The assertion rejects the shared `kind` network, missing

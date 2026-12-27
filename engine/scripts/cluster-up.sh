@@ -22,6 +22,8 @@ Environment:
   K8S_VERSION    Kubernetes version, e.g. v1.30.0
   KIND_CONFIG    Path to kind --config file
   CTS_REQUIRE_FRESH  Set to 1 to let kind reject an existing cluster name
+  CTS_KIND_EXCLUSIVE_NETWORK  Set to 1 to give a new kind cluster its own Docker network named after it
+                 (cluster-down.sh removes it; KIND_EXPERIMENTAL_DOCKER_NETWORK is set for kind)
 EOF
   exit 0
 }
@@ -51,6 +53,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
+. "$SCRIPT_DIR/lib/kind-network.sh"
 
 # _read_k8s_version_from_config: read kubernetes.<provider> version from merged versions config.
 # Reads engine/defaults/versions.yaml, optionally deep-merges with
@@ -99,11 +102,16 @@ fi
 CTS_NO_CONTEXT_RESTORE="${CTS_NO_CONTEXT_RESTORE:-0}"
 
 created_kind=0
+owned_net=0
 # On a failed fresh start, remove only a cluster this process created.
 restore_context() {
   local rc=$?
   if [[ $rc != 0 && $created_kind == 1 && ${CTS_REQUIRE_FRESH:-0} == 1 ]]; then
     kind delete cluster --name "$CLUSTER_NAME" >&2 || echo "ERROR: teardown failed for $CLUSTER_NAME" >&2
+  fi
+  # An engine-made network goes with its cluster. With no cluster left it would leak.
+  if [[ $rc != 0 && $owned_net == 1 ]] && ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
+    kind_network_remove "$CLUSTER_NAME" >&2 || true
   fi
   if [ "$CTS_NO_CONTEXT_RESTORE" = "1" ]; then
     return 0
@@ -144,6 +152,13 @@ case "$PROVIDER" in
     reuse_kind_cluster() {
       [ "${CTS_REQUIRE_FRESH:-0}" != 1 ] && kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"
     }
+
+    # A cluster that needs its own Docker network gets it before kind creates the nodes.
+    if [ "${CTS_KIND_EXCLUSIVE_NETWORK:-0}" = 1 ] && ! reuse_kind_cluster; then
+      kind_network_ensure "$CLUSTER_NAME" || exit 1
+      owned_net=$CTS_NET_OWNED
+      export KIND_EXPERIMENTAL_DOCKER_NETWORK="$CLUSTER_NAME"
+    fi
 
     # ---- Cilium CNI support ----
     if [ "${CTS_CNI:-}" = "cilium" ]; then

@@ -110,21 +110,17 @@ Set `cluster_name=helm-testgrid-matrix-<token>-<index>`. Before starting an item
 check `kind get clusters` successfully and refuse to reuse an existing
 cluster with that exact name. A failed check is a blocker, not absence.
 
-For MetalLB, use a dedicated Docker bridge instead of the shared `kind`
-network: otherwise independent clusters can advertise the same VIP and
-answer each other's probes. Before cluster creation, successfully list
-Docker networks and refuse an existing network with this item's name.
-Create a bridge named `$cluster_name` with Docker label
-`helm-testgrid-matrix.owner=$cluster_name`; record its returned network ID only
-after creation succeeds. Set `network_name` to that name for this item;
-use `network_name=kind` for other entries. Docker assigns the dedicated
-bridge its own subnet; the MetalLB assertion verifies ownership, exact
-pool membership, and HTTP from outside Kubernetes on that bridge.
+A MetalLB scenario needs a dedicated Docker bridge instead of the shared
+`kind` network: otherwise independent clusters can advertise the same VIP and
+answer each other's probes. The engine creates the bridge named `$cluster_name`
+with Docker label `helm-testgrid-matrix.owner=$cluster_name` before it creates
+the cluster, and removes it with the cluster. Docker assigns the bridge its own
+subnet; the MetalLB assertion verifies ownership, exact pool membership, and
+HTTP from outside Kubernetes on that bridge. Export nothing for it.
 
 ```bash
 PROJECT_DIR="$project_dir" REPORTS_DIR="$batch_dir" \
   CLUSTER_NAME="$cluster_name" KEEP_CLUSTER=0 KEEP_ON_FAILURE=0 \
-  KIND_EXPERIMENTAL_DOCKER_NETWORK="$network_name" \
   bash "$SKILL_DIR/engine/scripts/run-scenario.sh" "$scenario"
 ```
 
@@ -139,8 +135,8 @@ record the observed status for every required signal, and retain the
 exact result/notes references that support each proof.
 
 The runner removes its cluster on success and failure. Verify removal
-before continuing. For MetalLB, then remove only the network ID recorded
-from this invocation's successful create and verify it is gone. Stop and
+before continuing. For MetalLB, also verify that the Docker network
+`$cluster_name` is gone. Stop and
 report exact remaining resources if either cleanup fails; do not force
 removal of other containers or networks. On interruption, stop dispatching,
 clean up only this item's recorded resources, mark it INTERRUPTED, and

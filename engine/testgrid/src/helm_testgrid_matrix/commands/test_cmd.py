@@ -366,7 +366,7 @@ def run_test_loop(  # noqa: PLR0913, PLR0915
                 "num_agents": 1,
                 "suite": suite or "all",
                 "cluster_provider": providers[0] if len(providers) == 1 else providers,
-                "project": {"name": resolved_project.name, "dir": str(resolved_project)},
+                "project": {"name": resolved_project.name, "dir": _project_label(resolved_project)},
             },
             sort_keys=False,
         )
@@ -611,6 +611,21 @@ def _is_expected_fail(scenario: Path) -> bool:
         return False
     tags = doc.get("tags") or []
     return doc.get("expected") == "fail" or (isinstance(tags, list) and "expected-fail" in tags)
+
+
+def _project_label(project: Path) -> str:
+    """Non-identifying run-meta label: the path below the git top-level, else the directory name.
+
+    Mirrors ``result_project_label`` in engine/scripts/lib/result-emit.sh.
+    """
+    git = subprocess.run(
+        ["git", "-C", str(project), "rev-parse", "--show-prefix"],
+        capture_output=True,
+        text=True,
+    )
+    if git.returncode != 0:
+        return project.name
+    return git.stdout.strip().rstrip("/") or "."
 
 
 def _scenario_provider(scenario: Path) -> str | None:

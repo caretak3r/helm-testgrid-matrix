@@ -116,7 +116,7 @@ directory holds:
 
 ```
 run-20261216-101500-test/
-├── run-meta.yaml                    # run_id, timestamp_utc, num_agents, suite, cluster_provider, project: {name, dir}
+├── run-meta.yaml                    # run_id, timestamp_utc, num_agents, suite, cluster_provider, project: {name, dir (path below the git top-level)}
 └── scenario-<id>-<timestamp>/
     └── result.yaml                  # one per scenario; its status line is the verdict
 ```

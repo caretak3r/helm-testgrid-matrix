@@ -9,6 +9,27 @@ _result_validate_status() {
   esac
 }
 
+# Published reports carry labels, never the operator's absolute paths.
+# Project label: path below the git top-level ("." at the root), else the directory name.
+result_project_label() {
+  local prefix
+  if prefix=$(git -C "$1" rev-parse --show-prefix 2>/dev/null); then
+    prefix=${prefix%/}
+    printf '%s\n' "${prefix:-.}"
+  else
+    basename "$1"
+  fi
+}
+
+# Scenario label: path below the project; the file name when it lies outside; relative input as is.
+result_scenario_label() {
+  case "$1" in
+    "$2"/*) printf '%s\n' "${1#"$2"/}" ;;
+    /*) basename "$1" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
 # Write beside the target so readers see either the old or the new document.
 _result_write() {
   local file="$1" tmp="$1.tmp.$$"

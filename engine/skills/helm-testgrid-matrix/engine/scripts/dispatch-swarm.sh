@@ -144,6 +144,7 @@ fi
 export CLUSTER_NAME
 
 PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd)"
+PROJECT_LABEL="$(result_project_label "$PROJECT_DIR")"
 CONFIG="$PROJECT_DIR/helm-testgrid-matrix.yaml"
 [ -f "$CONFIG" ] || {
   echo "ERROR: no helm-testgrid-matrix.yaml at $CONFIG" >&2
@@ -414,7 +415,7 @@ k8s_version:
 ${K8S_YAML}
 project:
   name: $PROJECT_NAME
-  dir: $PROJECT_DIR
+  dir: $PROJECT_LABEL
 chart:
   name: ${CHART_NAME:-unknown}
   version: ${CHART_VERSION:-unknown}
@@ -432,7 +433,7 @@ cluster_provider: ${FIRST_PROVIDER}
 k8s_version: "${FIRST_K8S}"
 project:
   name: $PROJECT_NAME
-  dir: $PROJECT_DIR
+  dir: $PROJECT_LABEL
 chart:
   name: ${CHART_NAME:-unknown}
   version: ${CHART_VERSION:-unknown}
@@ -504,7 +505,7 @@ for n in $(seq 1 "$NUM_AGENTS"); do
     snam=$(yq  '.name // ""'        "$f")
     sdesc=$(yq '.description // ""' "$f")
     assigned_md+="- **\`$sid\`** — $snam"$'\n'
-    assigned_md+="  - scenario: \`$f\`"$'\n'
+    assigned_md+="  - scenario: \`$(result_scenario_label "$f" "$PROJECT_DIR")\`"$'\n'
     [ -n "$sdesc" ] && [ "$sdesc" != "null" ] && assigned_md+="  - desc: $sdesc"$'\n'
   done <<< "${BUCKETS[$n]}"
 
@@ -526,14 +527,14 @@ for n in $(seq 1 "$NUM_AGENTS"); do
   export _AWK_AGENT_N="$n"
   export _AWK_NUM_AGENTS="$NUM_AGENTS"
   export _AWK_RUN_ID="$RUN_ID"
-  export _AWK_PROJECT_DIR="$PROJECT_DIR"
+  export _AWK_PROJECT_LABEL="$PROJECT_LABEL"
   export _AWK_ASSIGNED_SCENARIOS="$assigned_md"
   export _AWK_PRIOR_PITFALLS="$pitfalls_md"
   awk '{
         gsub(/\$\{AGENT_N\}/, ENVIRON["_AWK_AGENT_N"]);
         gsub(/\$\{NUM_AGENTS\}/, ENVIRON["_AWK_NUM_AGENTS"]);
         gsub(/\$\{RUN_ID\}/, ENVIRON["_AWK_RUN_ID"]);
-        gsub(/\$\{PROJECT_DIR\}/, ENVIRON["_AWK_PROJECT_DIR"]);
+        gsub(/\$\{PROJECT_DIR\}/, ENVIRON["_AWK_PROJECT_LABEL"]);
         gsub(/\$\{ASSIGNED_SCENARIOS\}/, ENVIRON["_AWK_ASSIGNED_SCENARIOS"]);
         gsub(/\$\{PRIOR_PITFALLS\}/, ENVIRON["_AWK_PRIOR_PITFALLS"]);
         print;

@@ -128,7 +128,7 @@ dispatch() {
     grep -Fx "kubectl --context $ctx label namespace $ns team=test" "$LOG"
     grep -Fx "probe $ns $ctx" "$LOG"
     grep -F "kubectl --context $ctx delete namespace $ns " "$LOG" | grep -F -- '--wait=true' | grep -F -- '--timeout='
-    [ "$(yq '.scenario_path' "$RUN"/scenario-"$id"-*/result.yaml)" = "$SCENARIOS/$id.yaml" ]
+    [ "$(yq '.scenario_path' "$RUN"/scenario-"$id"-*/result.yaml)" = "chart-test/scenarios/$id.yaml" ]
     [ "$(yq '.product.namespace' "$SCENARIOS/$id.yaml")" = sample ]
   done
   [ ! -s "$LOG.ns" ]

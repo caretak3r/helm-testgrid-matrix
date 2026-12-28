@@ -20,5 +20,5 @@ esac
 [ -f "$abs" ] || { echo "ERROR: smoke script not found: $abs" >&2; exit 1; }
 [ -x "$abs" ] || { echo "ERROR: smoke script not executable: $abs" >&2; exit 1; }
 
-echo "exec: $abs (RELEASE=$RELEASE NAMESPACE=$NAMESPACE)"
+echo "exec: $SPATH (RELEASE=$RELEASE NAMESPACE=$NAMESPACE)"
 exec "$abs"

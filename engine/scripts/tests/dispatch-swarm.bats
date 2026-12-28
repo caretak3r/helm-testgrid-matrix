@@ -313,8 +313,9 @@ YAML
   # Must include the agent header
   grep -q "Agent 1 Brief" "$brief" || grep -q "executor 1" "$brief"
 
-  # Must include the project dir
-  grep -q "$PROJECT_DIR" "$brief"
+  # Must name the project by its repo-relative label, never the absolute path
+  grep -q 'examples/sample-product-chart' "$brief"
+  if grep -qF "$PROJECT_DIR" "$brief"; then return 1; fi
 
   # Must include the run dir reference
   grep -q "$RUN_ID" "$brief"
@@ -482,4 +483,56 @@ YAML
   name="$(basename "$(find "$REPORTS_DIR" -maxdepth 1 -type d -name 'run-*')")"
   name="${name#run-}"
   [[ "$name" == "$before"* || "$name" == "$after"* ]]
+}
+
+# ---------------------------------------------------------------------------
+# Published reports carry no absolute local path
+# ---------------------------------------------------------------------------
+
+make_leak_project() {
+  mkdir -p "$1/chart" "$1/chart-test/scenarios"
+  printf 'schema_version: 1\nproject: { name: leakcheck }\n' > "$1/helm-testgrid-matrix.yaml"
+  printf 'apiVersion: v2\nname: leakcheck\nversion: 0.1.0\n' > "$1/chart/Chart.yaml"
+  cat > "$1/chart-test/scenarios/leak.yaml" <<YAML
+id: leak
+name: "Leak check"
+cluster: { provider: kind, k8s_version: v1.30.0 }
+product: { chart: ./chart, release: sample, namespace: sample }
+asserts: [{ type: pods-ready, namespace: sample, timeout: 3m }]
+YAML
+}
+
+assert_no_marker() {
+  local hits
+  hits="$(grep -rlF leak-marker-XYZ "$REPORTS_DIR" || true)"
+  [ -z "$hits" ] || { echo "marker leaked into: $hits" >&2; return 1; }
+}
+
+@test "dispatch: run-meta dir is the directory name outside a git repo, and no path leaks" {
+  PROJ="$WORK_DIR/leak-marker-XYZ/proj"
+  make_leak_project "$PROJ"
+  export REPORTS_DIR="$WORK_DIR/reports"
+  run bash "$SCRIPT" "$PROJ" all 1 leak-plain
+  [ "$status" -eq 0 ]
+  [ "$(yq '.project.dir' "$REPORTS_DIR/leak-plain/run-meta.yaml")" = proj ]
+  grep -qF 'chart-test/scenarios/leak.yaml' "$REPORTS_DIR/leak-plain/agent-1/brief.md"
+  assert_no_marker
+}
+
+@test "dispatch: run-meta dir is the path below the git top-level, and no path leaks" {
+  REPO="$WORK_DIR/leak-marker-XYZ/repo"
+  PROJ="$REPO/sub/proj"
+  make_leak_project "$PROJ"
+  git -C "$REPO" init -q
+  export REPORTS_DIR="$WORK_DIR/reports"
+  run bash "$SCRIPT" "$PROJ" all 1 leak-git
+  [ "$status" -eq 0 ]
+  [ "$(yq '.project.dir' "$REPORTS_DIR/leak-git/run-meta.yaml")" = sub/proj ]
+  assert_no_marker
+
+  make_leak_project "$REPO"
+  run bash "$SCRIPT" "$REPO" all 1 leak-root
+  [ "$status" -eq 0 ]
+  [ "$(yq '.project.dir' "$REPORTS_DIR/leak-root/run-meta.yaml")" = . ]
+  assert_no_marker
 }

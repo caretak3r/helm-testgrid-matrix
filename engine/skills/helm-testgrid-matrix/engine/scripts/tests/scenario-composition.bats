@@ -92,7 +92,10 @@ SH
     .scenarios[0] | .id=="shop" and .cluster.provider=="kind" and
     .capabilities[1].ref=="test/two" and .configurations[2].ref=="test/five"'
   result=$(find "$REPORTS_DIR/run-packs" -path '*/scenario-*/result.yaml')
-  [ "$(yq '.scenario_path' "$result")" = "$INPUT" ]
+  [ "$(yq '.scenario_path' "$result")" = "chart-test/scenarios/shop.yaml" ]
+  [ "$(yq '.project_dir' "$result")" = "shop project" ]
+  [ "$(yq '.project.dir' "$REPORTS_DIR/run-packs/run-meta.yaml")" = "shop project" ]
+  [ -z "$(grep -rlF "$BATS_TEST_TMPDIR/shop project" "$REPORTS_DIR/run-packs" --include='*.yaml' --include='*.md')" ]
   yq -o=json '.' "$result" | jq -e '.provider=="kind" and .status=="PASS" and
     [.asserts[].pack] == ["capabilities/test/one","capabilities/test/two",
       "configurations/test/three","configurations/test/four","configurations/test/five",

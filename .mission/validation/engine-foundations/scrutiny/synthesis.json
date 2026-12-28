@@ -5,17 +5,17 @@
   "validatorsRun": {
     "test": {
       "passed": true,
-      "command": "bats /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/tests /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/tests && uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid pytest -n 2",
+      "command": "bats ~/Documents/helm-testgrid-matrix/engine/scripts/tests ~/Documents/helm-testgrid-matrix/engine/asserts/tests && uv run --directory ~/Documents/helm-testgrid-matrix/engine/testgrid pytest -n 2",
       "exitCode": 0
     },
     "typecheck": {
       "passed": true,
-      "command": "uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid mypy src/testgrid",
+      "command": "uv run --directory ~/Documents/helm-testgrid-matrix/engine/testgrid mypy src/testgrid",
       "exitCode": 0
     },
     "lint": {
       "passed": true,
-      "command": "uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid ruff check src/testgrid && shellcheck /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/*.sh /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/*.sh && yamllint /Users/rohit/Documents/helm-testgrid-matrix/engine/skills/helm-testgrid-matrix/references/integrations /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart-test/scenarios && helm lint /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart",
+      "command": "uv run --directory ~/Documents/helm-testgrid-matrix/engine/testgrid ruff check src/testgrid && shellcheck ~/Documents/helm-testgrid-matrix/engine/scripts/*.sh ~/Documents/helm-testgrid-matrix/engine/asserts/*.sh && yamllint ~/Documents/helm-testgrid-matrix/engine/skills/helm-testgrid-matrix/references/integrations ~/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart-test/scenarios && helm lint ~/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart",
       "exitCode": 0
     }
   },

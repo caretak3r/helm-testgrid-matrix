@@ -4,7 +4,7 @@
   "featureId": "f1-4-reports-artifact-contract",
   "milestone": "engine-foundations",
   "commitId": "c4f2847",
-  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
+  "repoPath": "~/Documents/helm-testgrid-matrix",
   "successState": "success",
   "returnToOrchestrator": true,
   "handoff": {

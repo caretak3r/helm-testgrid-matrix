@@ -4,7 +4,7 @@
   "featureId": "f1-1-minikube-backend",
   "milestone": "engine-foundations",
   "commitId": "20e16a6",
-  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
+  "repoPath": "~/Documents/helm-testgrid-matrix",
   "successState": "success",
   "returnToOrchestrator": false,
   "handoff": {

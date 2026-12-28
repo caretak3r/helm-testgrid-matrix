@@ -4,7 +4,7 @@
   "featureId": "f1-2-raw-manifest-preinstall",
   "milestone": "engine-foundations",
   "commitId": "bc0074c",
-  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
+  "repoPath": "~/Documents/helm-testgrid-matrix",
   "successState": "success",
   "returnToOrchestrator": true,
   "handoff": {

@@ -693,7 +693,8 @@ capture_gateway_crds_version() {
 . "$SCRIPT_DIR/lib/result-emit.sh"
 
 # Start result.yaml as we go so a crashed run still leaves breadcrumbs.
-result_init "$RESULT" "$SCEN_ID" "$SOURCE_SCENARIO" "$PROJECT_DIR" "$PROVIDER"
+result_init "$RESULT" "$SCEN_ID" "$(result_scenario_label "$SOURCE_SCENARIO" "$PROJECT_DIR")" \
+  "$(result_project_label "$PROJECT_DIR")" "$PROVIDER"
 
 fail() {
   local stage="$1" msg="$2"

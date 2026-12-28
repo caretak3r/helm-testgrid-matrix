@@ -11,6 +11,7 @@ from pathlib import Path
 
 import yaml
 
+from helm_testgrid_matrix.commands.pack_spec import list_packs, load_pack
 from helm_testgrid_matrix.commands.project_resolve import project_config, scenario_output_dir
 from helm_testgrid_matrix.commands.values_map import draft_values_map
 
@@ -106,6 +107,36 @@ def _ensure_helmignore(project: Path) -> str | None:
     return f"updated .helmignore (added {', '.join(missing)})"
 
 
+def feasibility_report(project: Path, values_map: Path) -> list[str]:
+    """One line per pack: `POSSIBLE <axis>/<ref>` or `IMPOSSIBLE <axis>/<ref> - <reasons>`.
+
+    A pack is possible when every intent it requests has a values-map entry. The reasons
+    come from the map's own `unsupported` list, which `draft_values_map` fills from the chart.
+    """
+    try:
+        data = yaml.safe_load(values_map.read_text()) or {}
+        mapped = data.get("intents") or {}
+        gaps = {g["intent"]: g["reason"] for g in data.get("unsupported") or []}
+    except (OSError, AttributeError, KeyError, TypeError, yaml.YAMLError):
+        mapped, gaps = None, {}
+    lines = []
+    for axis, ref in list_packs(project):
+        try:
+            intents = load_pack(project, axis, ref, product_namespace="default").intents
+        except ValueError as exc:
+            lines.append(f"IMPOSSIBLE {axis}/{ref} - invalid pack: {exc}")
+            continue
+        reasons = []
+        for intent in intents:
+            if mapped is None:
+                reasons.append(f"{intent}: values map unreadable")
+            elif intent not in mapped:
+                reasons.append(f"{intent}: {gaps.get(intent, 'not in the values map')}")
+        verdict = "IMPOSSIBLE" if reasons else "POSSIBLE"
+        lines.append(f"{verdict} {axis}/{ref}" + (f" - {'; '.join(reasons)}" if reasons else ""))
+    return lines
+
+
 def init_cmd(project_dir: str | None, chart: str | None) -> None:
     project = Path(project_dir or ".").resolve()
     config = project_config(project)
@@ -166,13 +197,18 @@ def init_cmd(project_dir: str | None, chart: str | None) -> None:
 
     if not created and not helmignore:
         print(f"Project already initialized in {project}. Nothing changed.")
+    else:
+        for path in created:
+            print(f"+ {path.relative_to(project)}{'/' if path.is_dir() else ''}")
+        if helmignore:
+            print(helmignore)
+        if values_map in created:
+            print(f"Review the draft in {values_map.relative_to(project)} before using intents.")
+    print("\nPack feasibility for this chart:")
+    for line in feasibility_report(project, values_map):
+        print(line)
+    if not created and not helmignore:
         return
-    for path in created:
-        print(f"+ {path.relative_to(project)}{'/' if path.is_dir() else ''}")
-    if helmignore:
-        print(helmignore)
-    if values_map in created:
-        print(f"Review the draft in {values_map.relative_to(project)} before using intents.")
     flag = f" --project-dir {shlex.quote(project_dir)}" if project_dir else ""
     # `run` only writes agent briefs; `test` is the command that executes scenarios.
     print(f"\nNext: htm test --suite pr-subset --no-fix{flag}")

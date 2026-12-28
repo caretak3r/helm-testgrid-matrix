@@ -75,9 +75,7 @@ args=(run testgrid build --reports "$_REPORTS_ROOT" --out "$DASHBOARD_OUT")
 if [ -d "$_SCENARIOS_ROOT" ]; then
   args+=(--scenarios "$_SCENARIOS_ROOT")
 elif [ -n "${PROJECT_DIR:-}" ]; then
-  # Without --scenarios testgrid falls back to the bundled sample catalog; an empty value means none.
   echo "WARN: no scenarios directory at $_SCENARIOS_ROOT — building dashboard without a catalog" >&2
-  args+=(--scenarios "")
 fi
 
 cd "$TESTGRID_DIR"

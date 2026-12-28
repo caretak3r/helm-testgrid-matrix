@@ -115,6 +115,18 @@ def _fixtures(directory: Path, pack: Pack) -> dict[str, Path]:
     return fixtures
 
 
+def list_packs(project: Path) -> list[tuple[str, str]]:
+    """Every pack `load_pack` can resolve: the engine's and the project's, as (axis, ref)."""
+    found: set[tuple[str, str]] = set()
+    for root in (_ENGINE / "packs", project.resolve() / "chart-test/packs"):
+        for axis in _AXES:
+            for manifest in (root / axis).rglob("pack.yaml"):
+                ref = manifest.parent.relative_to(root / axis).as_posix()
+                if re.fullmatch(_REF, ref):
+                    found.add((axis, ref))
+    return sorted(found)
+
+
 def load_pack(project: Path, axis: str, ref: str, *, product_namespace: str) -> Pack:
     """Prefer a complete consumer pack. Never mix it with files from the engine."""
     if axis not in _AXES or not re.fullmatch(_REF, ref):

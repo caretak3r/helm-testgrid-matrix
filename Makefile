@@ -94,7 +94,7 @@ aggregate:
 	PROJECT_DIR="$(PROJECT)" bash $(SCRIPTS)/aggregate.sh $(RUN)
 
 dashboard:
-	bash $(SCRIPTS)/build-dashboard.sh
+	SCENARIOS_DIR="$(PROJECT)/chart-test/scenarios" bash $(SCRIPTS)/build-dashboard.sh
 
 # Build the publishable dashboard (what GitHub Pages uploads) from the canonical
 # examples reports/scenarios into top-level reports/dist. Mirrors the CI build.

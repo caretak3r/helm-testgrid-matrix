@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
 # Benchmark all completed scenario YAMLs sequentially on fresh kind clusters.
 # Captures wall-clock time, peak memory, status (PASS/FAIL), and artifacts path.
-# Appends one row per scenario to reports/benchmarks/results.csv.
+# Appends one row per scenario to the CSV given by --output-csv.
 #
 # Usage:
-#   benchmark-scenarios.sh [OPTIONS]
+#   benchmark-scenarios.sh --scenarios-dir DIR --output-csv FILE [OPTIONS]
 #
 # Options:
 #   --help             Show usage banner and exit
-#   --scenarios-dir    Override scenario discovery directory
-#                      (default: examples/sample-product-chart/chart-test/scenarios/)
-#   --output-csv       Override output CSV path
-#                      (default: reports/benchmarks/results.csv)
+#   --scenarios-dir    Scenario discovery directory (required)
+#   --output-csv       Output CSV path (required)
 #   --limit N          Only benchmark the first N scenarios (for testing)
 #
 # Environment:
-#   SCENARIOS_DIR      Override scenario discovery directory
-#   OUTPUT_CSV         Override output CSV path
+#   SCENARIOS_DIR      Same as --scenarios-dir
+#   OUTPUT_CSV         Same as --output-csv
 #   LIMIT              Only benchmark the first N scenarios
 #
 # CSV headers: timestamp,scenario,status,duration_s,peak_memory_mb,artifacts_path
@@ -25,16 +23,16 @@ set -euo pipefail
 # ---- Usage banner ----
 usage() {
   cat <<EOF
-Usage: $(basename "$0") [OPTIONS]
+Usage: $(basename "$0") --scenarios-dir DIR --output-csv FILE [OPTIONS]
 
 Benchmark all scenario YAMLs sequentially on fresh kind clusters.
 Captures wall-clock time, peak memory, status, and artifacts path.
-Appends one row per scenario to reports/benchmarks/results.csv.
+Appends one row per scenario to the output CSV.
 
 Options:
   --help             Show this usage banner and exit
-  --scenarios-dir    Override scenario discovery directory
-  --output-csv       Override output CSV path
+  --scenarios-dir    Scenario discovery directory (required, or env SCENARIOS_DIR)
+  --output-csv       Output CSV path (required, or env OUTPUT_CSV)
   --limit N          Only benchmark the first N scenarios (for testing)
 
 CSV headers: timestamp,scenario,status,duration_s,peak_memory_mb,artifacts_path
@@ -56,18 +54,13 @@ fi
 
 # ---- Resolve paths ----
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-ROOT_DIR="$(cd "$ENGINE_DIR/.." && pwd)"
 
 # Shared cluster-name guard and run-id slug helper
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 . "$SCRIPT_DIR/lib/result-emit.sh"
 
-DEFAULT_SCENARIOS_DIR="$ROOT_DIR/examples/sample-product-chart/chart-test/scenarios"
-DEFAULT_OUTPUT_CSV="$ROOT_DIR/reports/benchmarks/results.csv"
-
-SCENARIOS_DIR="${SCENARIOS_DIR:-$DEFAULT_SCENARIOS_DIR}"
-OUTPUT_CSV="${OUTPUT_CSV:-$DEFAULT_OUTPUT_CSV}"
+SCENARIOS_DIR="${SCENARIOS_DIR:-}"
+OUTPUT_CSV="${OUTPUT_CSV:-}"
 LIMIT="${LIMIT:-0}"  # 0 = no limit
 
 # Parse optional flags (override env vars)
@@ -79,6 +72,12 @@ while [ $# -gt 0 ]; do
     *) echo "ERROR: unknown option: $1" >&2; usage ;;
   esac
 done
+
+# The engine never assumes a project: both locations come from the caller.
+if [ -z "$SCENARIOS_DIR" ] || [ -z "$OUTPUT_CSV" ]; then
+  echo "ERROR: --scenarios-dir and --output-csv are required (or env SCENARIOS_DIR and OUTPUT_CSV)" >&2
+  exit 2
+fi
 
 # ---- Validate required tools ----
 for cmd in yq jq kubectl helm kind docker date; do

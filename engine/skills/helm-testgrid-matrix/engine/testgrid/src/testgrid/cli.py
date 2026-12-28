@@ -36,7 +36,6 @@ from .render import (
 DEFAULT_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_REPORTS = DEFAULT_ROOT / "reports"
 DEFAULT_OUT = DEFAULT_ROOT / "engine" / "testgrid" / "dist"
-DEFAULT_SCENARIOS = DEFAULT_ROOT / "examples" / "sample-product-chart" / "chart-test" / "scenarios"
 
 
 def cmd_build(args: argparse.Namespace) -> int:
@@ -217,15 +216,14 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--run", help="render only this run id (e.g. run-20260520-101500)")
     build.add_argument(
         "--scenarios",
-        default=str(DEFAULT_SCENARIOS),
-        help="scenarios dir for support matrix generation",
+        help="scenarios dir for support matrix generation (omit: no support matrix)",
     )
     build.set_defaults(func=cmd_build)
 
     catalog = sub.add_parser("catalog", help="generate catalog.yaml from the scenarios tree")
     catalog.add_argument(
         "--scenarios",
-        default=str(DEFAULT_SCENARIOS),
+        required=True,
         help="scenarios dir containing category/<scenario>.yaml files",
     )
     catalog.add_argument(

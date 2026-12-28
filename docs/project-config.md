@@ -24,6 +24,13 @@ a version 2 config, a `minimal` scenario, a draft values map and the
 scenarios. For a chart in a different directory, run
 `helm-testgrid-matrix init --chart deploy/helm`.
 
+The command then prints one line for each pack, from the engine and from
+`chart-test/packs/`. The line is `POSSIBLE <axis>/<ref>` or
+`IMPOSSIBLE <axis>/<ref> - <intent>: <reason>`. A pack is `IMPOSSIBLE` when
+the values map marks an intent that the pack requests as `unsupported`, or does
+not list it. The reason is the one in the map. The report changes no file and
+prints again when `init` changes nothing.
+
 ## Project discovery
 
 The commands find the project directory in different ways.

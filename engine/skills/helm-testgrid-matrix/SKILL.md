@@ -67,6 +67,13 @@ gap instead of inventing an integration recipe.
 - `chart-test/values-map.yaml` maps each pack intent to a values path; `init`
   writes a draft. An absent intent stops the run before any cluster work; an
   `unsupported` intent records SKIP. See `references/workflow.md`.
+- `init` ends with one feasibility line per pack, engine packs and
+  `chart-test/packs/` alike, read from the values map. The format is
+  `POSSIBLE <axis>/<ref>` or `IMPOSSIBLE <axis>/<ref> - <intent>: <reason>`
+  (more than one reason joins with `; `). A pack is `IMPOSSIBLE` when an intent
+  it requests is `unsupported` or absent from the map. A pack that requests no
+  intent is `POSSIBLE`. The report is read-only and also prints when `init`
+  changes nothing.
 - `chart-test/matrix.yaml` (optional) expands with
   `helm-testgrid-matrix generate matrix` (`full`, `curated`; `pairwise` is
   rejected). Schema: `engine/templates/matrix.schema.json`.

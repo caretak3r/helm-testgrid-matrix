@@ -231,6 +231,41 @@ with open('$tmp_csv') as f:
   [[ "$output" == *"timestamp,scenario,status,duration_s,peak_memory_mb,artifacts_path"* ]]
 }
 
+# --- No project assumed: scenarios dir and output CSV are required ---
+
+@test "benchmark-scenarios.sh with no arguments fails and names the missing options" {
+  _has_modern_bash || skip "bash >= 4 required"
+  WORK_DIR="$(mktemp -d)"
+  cd "$WORK_DIR"
+  run env -u SCENARIOS_DIR -u OUTPUT_CSV "$BASH_CMD" "$BENCH_SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--scenarios-dir and --output-csv are required"* ]]
+  [[ "$output" != *"sample-product-chart"* ]]
+  # Nothing was created in the caller's project
+  [ -z "$(ls -A "$WORK_DIR")" ]
+}
+
+@test "benchmark-scenarios.sh with only --scenarios-dir fails: no default output CSV" {
+  _has_modern_bash || skip "bash >= 4 required"
+  WORK_DIR="$(mktemp -d)"
+  cd "$WORK_DIR"
+  run env -u OUTPUT_CSV "$BASH_CMD" "$BENCH_SCRIPT" --scenarios-dir "$WORK_DIR"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--output-csv"* ]]
+  [ -z "$(ls -A "$WORK_DIR")" ]
+}
+
+@test "hermetic: SCENARIOS_DIR and OUTPUT_CSV env vars select the project when run from a temp project" {
+  _setup_harness
+  _add_scenario a scen-a
+  cd "$WORK_DIR/reports"
+  run env PATH="$FAKE_BIN:$PATH" STUB_STATUS=PASS SCENARIOS_DIR="$SCEN_DIR" OUTPUT_CSV="$OUT_CSV" \
+    "$BASH_CMD" "$FAKE_SCRIPTS/benchmark-scenarios.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Discovered 1 scenario(s) in $SCEN_DIR"* ]]
+  [ "$(grep -c ',scen-a,PASS,' "$OUT_CSV")" -eq 1 ]
+}
+
 # --- Hermetic harness: real script, stubbed tools, no real clusters ---
 # /usr/bin/time is an absolute path and cannot be stubbed via PATH; on any host
 # where the script's own flavor probe passes, the real wrapper runs the stub.

@@ -103,9 +103,8 @@ def test_missing_project_scenarios_means_no_sample_catalog(tmp_path: Path) -> No
     proc = _build(tmp_path, project)
     assert proc.returncode == 0, proc.stderr
     assert str(project / "chart-test" / "scenarios") in proc.stderr
-    args = proc.stdout.split()
-    assert "ARG[--scenarios]" in args
-    assert args[args.index("ARG[--scenarios]") + 1] == "ARG[]"
+    # testgrid has no bundled catalog to fall back to: no flag means no catalog.
+    assert "ARG[--scenarios]" not in proc.stdout.split()
 
 
 def test_existing_project_scenarios_passed_explicitly(tmp_path: Path) -> None:

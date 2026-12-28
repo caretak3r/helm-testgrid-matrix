@@ -160,4 +160,4 @@ Hermetic test: `engine/scripts/tests/f5-nginx-ingress-probe.bats`.
 - Ingress annotations: https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/
 - Rewrites example: https://github.com/nginx/kubernetes-ingress/tree/main/examples/ingress-resources/rewrites
 - ingress-nginx retirement: https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/
-- Candidate list: `/Users/rohit/Documents/multi-agent-reports/helm-testgrid-matrix-integration-candidates-2026-12.md` (E1)
+- Candidate list: `~/Documents/multi-agent-reports/helm-testgrid-matrix-integration-candidates-2026-12.md` (E1)

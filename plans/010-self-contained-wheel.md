@@ -40,7 +40,7 @@ pinning into a package version, and shrinks (without yet deleting) the copy-
 sync surface.
 
 **NOT in this plan**: `init.sh:4` hardcodes
-`REPO_ROOT="/Users/rohit/Documents/chart-test-swarm"` — a plain bug, but it
+`REPO_ROOT="~/Documents/chart-test-swarm"` — a plain bug, but it
 is covered by the operator's standalone bug bead, NOT this plan. Do not touch
 `init.sh` here; if it is still hardcoded when you start, leave it.
 

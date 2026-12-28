@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/manual-tls-basic.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/manual-tls-basic.sh (RELEASE=sample NAMESPACE=sample)
 ==> Verifying TLS Secret 'manual-tls-basic' type
 Secret type: kubernetes.io/tls
 PASS: Secret type is kubernetes.io/tls

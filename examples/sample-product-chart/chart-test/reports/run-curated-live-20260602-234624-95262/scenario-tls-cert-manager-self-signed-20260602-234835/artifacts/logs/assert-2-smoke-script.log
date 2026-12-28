@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/tls-cert-manager-self-signed.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/tls-cert-manager-self-signed.sh (RELEASE=sample NAMESPACE=sample)
 ==> Waiting for CA Certificate 'chart-test-swarm-ca' Ready (3m max)
 certificate.cert-manager.io/chart-test-swarm-ca condition met
 PASS: CA Certificate Ready=True

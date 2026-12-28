@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/manual-tls-ecdsa.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/manual-tls-ecdsa.sh (RELEASE=sample NAMESPACE=sample)
 ==> Verifying TLS Secret 'manual-tls-ecdsa' exists
 PASS: Secret exists
 ==> Verifying certificate public-key algorithm is ECDSA

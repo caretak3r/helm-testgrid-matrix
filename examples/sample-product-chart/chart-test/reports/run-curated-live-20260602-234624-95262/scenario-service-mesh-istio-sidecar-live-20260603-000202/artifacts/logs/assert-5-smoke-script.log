@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-sidecar-live.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-sidecar-live.sh (RELEASE=sample NAMESPACE=sample)
 ==> VAL-MSH-001: Verifying istiod is Ready
   ✓ istiod pods are Ready
 ==> VAL-MSH-001: Verifying istio-sidecar-injector MutatingWebhookConfiguration

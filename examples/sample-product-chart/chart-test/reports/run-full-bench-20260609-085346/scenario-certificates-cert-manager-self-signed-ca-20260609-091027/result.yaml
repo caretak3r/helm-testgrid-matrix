@@ -1,6 +1,6 @@
 scenario_id: certificates-cert-manager-self-signed-ca
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/certificates/certificates-cert-manager-self-signed-ca.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/certificates/certificates-cert-manager-self-signed-ca.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T13:10:28Z
 provider: kind
 asserts:
@@ -20,7 +20,7 @@ asserts:
   - type: smoke-script
     status: PASS
     notes: |
-      exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cert-manager-self-signed.sh (RELEASE=sample NAMESPACE=sample)
+      exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cert-manager-self-signed.sh (RELEASE=sample NAMESPACE=sample)
       ==> Waiting for Certificate 'sample-tls' Ready (3m max)
       certificate.cert-manager.io/sample-tls condition met
       PASS: Certificate Ready=True
@@ -42,4 +42,4 @@ asserts:
       PASS: cert-manager self-signed CA integration verified
 status: PASS
 finished_at: 2026-06-09T13:11:19Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-certificates-cert-manager-self-signed-ca-20260609-091027/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-certificates-cert-manager-self-signed-ca-20260609-091027/artifacts/logs

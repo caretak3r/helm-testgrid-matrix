@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/manual-tls-multiple-sans.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/manual-tls-multiple-sans.sh (RELEASE=sample NAMESPACE=sample)
 ==> Verifying TLS Secret 'manual-tls-multisite' exists
 PASS: Secret exists
 ==> Verifying certificate SANs (>=2 DNS entries)

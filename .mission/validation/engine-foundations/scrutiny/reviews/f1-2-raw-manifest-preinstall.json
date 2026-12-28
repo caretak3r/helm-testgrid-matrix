@@ -2,7 +2,7 @@
   "featureId": "f1-2-raw-manifest-preinstall",
   "reviewedAt": "2026-05-28T00:20:11Z",
   "commitId": "bc0074c",
-  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
+  "repoPath": "~/Documents/helm-testgrid-matrix",
   "transcriptSkeletonReviewed": true,
   "diffReviewed": true,
   "status": "fail",
@@ -53,23 +53,23 @@
   ],
   "evidence": {
     "featureEntry": "features.json:1066-1088",
-    "handoffFile": "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/handoffs/2026-05-27T23-36-14-850Z__f1-2-raw-manifest-preinstall__ac4fac50-e780-479b-bf7b-550a9abb52fb.json",
+    "handoffFile": "~/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/handoffs/2026-05-27T23-36-14-850Z__f1-2-raw-manifest-preinstall__ac4fac50-e780-479b-bf7b-550a9abb52fb.json",
     "transcriptEvidence": "worker-transcripts.jsonl session `ac4fac50-e780-479b-bf7b-550a9abb52fb` extracted with jq",
     "docsReviewed": [
-      "/Users/rohit/Documents/helm-testgrid-matrix/README.md",
-      "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/AGENTS.md",
-      "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/services.yaml",
-      "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/library/environment.md",
-      "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/library/user-testing.md",
-      "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/skills/engine-bash/SKILL.md"
+      "~/Documents/helm-testgrid-matrix/README.md",
+      "~/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/AGENTS.md",
+      "~/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/services.yaml",
+      "~/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/library/environment.md",
+      "~/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/library/user-testing.md",
+      "~/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/skills/engine-bash/SKILL.md"
     ],
     "commandsReviewed": [
-      "jq -s --arg sid \"ac4fac50-e780-479b-bf7b-550a9abb52fb\" '[.[] | select(.workerSessionId == $sid)] | first' /Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/worker-transcripts.jsonl",
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix show --stat --summary bc0074c",
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix show bc0074c:engine/scripts/apply-scenario.sh | nl -ba | sed -n '60,150p'",
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix show bc0074c:engine/scripts/tests/raw-manifest-preinstall.bats | nl -ba | sed -n '190,280p'",
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix show bc0074c:engine/templates/scenario.schema.json | nl -ba | sed -n '75,145p'",
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix show bc0074c:examples/sample-product-chart/chart-test/scenarios/envoy-gateway.yaml | nl -ba"
+      "jq -s --arg sid \"ac4fac50-e780-479b-bf7b-550a9abb52fb\" '[.[] | select(.workerSessionId == $sid)] | first' ~/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/worker-transcripts.jsonl",
+      "git -C ~/Documents/helm-testgrid-matrix show --stat --summary bc0074c",
+      "git -C ~/Documents/helm-testgrid-matrix show bc0074c:engine/scripts/apply-scenario.sh | nl -ba | sed -n '60,150p'",
+      "git -C ~/Documents/helm-testgrid-matrix show bc0074c:engine/scripts/tests/raw-manifest-preinstall.bats | nl -ba | sed -n '190,280p'",
+      "git -C ~/Documents/helm-testgrid-matrix show bc0074c:engine/templates/scenario.schema.json | nl -ba | sed -n '75,145p'",
+      "git -C ~/Documents/helm-testgrid-matrix show bc0074c:examples/sample-product-chart/chart-test/scenarios/envoy-gateway.yaml | nl -ba"
     ],
     "keyReferences": [
       "validation-contract.md:71-74",

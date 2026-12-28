@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/contour-gateway-api-basic.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/contour-gateway-api-basic.sh (RELEASE=sample NAMESPACE=sample)
 ==> Applying GatewayClass contour + Gateway + HTTPRoute
 gatewayclass.gateway.networking.k8s.io/contour created
 gateway.gateway.networking.k8s.io/sample-gw created

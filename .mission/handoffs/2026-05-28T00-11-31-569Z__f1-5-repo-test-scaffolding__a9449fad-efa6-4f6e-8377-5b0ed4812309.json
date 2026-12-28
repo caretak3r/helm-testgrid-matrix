@@ -4,7 +4,7 @@
   "featureId": "f1-5-repo-test-scaffolding",
   "milestone": "engine-foundations",
   "commitId": "8ddd90c",
-  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
+  "repoPath": "~/Documents/helm-testgrid-matrix",
   "successState": "success",
   "returnToOrchestrator": true,
   "handoff": {

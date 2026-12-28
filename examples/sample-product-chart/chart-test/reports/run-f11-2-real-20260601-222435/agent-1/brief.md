@@ -2,14 +2,14 @@
 
 You are executor 1 of 2 in a `chart-test-swarm` run.
 
-- **Project:**    `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart`
+- **Project:**    `~/Documents/chart-test-swarm/examples/sample-product-chart`
 - **Run dir:**    `reports/run-f11-2-real-20260601-222435/`
 - **Your dir:**   `reports/run-f11-2-real-20260601-222435/agent-1/`
 
 ## Your assigned scenarios
 
 - **`minimal`** — Vanilla cluster — no preinstalled addons
-  - scenario: `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/minimal.yaml`
+  - scenario: `~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/minimal.yaml`
   - desc: Baseline: chart installs and pods come up on a stock kind cluster.
 
 

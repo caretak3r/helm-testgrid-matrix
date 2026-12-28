@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kong-ingress.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kong-ingress.sh (RELEASE=sample NAMESPACE=sample)
 ==> Waiting for Kong controller pod Ready (5m max)
 pod/kong-controller-84db4dc787-zrp2w condition met
 PASS: Kong controller pod Ready

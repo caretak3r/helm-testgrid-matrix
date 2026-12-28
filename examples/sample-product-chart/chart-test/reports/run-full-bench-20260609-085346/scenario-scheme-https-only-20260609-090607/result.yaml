@@ -1,6 +1,6 @@
 scenario_id: scheme-https-only
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/capability/scheme-https-only.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/capability/scheme-https-only.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T13:06:07Z
 provider: kind
 asserts:
@@ -14,4 +14,4 @@ asserts:
       FAIL: 4 HTTP exposure(s) found (scheme=https-only)
 status: FAIL
 finished_at: 2026-06-09T13:06:40Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-scheme-https-only-20260609-090607/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-scheme-https-only-20260609-090607/artifacts/logs

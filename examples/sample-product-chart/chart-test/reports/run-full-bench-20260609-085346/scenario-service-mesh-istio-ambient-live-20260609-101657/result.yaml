@@ -1,6 +1,6 @@
 scenario_id: service-mesh-istio-ambient-live
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/service-mesh/service-mesh-istio-ambient-live.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/service-mesh/service-mesh-istio-ambient-live.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T14:16:58Z
 provider: kind
 asserts:
@@ -78,4 +78,4 @@ asserts:
         - mTLS confirmed via ztunnel metrics/logs (or conditional PASS)
 status: PASS
 finished_at: 2026-06-09T14:18:18Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-service-mesh-istio-ambient-live-20260609-101657/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-service-mesh-istio-ambient-live-20260609-101657/artifacts/logs

@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cert-manager-letsencrypt-staging.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cert-manager-letsencrypt-staging.sh (RELEASE=sample NAMESPACE=sample)
 ==> Verifying Let's Encrypt staging ClusterIssuer status
 INFO: LE staging ClusterIssuer not Ready (reason: ErrRegisterACMEAccount)
 INFO: ACME registration may require network access to Let's Encrypt staging endpoint

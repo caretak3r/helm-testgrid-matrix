@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/contour-tls-delegation.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/contour-tls-delegation.sh (RELEASE=sample NAMESPACE=sample)
 ==> Generating test TLS cert and creating Secret
 secret/sample-tls created
 PASS: TLS secret sample-tls created

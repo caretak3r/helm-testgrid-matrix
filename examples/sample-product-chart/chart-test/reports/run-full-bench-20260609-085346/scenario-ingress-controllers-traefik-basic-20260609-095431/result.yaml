@@ -1,6 +1,6 @@
 scenario_id: ingress-controllers-traefik-basic
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/networking/ingress-controllers-traefik-basic.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/networking/ingress-controllers-traefik-basic.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T13:54:31Z
 provider: kind
 asserts:
@@ -28,7 +28,7 @@ asserts:
   - type: smoke-script
     status: PASS
     notes: |
-      exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/traefik-basic.sh (RELEASE=sample NAMESPACE=sample)
+      exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/traefik-basic.sh (RELEASE=sample NAMESPACE=sample)
       ==> Waiting for Traefik pod Ready (3m max)
       pod/traefik-77657478fd-gs2jb condition met
       PASS: Traefik pod Ready
@@ -49,4 +49,4 @@ asserts:
       PASS: Traefik basic IngressRoute integration verified
 status: PASS
 finished_at: 2026-06-09T13:55:18Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-ingress-controllers-traefik-basic-20260609-095431/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-ingress-controllers-traefik-basic-20260609-095431/artifacts/logs

@@ -2,7 +2,7 @@
   "featureId": "f1-3-integration-category-reorg",
   "reviewedAt": "2026-05-28T00:19:01Z",
   "commitId": "ec94adc",
-  "repoPath": "/Users/rohit/Documents/helm-testgrid-matrix",
+  "repoPath": "~/Documents/helm-testgrid-matrix",
   "transcriptSkeletonReviewed": true,
   "diffReviewed": true,
   "status": "fail",
@@ -45,13 +45,13 @@
   ],
   "evidence": {
     "featureEntry": "features.json:1099-1114",
-    "handoffFile": "/Users/rohit/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/handoffs/2026-05-27T23-43-59-651Z__f1-3-integration-category-reorg__99b6883d-927e-4681-ab11-0d0f79b4d95e.json",
+    "handoffFile": "~/.factory/missions/4ef7f3ec-f44b-44c4-b618-87f6cef5e8d0/handoffs/2026-05-27T23-43-59-651Z__f1-3-integration-category-reorg__99b6883d-927e-4681-ab11-0d0f79b4d95e.json",
     "commandsReviewed": [
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix status --short --branch",
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix show --stat --summary --find-renames=100% ec94adc",
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix show --name-status --find-renames=100% --format=medium ec94adc",
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix ls-tree -r --name-only bc0074c -- engine/skills/helm-testgrid-matrix/references/integrations",
-      "git -C /Users/rohit/Documents/helm-testgrid-matrix ls-tree -r --name-only ec94adc -- engine/skills/helm-testgrid-matrix/references/integrations"
+      "git -C ~/Documents/helm-testgrid-matrix status --short --branch",
+      "git -C ~/Documents/helm-testgrid-matrix show --stat --summary --find-renames=100% ec94adc",
+      "git -C ~/Documents/helm-testgrid-matrix show --name-status --find-renames=100% --format=medium ec94adc",
+      "git -C ~/Documents/helm-testgrid-matrix ls-tree -r --name-only bc0074c -- engine/skills/helm-testgrid-matrix/references/integrations",
+      "git -C ~/Documents/helm-testgrid-matrix ls-tree -r --name-only ec94adc -- engine/skills/helm-testgrid-matrix/references/integrations"
     ],
     "futureFeatureRefs": [
       "features.json:169-170",

@@ -1,6 +1,6 @@
 scenario_id: gateway-api-envoy-gateway-httproute
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/gateway-api/gateway-api-envoy-gateway-httproute.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/gateway-api/gateway-api-envoy-gateway-httproute.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T13:34:06Z
 provider: kind
 asserts:
@@ -33,7 +33,7 @@ asserts:
   - type: smoke-script
     status: PASS
     notes: |
-      exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/envoy-gateway-httproute.sh (RELEASE=sample NAMESPACE=sample)
+      exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/envoy-gateway-httproute.sh (RELEASE=sample NAMESPACE=sample)
       ==> Applying GatewayClass + Gateway + HTTPRoute
       gatewayclass.gateway.networking.k8s.io/envoy created
       gateway.gateway.networking.k8s.io/sample-gw created
@@ -53,4 +53,4 @@ asserts:
       PASS: envoy-gateway HTTPRoute integration verified
 status: PASS
 finished_at: 2026-06-09T13:35:15Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-gateway-api-envoy-gateway-httproute-20260609-093405/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-gateway-api-envoy-gateway-httproute-20260609-093405/artifacts/logs

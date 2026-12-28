@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kyverno-generate.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kyverno-generate.sh (RELEASE=sample NAMESPACE=sample)
 === Kyverno: Generate (ConfigMap on namespace) ===
 ==> Phase 0: Wait for kyverno controllers Ready
 pod/kyverno-admission-controller-6c47f7875-5g2rc condition met

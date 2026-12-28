@@ -1,10 +1,10 @@
 commands:
-  install: bash /Users/rohit/Documents/helm-testgrid-matrix/init.sh
-  build: uv sync --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid
-  test: bats /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/tests /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/tests && uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid pytest -n 2
-  typecheck: uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid mypy src/testgrid
-  lint: uv run --directory /Users/rohit/Documents/helm-testgrid-matrix/engine/testgrid ruff check src/testgrid && shellcheck /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/*.sh /Users/rohit/Documents/helm-testgrid-matrix/engine/asserts/*.sh && yamllint /Users/rohit/Documents/helm-testgrid-matrix/engine/skills/helm-testgrid-matrix/references/integrations /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart-test/scenarios && helm lint /Users/rohit/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart
-  sweep_scenarios: bash /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/sweep-scenarios.sh
-  orphan_audit: bash /Users/rohit/Documents/helm-testgrid-matrix/engine/scripts/orphan-audit.sh
+  install: bash $HOME/Documents/helm-testgrid-matrix/init.sh
+  build: uv sync --directory $HOME/Documents/helm-testgrid-matrix/engine/testgrid
+  test: bats $HOME/Documents/helm-testgrid-matrix/engine/scripts/tests $HOME/Documents/helm-testgrid-matrix/engine/asserts/tests && uv run --directory $HOME/Documents/helm-testgrid-matrix/engine/testgrid pytest -n 2
+  typecheck: uv run --directory $HOME/Documents/helm-testgrid-matrix/engine/testgrid mypy src/testgrid
+  lint: uv run --directory $HOME/Documents/helm-testgrid-matrix/engine/testgrid ruff check src/testgrid && shellcheck $HOME/Documents/helm-testgrid-matrix/engine/scripts/*.sh $HOME/Documents/helm-testgrid-matrix/engine/asserts/*.sh && yamllint $HOME/Documents/helm-testgrid-matrix/engine/skills/helm-testgrid-matrix/references/integrations $HOME/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart-test/scenarios && helm lint $HOME/Documents/helm-testgrid-matrix/examples/sample-product-chart/chart
+  sweep_scenarios: bash $HOME/Documents/helm-testgrid-matrix/engine/scripts/sweep-scenarios.sh
+  orphan_audit: bash $HOME/Documents/helm-testgrid-matrix/engine/scripts/orphan-audit.sh
 
 services: {}

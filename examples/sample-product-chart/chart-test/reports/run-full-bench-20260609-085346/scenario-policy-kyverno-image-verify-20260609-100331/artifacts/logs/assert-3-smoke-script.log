@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kyverno-image-verify.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kyverno-image-verify.sh (RELEASE=sample NAMESPACE=sample)
 === Kyverno: Image-Verify (only-approved-registries) ===
 ==> Phase 0: Wait for kyverno admission controller pods Ready
 pod/kyverno-admission-controller-6c47f7875-vwxsj condition met
@@ -14,7 +14,7 @@ clusterpolicy.kyverno.io/image-registry-allowlist condition met
 PASS: ClusterPolicy image-registry-allowlist Ready=True
 ==> Wait for webhook sync (8s)
 ==> Phase 2a: Pod with non-allowlisted image (docker.io/library/redis:7-alpine)
-Error from server: error when creating "/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-pod-untrusted-image-kyverno.yaml": admission webhook "validate.kyverno.svc-fail" denied the request: 
+Error from server: error when creating "~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-pod-untrusted-image-kyverno.yaml": admission webhook "validate.kyverno.svc-fail" denied the request: 
 
 resource Pod/default/test-untrusted-image-kyverno was blocked due to the following policies 
 

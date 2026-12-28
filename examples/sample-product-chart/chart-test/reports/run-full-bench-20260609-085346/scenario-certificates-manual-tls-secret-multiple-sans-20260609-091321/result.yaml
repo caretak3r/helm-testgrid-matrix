@@ -1,6 +1,6 @@
 scenario_id: certificates-manual-tls-secret-multiple-sans
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/certificates/certificates-manual-tls-secret-multiple-sans.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/certificates/certificates-manual-tls-secret-multiple-sans.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T13:13:22Z
 provider: kind
 asserts:
@@ -20,7 +20,7 @@ asserts:
   - type: smoke-script
     status: PASS
     notes: |
-      exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/manual-tls-multiple-sans.sh (RELEASE=sample NAMESPACE=sample)
+      exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/manual-tls-multiple-sans.sh (RELEASE=sample NAMESPACE=sample)
       ==> Verifying TLS Secret 'manual-tls-multisite' exists
       PASS: Secret exists
       ==> Verifying certificate SANs (>=2 DNS entries)
@@ -37,4 +37,4 @@ asserts:
       PASS: manual-tls-secret multiple-sans scenario verified
 status: PASS
 finished_at: 2026-06-09T13:13:56Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-certificates-manual-tls-secret-multiple-sans-20260609-091321/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-certificates-manual-tls-secret-multiple-sans-20260609-091321/artifacts/logs

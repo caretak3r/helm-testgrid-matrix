@@ -2,20 +2,20 @@
 
 You are executor 1 of 1 in a `chart-test-swarm` run.
 
-- **Project:**    `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart`
+- **Project:**    `~/Documents/chart-test-swarm/examples/sample-product-chart`
 - **Run dir:**    `reports/run-cni-cilium-live/`
 - **Your dir:**   `reports/run-cni-cilium-live/agent-1/`
 
 ## Your assigned scenarios
 
 - **`cni-cilium-ebpf-kube-proxy-replacement`** — Cilium eBPF kube-proxy replacement
-  - scenario: `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/cni/cni-cilium-ebpf-kube-proxy-replacement.yaml`
+  - scenario: `~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/cni/cni-cilium-ebpf-kube-proxy-replacement.yaml`
   - desc: Proves full eBPF kube-proxy replacement on kind: Cilium replaces kube-proxy, product ClusterIP reachable through eBPF datapath.
 - **`cni-cilium-ingress`** — Cilium ingress controller — dedicated loadbalancerMode
-  - scenario: `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/cni/cni-cilium-ingress.yaml`
+  - scenario: `~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/cni/cni-cilium-ingress.yaml`
   - desc: Proves the Cilium ingress controller in dedicated loadbalancerMode on kind: per-Ingress Service routes HTTP with matching Host header to the product Service.
 - **`cni-cilium-network-policy`** — CiliumNetworkPolicy enforcement — default-deny + allow-by-label
-  - scenario: `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/cni/cni-cilium-network-policy.yaml`
+  - scenario: `~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/cni/cni-cilium-network-policy.yaml`
   - desc: Proves CiliumNetworkPolicy (CNP) enforcement on kind: default-deny + allow-by-label. Blocks unlabeled traffic; allows labeled clients. CNP applied as raw_manifest preinstall.
 
 

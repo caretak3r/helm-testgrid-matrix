@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/linkerd-live.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/linkerd-live.sh (RELEASE=sample NAMESPACE=sample)
 ==> Generating ephemeral ECDSA P-256 trust anchor and issuer certs
 ==> Updating trust-roots ConfigMap with generated trust anchor
 configmap/linkerd-identity-trust-roots patched

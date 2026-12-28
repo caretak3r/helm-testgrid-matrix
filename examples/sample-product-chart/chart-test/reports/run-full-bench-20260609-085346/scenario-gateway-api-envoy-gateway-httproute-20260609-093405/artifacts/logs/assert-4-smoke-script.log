@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/envoy-gateway-httproute.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/envoy-gateway-httproute.sh (RELEASE=sample NAMESPACE=sample)
 ==> Applying GatewayClass + Gateway + HTTPRoute
 gatewayclass.gateway.networking.k8s.io/envoy created
 gateway.gateway.networking.k8s.io/sample-gw created

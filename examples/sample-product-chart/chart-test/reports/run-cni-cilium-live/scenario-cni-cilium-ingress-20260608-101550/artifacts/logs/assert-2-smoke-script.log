@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cni/cilium-ingress.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cni/cilium-ingress.sh (RELEASE=sample NAMESPACE=sample)
 ==> Locating Cilium per-Ingress Service (dedicated mode)
 Cilium per-Ingress Service: service/cilium-ingress-sample
 ==> Getting per-Ingress Service ClusterIP (no LB on kind)

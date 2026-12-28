@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/envoy-gateway-cert-manager-tls.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/envoy-gateway-cert-manager-tls.sh (RELEASE=sample NAMESPACE=sample)
 ==> Applying cert-manager Certificate for Gateway TLS
 certificate.cert-manager.io/gateway-tls created
 ==> Waiting for cert-manager Certificate 'gateway-tls' Ready (3m max)

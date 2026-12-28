@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-strict-mtls.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-strict-mtls.sh (RELEASE=sample NAMESPACE=sample)
 ==> Labeling namespace sample for istio injection
 namespace/sample labeled
 ==> Restarting deployments to pick up sidecar injection

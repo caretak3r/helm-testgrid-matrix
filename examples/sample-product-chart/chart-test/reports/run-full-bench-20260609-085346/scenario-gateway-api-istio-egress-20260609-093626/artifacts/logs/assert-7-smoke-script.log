@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-gateway-api-egress.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-gateway-api-egress.sh (RELEASE=sample NAMESPACE=sample)
 ==> Verifying egress gateway pod is Ready (3m max)
 PASS: egress gateway pod Ready
 ==> Verifying ServiceEntry is registered in namespace sample

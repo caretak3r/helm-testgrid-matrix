@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_ROOT="~/Documents/helm-testgrid-matrix"
+REPO_ROOT="$HOME/Documents/helm-testgrid-matrix"
 TESTGRID_DIR="$REPO_ROOT/engine/testgrid"
 
 log() { printf '[init] %s\n' "$*"; }

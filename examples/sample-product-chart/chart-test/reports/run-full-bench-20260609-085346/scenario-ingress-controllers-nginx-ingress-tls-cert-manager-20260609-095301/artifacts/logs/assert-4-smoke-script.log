@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/nginx-tls-cert-manager.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/nginx-tls-cert-manager.sh (RELEASE=sample NAMESPACE=sample)
 ==> Waiting for cert-manager pods Ready (3m max)
 pod/cert-manager-c69c859c4-57gdp condition met
 pod/cert-manager-cainjector-d6d64f75f-t2qrw condition met

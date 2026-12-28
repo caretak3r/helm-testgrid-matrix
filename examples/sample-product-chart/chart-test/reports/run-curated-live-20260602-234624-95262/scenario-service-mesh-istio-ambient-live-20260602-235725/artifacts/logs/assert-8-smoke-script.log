@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-ambient-live.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-ambient-live.sh (RELEASE=sample NAMESPACE=sample)
 ==> VAL-MSH-005: Verifying ztunnel DaemonSet pods are Ready
   ✓ ztunnel DaemonSet found: daemonset.apps/ztunnel
   ✓ 1 ztunnel pod(s) Ready

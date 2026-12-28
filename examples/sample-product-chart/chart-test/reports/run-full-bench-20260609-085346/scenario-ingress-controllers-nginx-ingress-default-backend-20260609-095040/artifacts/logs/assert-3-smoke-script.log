@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/nginx-default-backend.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/nginx-default-backend.sh (RELEASE=sample NAMESPACE=sample)
 ==> Waiting for nginx controller pod Ready (3m max)
 pod/ingress-nginx-controller-765bc57f9-krqz2 condition met
 PASS: nginx controller pod Ready

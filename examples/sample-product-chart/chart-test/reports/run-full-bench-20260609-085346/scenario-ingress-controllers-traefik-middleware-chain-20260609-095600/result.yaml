@@ -1,6 +1,6 @@
 scenario_id: ingress-controllers-traefik-middleware-chain
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/networking/ingress-controllers-traefik-middleware-chain.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/networking/ingress-controllers-traefik-middleware-chain.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T13:56:00Z
 provider: kind
 asserts:
@@ -50,4 +50,4 @@ asserts:
       PASS: Traefik middleware chain integration verified
 status: PASS
 finished_at: 2026-06-09T13:56:47Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-ingress-controllers-traefik-middleware-chain-20260609-095600/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-ingress-controllers-traefik-middleware-chain-20260609-095600/artifacts/logs

@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/opa-gatekeeper-resource-limits.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/opa-gatekeeper-resource-limits.sh (RELEASE=sample NAMESPACE=sample)
 === OPA Gatekeeper: Resource Limits ===
 ==> Phase 0: Wait for gatekeeper controller pods Ready
 pod/gatekeeper-controller-manager-64bbbfbdbb-68frj condition met
@@ -17,7 +17,7 @@ PASS: CRD k8scontainerlimits.constraints.gatekeeper.sh Established=True
 k8scontainerlimits.constraints.gatekeeper.sh/require-container-limits created
 PASS: K8sContainerLimits constraint applied
 ==> Phase 2a: Deployment without resources.limits
-Error from server (Forbidden): error when creating "/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-deploy-noncompliant-limits.yaml": admission webhook "validation.gatekeeper.sh" denied the request: [require-container-limits] Container 'app' missing cpu limit
+Error from server (Forbidden): error when creating "~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-deploy-noncompliant-limits.yaml": admission webhook "validation.gatekeeper.sh" denied the request: [require-container-limits] Container 'app' missing cpu limit
 [require-container-limits] Container 'app' missing memory limit
 PASS: Deployment without limits rejected with K8sContainerLimits message
 ==> Phase 2b: Compliant Deployment with resources.limits

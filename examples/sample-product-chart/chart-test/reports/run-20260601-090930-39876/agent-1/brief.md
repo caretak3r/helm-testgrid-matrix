@@ -2,14 +2,14 @@
 
 You are executor 1 of 2 in a `chart-test-swarm` run.
 
-- **Project:**    `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart`
+- **Project:**    `~/Documents/chart-test-swarm/examples/sample-product-chart`
 - **Run dir:**    `reports/run-20260601-090930-39876/`
 - **Your dir:**   `reports/run-20260601-090930-39876/agent-1/`
 
 ## Your assigned scenarios
 
 - **`certificates-cert-manager-self-signed-ca`** — cert-manager self-signed CA issuer
-  - scenario: `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/certificates-cert-manager-self-signed-ca.yaml`
+  - scenario: `~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/certificates-cert-manager-self-signed-ca.yaml`
   - desc: Installs cert-manager, creates a self-signed ClusterIssuer, issues a Certificate for the product Service FQDN, and verifies HTTPS serving with --cacert.
 
 

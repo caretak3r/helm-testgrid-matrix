@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/traefik-ingress.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/traefik-ingress.sh (RELEASE=sample NAMESPACE=sample)
 ==> Waiting for Traefik pod Ready (3m max)
 pod/traefik-77657478fd-k72h5 condition met
 PASS: Traefik pod Ready

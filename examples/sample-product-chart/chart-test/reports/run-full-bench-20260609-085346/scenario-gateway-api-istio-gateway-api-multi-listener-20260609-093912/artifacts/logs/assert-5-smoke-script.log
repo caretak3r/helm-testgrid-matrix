@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-gateway-api-multi-listener.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-gateway-api-multi-listener.sh (RELEASE=sample NAMESPACE=sample)
 ==> Generating self-signed TLS cert for Gateway
 ==> Creating TLS Secret with generated cert (before Gateway)
 secret/gateway-tls-cert created

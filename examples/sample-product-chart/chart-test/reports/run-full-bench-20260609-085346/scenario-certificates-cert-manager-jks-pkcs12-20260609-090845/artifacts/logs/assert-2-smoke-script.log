@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cert-manager-jks-pkcs12.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cert-manager-jks-pkcs12.sh (RELEASE=sample NAMESPACE=sample)
 ==> Waiting for Certificate 'sample-jks-tls' Ready (3m max)
 certificate.cert-manager.io/sample-jks-tls condition met
 PASS: Certificate Ready=True

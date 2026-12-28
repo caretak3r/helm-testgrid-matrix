@@ -1,6 +1,6 @@
 scenario_id: ingress-controllers-contour-rate-limit
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/networking/ingress-controllers-contour-rate-limit.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/networking/ingress-controllers-contour-rate-limit.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T13:42:03Z
 provider: kind
 asserts:
@@ -52,4 +52,4 @@ asserts:
       PASS: Contour rate limit integration verified
 status: PASS
 finished_at: 2026-06-09T13:43:48Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-ingress-controllers-contour-rate-limit-20260609-094202/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-ingress-controllers-contour-rate-limit-20260609-094202/artifacts/logs

@@ -1,6 +1,6 @@
 scenario_id: envoy-gateway
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/gateway-api/envoy-gateway.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/gateway-api/envoy-gateway.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T13:23:00Z
 provider: kind
 asserts:
@@ -32,4 +32,4 @@ asserts:
       sample-7dcd986bd4-g7k6k   1/1     Running   0          3s
 status: PASS
 finished_at: 2026-06-09T13:23:50Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-envoy-gateway-20260609-092300/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-envoy-gateway-20260609-092300/artifacts/logs

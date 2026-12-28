@@ -1,4 +1,4 @@
-==> PROJECT_DIR=/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+==> PROJECT_DIR=~/Documents/chart-test-swarm/examples/sample-product-chart
 ==> Applying 4 preinstall item(s)
 
 ==> [1/4] kind=helm

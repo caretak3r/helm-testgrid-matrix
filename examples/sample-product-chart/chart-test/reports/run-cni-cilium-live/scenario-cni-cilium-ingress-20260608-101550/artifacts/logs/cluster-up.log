@@ -37,7 +37,7 @@ Hang tight while we grab the latest from your chart repositories...
 ...Successfully got an update from the "cilium" chart repository
 Update Complete. ⎈Happy Helming!⎈
 ==> Installing Cilium CNI (version=1.19.4, kubeProxyReplacement=true)
-==> Using Cilium values file: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/cni/cilium-ingress-values.yaml
+==> Using Cilium values file: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/cni/cilium-ingress-values.yaml
 Release "cilium" does not exist. Installing it now.
 NAME: cilium
 LAST DEPLOYED: Mon Jun  8 10:16:14 2026

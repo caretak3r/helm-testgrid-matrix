@@ -1,6 +1,6 @@
 scenario_id: imagepullsecrets-on
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/capability/imagepullsecrets-on.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/capability/imagepullsecrets-on.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T12:56:42Z
 provider: kind
 asserts:
@@ -11,4 +11,4 @@ asserts:
       FAIL: 1 imagePullSecrets check(s) failed across 1 workload(s) (no ServiceAccount rendered — documented gap)
 status: FAIL
 finished_at: 2026-06-09T12:57:13Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-imagepullsecrets-on-20260609-085642/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-imagepullsecrets-on-20260609-085642/artifacts/logs

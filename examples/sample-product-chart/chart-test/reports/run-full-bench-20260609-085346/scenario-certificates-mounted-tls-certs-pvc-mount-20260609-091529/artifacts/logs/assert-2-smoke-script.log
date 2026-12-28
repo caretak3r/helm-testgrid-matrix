@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/mounted-tls-pvc-mount.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/mounted-tls-pvc-mount.sh (RELEASE=sample NAMESPACE=sample)
 ==> Checking PVC 'mounted-tls-pvc' exists
 OK: PVC is Bound
 ==> Verifying pod has PVC-backed tls volume

@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/mounted-tls-csi-secret-store.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/mounted-tls-csi-secret-store.sh (RELEASE=sample NAMESPACE=sample)
 ==> [1/5] Checking CSI driver daemonset
 PASS: CSI secrets-store driver daemonset (daemonset.apps/csi-secrets-store-secrets-store-csi-driver) ready=1
 ==> [2/5] Checking SecretProviderClass

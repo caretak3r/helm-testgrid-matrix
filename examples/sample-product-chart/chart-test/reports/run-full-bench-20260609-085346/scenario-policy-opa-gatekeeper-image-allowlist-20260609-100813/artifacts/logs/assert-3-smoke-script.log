@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/opa-gatekeeper-image-allowlist.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/opa-gatekeeper-image-allowlist.sh (RELEASE=sample NAMESPACE=sample)
 === OPA Gatekeeper: Image Allowlist ===
 ==> Phase 0: Wait for gatekeeper controller pods Ready
 pod/gatekeeper-controller-manager-64bbbfbdbb-ddfgw condition met
@@ -17,7 +17,7 @@ PASS: CRD k8sallowedrepos.constraints.gatekeeper.sh Established=True
 k8sallowedrepos.constraints.gatekeeper.sh/require-approved-registry created
 PASS: K8sAllowedRepos constraint applied
 ==> Phase 2a: Non-allowlisted image Deployment (docker.io/library/redis)
-Error from server (Forbidden): error when creating "/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-deploy-noncompliant-image.yaml": admission webhook "validation.gatekeeper.sh" denied the request: [require-approved-registry] Container 'app' uses disallowed registry: 'docker.io/library/redis:7-alpine'
+Error from server (Forbidden): error when creating "~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-deploy-noncompliant-image.yaml": admission webhook "validation.gatekeeper.sh" denied the request: [require-approved-registry] Container 'app' uses disallowed registry: 'docker.io/library/redis:7-alpine'
 PASS: non-allowlisted image Deployment rejected (disallowed registry)
 ==> Phase 2b: Allowlisted image Deployment (nginx)
 deployment.apps/test-allowlisted-image created (server dry run)

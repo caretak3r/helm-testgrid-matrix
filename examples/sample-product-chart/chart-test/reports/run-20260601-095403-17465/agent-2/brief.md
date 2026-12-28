@@ -2,7 +2,7 @@
 
 You are executor 2 of 2 in a `chart-test-swarm` run.
 
-- **Project:**    `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart`
+- **Project:**    `~/Documents/chart-test-swarm/examples/sample-product-chart`
 - **Run dir:**    `reports/run-20260601-095403-17465/`
 - **Your dir:**   `reports/run-20260601-095403-17465/agent-2/`
 

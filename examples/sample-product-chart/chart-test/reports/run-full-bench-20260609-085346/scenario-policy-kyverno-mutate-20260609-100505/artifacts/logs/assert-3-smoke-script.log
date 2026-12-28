@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kyverno-mutate.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kyverno-mutate.sh (RELEASE=sample NAMESPACE=sample)
 === Kyverno: Mutate (add-managed-by-annotation) ===
 ==> Phase 0: Wait for kyverno admission controller pods Ready
 pod/kyverno-admission-controller-6c47f7875-gwqtn condition met

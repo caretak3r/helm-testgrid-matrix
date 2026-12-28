@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-ingress-gateway-jwt.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/istio-ingress-gateway-jwt.sh (RELEASE=sample NAMESPACE=sample)
 ==> Generating ephemeral RSA 2048-bit JWT signing key
 ==> JWT key generated at: /var/folders/10/9lylcxg10rd17gqmylhpw3740000gn/T/tmp.d3TU3Q7K1c/jwt-key.pem
 ==> Creating Istio Gateway + VirtualService

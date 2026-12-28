@@ -1,6 +1,6 @@
 scenario_id: customer-b-gatekeeper
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/policy/customer-b-gatekeeper.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/policy/customer-b-gatekeeper.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T14:01:05Z
 provider: kind
 asserts:
@@ -19,4 +19,4 @@ asserts:
       sample-7dcd986bd4-g8sqf   1/1     Running   0          3s
 status: PASS
 finished_at: 2026-06-09T14:01:56Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-customer-b-gatekeeper-20260609-100105/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-customer-b-gatekeeper-20260609-100105/artifacts/logs

@@ -6,7 +6,7 @@ cluster_provider: kind
 k8s_version: ""
 project:
   name: sample-product-chart
-  dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+  dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 chart:
   name: sample-product
   version: 0.1.0

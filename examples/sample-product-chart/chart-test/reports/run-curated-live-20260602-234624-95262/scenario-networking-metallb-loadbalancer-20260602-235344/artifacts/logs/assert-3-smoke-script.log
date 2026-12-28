@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/metallb-loadbalancer.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/metallb-loadbalancer.sh (RELEASE=sample NAMESPACE=sample)
 ==> Detecting kind Docker bridge subnet for IP pool
 Kind bridge subnet: 172.20.0.0/16
 Subnet prefix: 172.20

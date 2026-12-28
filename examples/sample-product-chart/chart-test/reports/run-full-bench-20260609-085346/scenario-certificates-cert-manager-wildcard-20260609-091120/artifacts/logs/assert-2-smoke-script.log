@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cert-manager-wildcard.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cert-manager-wildcard.sh (RELEASE=sample NAMESPACE=sample)
 ==> Waiting for Certificate 'sample-wildcard-tls' Ready (3m max)
 certificate.cert-manager.io/sample-wildcard-tls condition met
 PASS: Certificate Ready=True

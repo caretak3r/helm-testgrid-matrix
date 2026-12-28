@@ -1,6 +1,6 @@
 scenario_id: scheduling-off
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/capability/scheduling-off.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/capability/scheduling-off.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-09T13:04:04Z
 provider: kind
 asserts:
@@ -10,4 +10,4 @@ asserts:
       PASS: no scheduling fields present on 1 workload(s)
 status: PASS
 finished_at: 2026-06-09T13:04:33Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-scheduling-off-20260609-090403/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-full-bench-20260609-085346/scenario-scheduling-off-20260609-090403/artifacts/logs

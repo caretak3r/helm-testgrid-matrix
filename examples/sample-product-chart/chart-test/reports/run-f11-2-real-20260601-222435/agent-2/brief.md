@@ -2,14 +2,14 @@
 
 You are executor 2 of 2 in a `chart-test-swarm` run.
 
-- **Project:**    `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart`
+- **Project:**    `~/Documents/chart-test-swarm/examples/sample-product-chart`
 - **Run dir:**    `reports/run-f11-2-real-20260601-222435/`
 - **Your dir:**   `reports/run-f11-2-real-20260601-222435/agent-2/`
 
 ## Your assigned scenarios
 
 - **`subchart-postgres-internal`** — Internal postgres subchart enabled
-  - scenario: `/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/subchart-postgres-internal.yaml`
+  - scenario: `~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/subchart-postgres-internal.yaml`
   - desc: Product chart bundles postgres via subchart; verify both come up together.
 
 

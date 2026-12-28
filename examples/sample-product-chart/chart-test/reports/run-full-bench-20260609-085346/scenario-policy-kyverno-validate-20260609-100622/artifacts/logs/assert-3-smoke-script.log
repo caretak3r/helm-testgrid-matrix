@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kyverno-validate.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/kyverno-validate.sh (RELEASE=sample NAMESPACE=sample)
 === Kyverno: Validate (require-app-label) ===
 ==> Phase 0: Wait for kyverno admission controller pods Ready
 pod/kyverno-admission-controller-6c47f7875-kmqpl condition met
@@ -14,7 +14,7 @@ clusterpolicy.kyverno.io/require-app-label condition met
 PASS: ClusterPolicy require-app-label Ready=True
 ==> Wait for webhook sync (8s)
 ==> Phase 2a: Non-compliant Deployment (missing app.kubernetes.io/name label)
-Error from server: error when creating "/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-deploy-noncompliant-kyverno.yaml": admission webhook "validate.kyverno.svc-fail" denied the request: 
+Error from server: error when creating "~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-deploy-noncompliant-kyverno.yaml": admission webhook "validate.kyverno.svc-fail" denied the request: 
 
 resource Deployment/default/test-noncompliant-kyverno was blocked due to the following policies 
 

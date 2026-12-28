@@ -1,4 +1,4 @@
-exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/opa-gatekeeper-sync-config.sh (RELEASE=sample NAMESPACE=sample)
+exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/opa-gatekeeper-sync-config.sh (RELEASE=sample NAMESPACE=sample)
 === OPA Gatekeeper: Sync Config ===
 ==> Phase 0: Wait for gatekeeper controller pods Ready
 pod/gatekeeper-controller-manager-64bbbfbdbb-5hqnl condition met

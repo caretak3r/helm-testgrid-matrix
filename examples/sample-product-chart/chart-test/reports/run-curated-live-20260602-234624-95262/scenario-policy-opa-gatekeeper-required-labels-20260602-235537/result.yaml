@@ -1,6 +1,6 @@
 scenario_id: policy-opa-gatekeeper-required-labels
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/policy/policy-opa-gatekeeper-required-labels.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/policy/policy-opa-gatekeeper-required-labels.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-03T03:55:37Z
 provider: kind
 asserts:
@@ -44,7 +44,7 @@ asserts:
     notes: |
       PASS: compliant Deployment accepted
       ==> Phase 3a: Non-compliant Ingress (missing app.kubernetes.io/name)
-      Error from server (Forbidden): error when creating "/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-ingress-noncompliant.yaml": admission webhook "validation.gatekeeper.sh" denied the request: [require-app-name-label] Missing required label(s): {"app.kubernetes.io/name"}
+      Error from server (Forbidden): error when creating "~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-ingress-noncompliant.yaml": admission webhook "validation.gatekeeper.sh" denied the request: [require-app-name-label] Missing required label(s): {"app.kubernetes.io/name"}
       PASS: non-compliant Ingress rejected (missing required label)
       ==> Phase 3b: Compliant Ingress (has app.kubernetes.io/name)
       ingress.networking.k8s.io/test-compliant-ingress created
@@ -59,7 +59,7 @@ asserts:
       pod/gatekeeper-controller-manager-64bbbfbdbb-xn75d condition met
       PASS: gatekeeper controller scaled to 0
       Attempting kubectl apply with webhook unavailable...
-      Error from server (InternalError): error when creating "/Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-deploy-compliant.yaml": Internal error occurred: failed calling webhook "validation.gatekeeper.sh": failed to call webhook: Post "https://gatekeeper-webhook-service.gatekeeper-system.svc:443/v1/admit?timeout=3s": dial tcp 10.96.91.237:443: connect: connection refused
+      Error from server (InternalError): error when creating "~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/fixtures/policy/test-deploy-compliant.yaml": Internal error occurred: failed calling webhook "validation.gatekeeper.sh": failed to call webhook: Post "https://gatekeeper-webhook-service.gatekeeper-system.svc:443/v1/admit?timeout=3s": dial tcp 10.96.91.237:443: connect: connection refused
       PASS: admission correctly blocked during webhook outage (Fail policy)
       Restoring gatekeeper-controller-manager to 3 in gatekeeper-system...
       deployment.apps/gatekeeper-controller-manager scaled

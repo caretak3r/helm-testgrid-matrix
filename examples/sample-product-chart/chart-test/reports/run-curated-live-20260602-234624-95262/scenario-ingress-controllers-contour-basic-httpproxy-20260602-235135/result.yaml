@@ -1,6 +1,6 @@
 scenario_id: ingress-controllers-contour-basic-httpproxy
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/networking/ingress-controllers-contour-basic-httpproxy.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/networking/ingress-controllers-contour-basic-httpproxy.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-03T03:51:35Z
 provider: kind
 asserts:
@@ -30,7 +30,7 @@ asserts:
   - type: smoke-script
     status: FAIL
     notes: |
-      exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/contour-basic.sh (RELEASE=sample NAMESPACE=sample)
+      exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/contour-basic.sh (RELEASE=sample NAMESPACE=sample)
       ==> Waiting for envoy pod Ready (3m max)
       pod/contour-envoy-vxvcj condition met
       PASS: envoy pod Ready

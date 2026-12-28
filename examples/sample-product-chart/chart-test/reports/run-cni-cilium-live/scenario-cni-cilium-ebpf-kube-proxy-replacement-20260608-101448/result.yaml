@@ -1,6 +1,6 @@
 scenario_id: cni-cilium-ebpf-kube-proxy-replacement
-scenario_path: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/cni/cni-cilium-ebpf-kube-proxy-replacement.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+scenario_path: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/scenarios/cni/cni-cilium-ebpf-kube-proxy-replacement.yaml
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-08T14:14:49Z
 provider: kind
 asserts:
@@ -20,7 +20,7 @@ asserts:
   - type: smoke-script
     status: PASS
     notes: |
-      exec: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cni/cilium-ebpf.sh (RELEASE=sample NAMESPACE=sample)
+      exec: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/assertions/cni/cilium-ebpf.sh (RELEASE=sample NAMESPACE=sample)
       ==> Waiting for Cilium daemonset rollout (5m max)
       daemon set "cilium" successfully rolled out
       PASS: Cilium daemonset rolled out
@@ -40,4 +40,4 @@ asserts:
       PASS: Cilium eBPF kube-proxy replacement verified
 status: PASS
 finished_at: 2026-06-08T14:15:49Z
-log_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-cni-cilium-live/scenario-cni-cilium-ebpf-kube-proxy-replacement-20260608-101448/artifacts/logs
+log_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart/chart-test/reports/run-cni-cilium-live/scenario-cni-cilium-ebpf-kube-proxy-replacement-20260608-101448/artifacts/logs

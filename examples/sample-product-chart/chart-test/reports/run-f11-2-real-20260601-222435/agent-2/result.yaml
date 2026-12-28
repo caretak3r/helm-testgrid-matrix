@@ -1,6 +1,6 @@
 scenario_id: subchart-postgres-internal
 scenario_path: examples/sample-product-chart/chart-test/scenarios/subchart-postgres-internal.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-02T02:28:14Z
 provider: kind
 asserts:

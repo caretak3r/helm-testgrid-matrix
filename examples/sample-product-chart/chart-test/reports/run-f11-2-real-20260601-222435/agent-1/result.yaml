@@ -1,6 +1,6 @@
 scenario_id: minimal
 scenario_path: examples/sample-product-chart/chart-test/scenarios/minimal.yaml
-project_dir: /Users/rohit/Documents/chart-test-swarm/examples/sample-product-chart
+project_dir: ~/Documents/chart-test-swarm/examples/sample-product-chart
 started_at: 2026-06-02T02:26:50Z
 provider: kind
 asserts:

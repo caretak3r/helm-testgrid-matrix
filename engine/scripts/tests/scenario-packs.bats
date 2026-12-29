@@ -96,3 +96,93 @@ EOF
     yq -i "del(.$axis)" "$SCENARIO"
   done
 }
+
+# Layouts differ in where resolve_project_dir lands: PROJECT_DIR is the project
+# (configured, flat) or its chart-test/ directory (unconfigured nested).
+layout() {
+  P="$BATS_TEST_TMPDIR/proj"
+  local pack="$P/chart-test/packs/configurations/g/p"
+  mkdir -p "$pack/fixtures"
+  cat > "$pack/pack.yaml" <<'EOF2'
+preinstall: []
+intents: {}
+min_depth: L3
+enforcement: true
+asserts:
+  - {type: pods-ready, namespace: $product}
+  - {type: smoke-script, path: fixtures/check.sh}
+  - type: policy-denies-violation
+    namespace: $product
+    policy_name: restrict
+    policy_type: kyverno
+    violating_fixture: fixtures/bad.yaml
+    compliant_fixture: fixtures/ok.yaml
+EOF2
+  printf '#!/bin/sh\nexit 0\n' > "$pack/fixtures/check.sh"
+  chmod +x "$pack/fixtures/check.sh"
+  echo '{}' | tee "$pack/fixtures/bad.yaml" > "$pack/fixtures/ok.yaml"
+  case "$1" in
+    configured) touch "$P/helm-testgrid-matrix.yaml"; SCEN="$P/chart-test/scenarios/g/x.yaml"; WANT="$P" ;;
+    flat) SCEN="$P/chart-test/scenarios/x.yaml"; WANT="$P" ;;
+    nested) SCEN="$P/chart-test/scenarios/g/x.yaml"; WANT="$P/chart-test" ;;
+  esac
+  mkdir -p "$(dirname "$SCEN")" "$WANT/chart"
+  printf 'apiVersion: v2\nname: c\nversion: 0.1.0\n' > "$WANT/chart/Chart.yaml"
+  cat > "$SCEN" <<'EOF2'
+id: x
+cluster: {provider: kind}
+product: {chart: ./chart, release: app, namespace: app}
+configurations: [{ref: g/p}]
+asserts: [{type: pods-ready, namespace: app}]
+EOF2
+  # Succeeding stubs: apply-scenario.sh then runs to the end with no cluster.
+  mkdir -p "$P/bin"
+  for tool in helm kubectl kind docker; do
+    printf '#!/bin/sh\nexit 0\n' > "$P/bin/$tool"
+    chmod +x "$P/bin/$tool"
+  done
+  export PATH="$P/bin:$PATH" REPORTS_DIR="$BATS_TEST_TMPDIR/reports"
+  unset PROJECT_DIR CTS_REQUIRE_FRESH
+}
+
+@test "pack assertion paths resolve under the runner's PROJECT_DIR in every layout" {
+  for l in configured flat nested; do
+    rm -rf "$BATS_TEST_TMPDIR/proj"
+    layout "$l"
+    plan=$(ENGINE_DIR="$SCRIPTS/.." bash -c '. "$1/lib/scenario-packs.sh"; scenario_pack_plan "$2" "$3"' _ "$SCRIPTS" "$SCEN" "$WANT")
+    n=0
+    while read -r path; do
+      [ -f "$WANT/$path" ] || { echo "$l: $WANT/$path missing"; return 1; }
+      n=$((n + 1))
+    done < <(jq -r '.scenario.asserts[] | .path, .violating_fixture, .compliant_fixture | select(. != null)' <<< "$plan")
+    [ "$n" -eq 3 ]
+    run bash "$SCRIPTS/apply-scenario.sh" "$SCEN"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"==> PROJECT_DIR=$WANT"$'\n'* ]]
+  done
+}
+
+@test "a missing pack assertion file stops run and apply, naming the path" {
+  layout nested
+  cat > "$P/bin/uv" <<'EOF2'
+#!/bin/sh
+cat <<'JSON'
+{"scenario": {"id": "x", "cluster": {"provider": "kind"},
+ "product": {"chart": "./chart", "release": "app", "namespace": "app"},
+ "asserts": [{"type": "smoke-script", "path": "chart-test/gone.sh"},
+             {"type": "policy-denies-violation", "violating_fixture": "gone.yaml", "compliant_fixture": "ok.yaml"}]},
+ "assertion_packs": ["configurations/g/p", "configurations/g/p"]}
+JSON
+EOF2
+  chmod +x "$P/bin/uv"
+  for script in run-scenario apply-scenario; do
+    run bash "$SCRIPTS/$script.sh" "$SCEN"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"asserts[0].path not found: $WANT/chart-test/gone.sh"* ]]
+  done
+  # An existing first file does not hide a missing second one.
+  touch "$WANT/chart-test/gone.sh" 2>/dev/null || { mkdir -p "$WANT/chart-test"; touch "$WANT/chart-test/gone.sh"; }
+  run bash "$SCRIPTS/apply-scenario.sh" "$SCEN"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"asserts[1].violating_fixture not found: $WANT/gone.yaml"* ]]
+}

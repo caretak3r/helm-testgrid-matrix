@@ -4,6 +4,8 @@ import os
 from html.parser import HTMLParser
 from pathlib import Path
 
+import pytest
+
 from testgrid.collect import Assertion, Run, Scenario
 from testgrid.render import render_run
 
@@ -126,3 +128,25 @@ def test_missing_evidence_and_empty_runs_offer_next_steps(tmp_path: Path) -> Non
     html = render_run(run, tmp_path).read_text()
     assert "0 scenarios in this run" in html and "Choose another run" in html
     assert 'data-filter="' not in html
+
+
+@pytest.mark.parametrize("notes", [False, True], ids=["no-notes", "notes"])
+@pytest.mark.parametrize("stage", ["", "install"], ids=["no-stage", "stage"])
+@pytest.mark.parametrize("failed_assert", [False, True], ids=["no-assert", "failed-assert"])
+def test_no_cause_line_never_contradicts_recorded_causes(
+    tmp_path: Path, notes: bool, stage: str, failed_assert: bool
+) -> None:
+    scenario = Scenario(
+        id="probe",
+        status="FAIL",
+        fail_stage=stage,
+        fail_msg="connection refused" if notes else "",
+        asserts=[Assertion(type="smoke", name="check_http", status="FAIL")]
+        if failed_assert
+        else [],
+    )
+    html = render_run(Run(run_id="sample", scenarios=[scenario]), tmp_path).read_text()
+    card = html.split('<details id="probe"', 1)[1]
+    nothing_recorded = not (notes or stage or failed_assert)
+    assert ("No cause was recorded" in html) == nothing_recorded
+    assert ("Failure causes" in card) == bool(stage or failed_assert)

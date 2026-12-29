@@ -38,6 +38,7 @@ EOF
 case "$*" in
   *"get -f -"* )
     echo "read $*" >> "$CALLS"
+    [ -z "$READ_SLEEP" ] || exec sleep "$READ_SLEEP"
     cat > "$CALLS.stdin"
     cat "$LIVE"
     exit "${READ_RC:-0}" ;;
@@ -172,6 +173,26 @@ EOF
   export READ_RC=1
   run_drift
   yq -e '.status == "unavailable" and .reason == "live-read-failed"' "$DRIFT"
+}
+
+@test "a live read over the time limit stops, reports a time-limit reason and keeps the scenario verdict" {
+  export READ_SLEEP=30 CTS_RENDER_DRIFT_TIMEOUT=1
+  local start=$SECONDS
+  run_drift
+  [ $((SECONDS - start)) -lt 15 ]
+  [ "$(yq -o=json -I0 '.' "$DRIFT")" = '{"status":"unavailable","reason":"live-read-timeout"}' ]
+  grep -q -- '--request-timeout=1s' "$CALLS"
+}
+
+@test "a bad time limit falls back to the 120 second default" {
+  local value
+  for value in 0 abc -3 1.5 ''; do
+    export CTS_RENDER_DRIFT_TIMEOUT="$value"
+    rm -rf "$REPORTS_DIR" "$CALLS"
+    run_drift
+    yq -e '.status == "match"' "$DRIFT"
+    grep -q -- '--request-timeout=10s' "$CALLS"
+  done
 }
 
 @test "malformed live data cannot become a clean comparison" {

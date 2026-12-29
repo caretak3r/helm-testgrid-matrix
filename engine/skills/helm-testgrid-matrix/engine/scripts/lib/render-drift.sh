@@ -59,19 +59,49 @@ _render_diff() {
     {status:(if $diff == [] then "match" else "drift" end), rendered:(.[0]|length), differences:$diff}'
 }
 
+# Read the live objects from stdin identities. One kubectl call makes one
+# request per object, so --request-timeout alone gives no total limit. Run
+# kubectl in the background and stop it at the deadline; return 124 then.
+# kubectl_ctx is a function that a background kill cannot reach, so call kubectl.
+_drift_live_read() {
+  local limit=$1 per=10 out pid rc
+  local deadline=$((SECONDS + limit + 1)) # SECONDS has 1 s steps: stop after limit to limit+1 s
+  ((limit < per)) && per=$limit
+  out=$(mktemp) || return 1
+  kubectl --context "$KUBE_CONTEXT" get -f - -o json --ignore-not-found \
+    "--request-timeout=${per}s" <&0 > "$out" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      rm -f "$out"
+      return 124
+    fi
+    sleep 0.1
+  done
+  wait "$pid" && rc=0 || rc=$?
+  ((rc == 0)) && cat "$out"
+  rm -f "$out"
+  return "$rc"
+}
+
 # Read only named resources. Supply the default namespace on each reference
 # because a global -n would reject charts with explicit sibling namespaces.
+# CTS_RENDER_DRIFT_TIMEOUT (seconds, default 120) limits the whole live read.
 capture_render_drift() {
-  local ns=$1 out=$2 reason=$3 rendered live report
+  local ns=$1 out=$2 reason=$3 rendered live report live_rc
+  local limit=${CTS_RENDER_DRIFT_TIMEOUT:-120}
+  [[ $limit =~ ^[1-9][0-9]{0,5}$ ]] || limit=120
   if [[ -z $reason ]]; then
     if ! rendered=$(yq -o=json -I0 'select(. != null)' - | _drift_objects render "$ns"); then
       reason="invalid-render"
     elif [[ $rendered == '{}' ]]; then
       reason="no-resources"
-    elif ! live=$(jq -c --arg ns "$ns" '.[] | {apiVersion,kind,
+    elif live=$(jq -c --arg ns "$ns" '.[] | {apiVersion,kind,
         metadata:{name:.metadata.name, namespace:(.metadata.namespace // $ns)}}' <<< "$rendered" |
-        kubectl_ctx get -f - -o json --ignore-not-found --request-timeout=10s); then
-      reason="live-read-failed"
+        _drift_live_read "$limit"); live_rc=$?; ((live_rc != 0)); then
+      if ((live_rc == 124)); then reason="live-read-timeout"; else reason="live-read-failed"; fi
     elif ! live=$(_drift_objects live "$ns" <<< "$live"); then
       reason="invalid-live-data"
     elif ! report=$(printf '%s\n%s\n' "$rendered" "$live" | _render_diff "$ns" | yq -p=json -o=yaml -P '.'); then

@@ -139,9 +139,9 @@ _INGRESS_VALUES = "ingress: {enabled: false}\ntls: false\nglobal: {enabled: fals
 @pytest.mark.parametrize(
     "template",
     [
-        "{{- if and .Values.ingress.enabled .Values.tls }}\n" + _INGRESS + "{{- end }}\n",
-        "{{- if or .Values.ingress.enabled .Values.tls }}\n" + _INGRESS + "{{- end }}\n",
-        "{{- if or .Values.tls .Values.ingress.enabled }}\n" + _INGRESS + "{{- end }}\n",
+        "{{- if and .Values.ingress.enabled (not .Values.tls) }}\n" + _INGRESS + "{{- end }}\n",
+        '{{- if and .Values.ingress.enabled (eq .Values.tls "x") }}\n' + _INGRESS + "{{- end }}\n",
+        "{{- if and .Values.ingress.enabled .Values.tls | not }}\n" + _INGRESS + "{{- end }}\n",
         "{{- if .Values.ingress.enabled }}\nx: y\n{{- else }}\n" + _INGRESS + "{{- end }}\n",
         "{{- if .Values.ingress.enabled }}\n{{- else }}\n" + _INGRESS + "{{- end }}\n",
         "{{- if .Values.ingress.enabled }}\n{{- else if .Values.tls }}\n"
@@ -163,9 +163,9 @@ _INGRESS_VALUES = "ingress: {enabled: false}\ntls: false\nglobal: {enabled: fals
         "{{- if .Values.ingress.enabled }}\n# {{- else }}\n" + _INGRESS + "{{- end }}\n",
     ],
     ids=[
-        "and",
-        "or",
-        "or-second",
+        "and-not",
+        "and-eq",
+        "and-piped",
         "else",
         "empty-then",
         "else-if",
@@ -197,6 +197,77 @@ def test_direct_gate_maps_the_enable_switch(tmp_path: Path, gate: str) -> None:
     _init(tmp_path)
     draft = yaml.safe_load((tmp_path / MAP).read_text())
     assert draft["intents"]["ingress.enable"] == {"path": "ingress.enabled", "value": True}
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "and .Values.ingress.enabled .Values.tls",
+        "and .Values.tls .Values.ingress.enabled",
+        "or .Values.ingress.enabled .Values.tls",
+        "or .Values.tls .Values.ingress.enabled",
+        "and $.Values.ingress.enabled $.Values.tls",
+    ],
+    ids=["and", "and-second", "or", "or-second", "and-root"],
+)
+def test_and_or_gate_maps_every_operand_switch(tmp_path: Path, condition: str) -> None:
+    _chart(
+        tmp_path,
+        _INGRESS_VALUES,
+        "{{- if " + condition + " }}\n" + _INGRESS + "{{- end }}\n",
+    )
+    _init(tmp_path)
+    draft = yaml.safe_load((tmp_path / MAP).read_text())
+    assert draft["intents"]["ingress.enable"] == {"path": "ingress.enabled", "value": True}
+
+
+def test_and_gate_of_the_sample_chart_maps_rbac_create(tmp_path: Path) -> None:
+    _chart(
+        tmp_path,
+        "serviceAccount: {create: false}\nrbac: {create: false}\n",
+        "{{- if and .Values.serviceAccount.create .Values.rbac.create }}\nkind: Role\n{{- end }}\n",
+    )
+    _init(tmp_path)
+    draft = yaml.safe_load((tmp_path / MAP).read_text())
+    assert draft["intents"]["rbac.create"] == {"path": "rbac.create", "value": True}
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "readinessProbe: {{- toYaml .Values.readinessProbe | nindent 12 }}\n",
+        "{{- with .Values.readinessProbe }}\nreadinessProbe: {{- toYaml . }}\n{{- end }}\n",
+        'readinessProbe: {{ include "x" (dict "p" .Values.readinessProbe "c" .) }}\n',
+        "{{- range .Values.nodes }}\nreadinessProbe: {{ $.Values.readinessProbe }}\n{{- end }}\n",
+    ],
+    ids=["toYaml", "with", "dict-argument", "root-in-range"],
+)
+def test_probe_subtree_reference_inside_a_function_call_is_found(
+    tmp_path: Path, template: str
+) -> None:
+    _chart(tmp_path, "readinessProbe: {}\nnodes: []\n", "kind: Deployment\n" + template)
+    _init(tmp_path)
+    draft = yaml.safe_load((tmp_path / MAP).read_text())
+    assert draft["intents"]["probes.readiness"] == {"path": "readinessProbe"}
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        '{{ printf "see .Values.readinessProbe now" }}\n',
+        '{{ "x" | default "a .Values.readinessProbe b" }}\n',
+        "{{ `raw .Values.readinessProbe text` }}\n",
+        "{{/* .Values.readinessProbe */}}\n",
+        "{{- /* toYaml .Values.readinessProbe */ -}}\n",
+    ],
+    ids=["printf-string", "default-string", "raw-string", "comment", "trimmed-comment"],
+)
+def test_string_and_comment_are_not_references(tmp_path: Path, template: str) -> None:
+    _chart(tmp_path, "readinessProbe: {}\n", "kind: Deployment\n" + template)
+    _init(tmp_path)
+    draft = yaml.safe_load((tmp_path / MAP).read_text())
+    assert "probes.readiness" not in draft["intents"]
+    assert "probes.readiness" in {gap["intent"] for gap in draft["unsupported"]}
 
 
 def test_comment_without_an_action_keeps_the_direct_gate(tmp_path: Path) -> None:

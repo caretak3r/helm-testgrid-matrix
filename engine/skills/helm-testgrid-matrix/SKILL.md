@@ -73,7 +73,10 @@ gap instead of inventing an integration recipe.
   (more than one reason joins with `; `). A pack is `IMPOSSIBLE` when an intent
   it requests is `unsupported` or absent from the map. A pack that requests no
   intent is `POSSIBLE`. The report is read-only and also prints when `init`
-  changes nothing.
+  changes nothing. One `Source:` line above the pack lines names the map that
+  the report reads: `draft values map (drafted this run, not reviewed)` when
+  `init` wrote the map in this run, `reviewed values map` when the file
+  already existed.
 - `chart-test/matrix.yaml` (optional) expands with
   `helm-testgrid-matrix generate matrix` (`full`, `curated`; `pairwise` is
   rejected). Schema: `engine/templates/matrix.schema.json`.

@@ -12,7 +12,8 @@ from testgrid.intent_surfaces import INTENT_SURFACES
 _PATH = r"\$?\.Values\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)"
 _REF = re.compile(rf"(?<![\w.]){_PATH}(?=[\s|)]|$)")
 # A bool in an annotation, a negated condition or a comparison is not an enable switch.
-_GATE = re.compile(rf"(?:if|with)\s+{_PATH}")
+# `and`/`or` of bare references still is: each operand is one switch of the resource.
+_GATE = re.compile(rf"(?:with\s+{_PATH}|if\s+(?:{_PATH}|(?:and|or)(?:\s+{_PATH}){{2,}}))")
 _BLOCK = re.compile(r"(?:if|with|range|define|block|else|end)\b")
 _OPEN = re.compile(r"(?:if|with|range|define|block)\b")
 
@@ -52,7 +53,7 @@ def _references(chart: Path) -> dict[str, set[str]]:
                 continue
             blocks = [a for a in actions if a[0] < kind.start() and _BLOCK.match(a[1])]
             # An enable switch counts only as the one direct gate before `kind:`.
-            # Any else, end, outer block or and/or condition leaves the intent unresolved.
+            # Any else, end, outer block or non-reference operand leaves the intent unresolved.
             gate = (
                 blocks[0]
                 if not outer and len(blocks) == 1 and _GATE.fullmatch(blocks[0][1])

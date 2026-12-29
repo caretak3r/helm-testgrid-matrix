@@ -31,6 +31,12 @@ the values map marks an intent that the pack requests as `unsupported`, or does
 not list it. The reason is the one in the map. The report changes no file and
 prints again when `init` changes nothing.
 
+One `Source:` line above the pack lines names the map that the report reads.
+It says `draft values map (drafted this run, not reviewed)` when `init` wrote
+the map in this run. It says `reviewed values map` when the file already
+existed. A verdict from a draft can be wrong: review the draft before you rely
+on it.
+
 ## Project discovery
 
 The commands find the project directory in different ways.

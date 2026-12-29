@@ -205,6 +205,10 @@ def init_cmd(project_dir: str | None, chart: str | None) -> None:
         if values_map in created:
             print(f"Review the draft in {values_map.relative_to(project)} before using intents.")
     print("\nPack feasibility for this chart:")
+    kind = "draft values map (drafted this run, not reviewed)"
+    if values_map not in created:
+        kind = "reviewed values map"
+    print(f"Source: {kind} {values_map.relative_to(project)}")
     for line in feasibility_report(project, values_map):
         print(line)
     if not created and not helmignore:

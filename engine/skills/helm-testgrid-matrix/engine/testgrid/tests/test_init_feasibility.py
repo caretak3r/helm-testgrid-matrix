@@ -6,6 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
+import yaml
 from typer.testing import CliRunner
 
 from helm_testgrid_matrix.main import app
@@ -69,12 +70,20 @@ def test_sample_chart_with_its_reviewed_map_is_possible_for_the_live_packs(tmp_p
     assert verdicts[RBAC_CREATE] == f"POSSIBLE {RBAC_CREATE}"
 
 
-def test_unreviewed_draft_reports_the_gap_the_drafter_could_not_resolve(tmp_path: Path) -> None:
-    # `and .Values.serviceAccount.create .Values.rbac.create` is not a direct enable gate.
+def test_fresh_draft_of_the_sample_chart_is_possible_for_the_live_packs(tmp_path: Path) -> None:
+    # `and .Values.serviceAccount.create .Values.rbac.create` gates the Role.
     _sample_project(tmp_path, reviewed_map=False)
     verdicts = _verdicts(_init(tmp_path))
     assert verdicts[CERT_MANAGER] == f"POSSIBLE {CERT_MANAGER}"
-    assert verdicts[RBAC_CREATE].startswith(f"IMPOSSIBLE {RBAC_CREATE} - rbac.create: no matching")
+    assert verdicts[RBAC_CREATE] == f"POSSIBLE {RBAC_CREATE}"
+
+
+def test_fresh_draft_keeps_every_intent_of_the_reviewed_map(tmp_path: Path) -> None:
+    _sample_project(tmp_path, reviewed_map=False)
+    _init(tmp_path)
+    drafted = yaml.safe_load((tmp_path / "chart-test/values-map.yaml").read_text())["intents"]
+    reviewed = yaml.safe_load((SAMPLE / "chart-test/values-map.yaml").read_text())["intents"]
+    assert {name: drafted.get(name) for name in reviewed} == reviewed
 
 
 def test_report_is_repeated_on_an_initialized_project_and_covers_project_packs(

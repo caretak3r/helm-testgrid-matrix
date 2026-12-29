@@ -61,6 +61,56 @@ def test_stage_only_failure_names_the_stage(tmp_path: Path) -> None:
     assert "preinstall" in html.split('class="failure-causes"')[1]
 
 
+def _scenario_with_log(tmp_path: Path, assertion: Assertion, log: str | None) -> Scenario:
+    scenario = Scenario(id="chk", status="FAIL", asserts=[assertion])
+    if log is not None:
+        logs = tmp_path / "art" / "logs"
+        logs.mkdir(parents=True)
+        (logs / "assert-0-smoke.log").write_text(log)
+        scenario.artifact_dir = tmp_path / "art"
+    return scenario
+
+
+@pytest.mark.parametrize(
+    ("assertion", "log", "sentence"),
+    [
+        (
+            Assertion(type="smoke", status="FAIL", name="ready", detail={"reason": "x"}),
+            None,
+            "The ready check failed. See the evidence below.",
+        ),
+        (
+            Assertion(type="smoke", status="FAIL", name="ready", notes="exec: kubectl get pods"),
+            None,
+            "The ready check failed. See the evidence below.",
+        ),
+        (
+            Assertion(type="smoke", status="FAIL", name="ready"),
+            "pods are pending\nstill pending\n",
+            "The ready check failed. See the evidence below.",
+        ),
+        (
+            Assertion(type="smoke", status="FAIL", name="ready"),
+            None,
+            "The ready check failed. It recorded no output.",
+        ),
+        (
+            Assertion(type="smoke", status="FAIL", name=HOSTILE, detail="boom"),
+            None,
+            "The &lt;script&gt;alert(1)&lt;/script&gt; check failed. See the evidence below.",
+        ),
+    ],
+)
+def test_cause_says_no_output_only_when_the_card_shows_none(
+    tmp_path: Path, assertion: Assertion, log: str | None, sentence: str
+) -> None:
+    html = _html(tmp_path, _scenario_with_log(tmp_path, assertion, log))
+    summary = html.split('class="error-summary"')[1].split("</div>")[0]
+
+    assert sentence in summary
+    assert HOSTILE not in html
+
+
 def test_unsupported_intents_list_intent_and_escaped_reason(tmp_path: Path) -> None:
     gaps = {"gateway-api": f"no CRDs {HOSTILE}", "mesh": "not installed"}
     html = _html(tmp_path, Scenario(id="edge", status="SKIP", unsupported_intents=gaps))

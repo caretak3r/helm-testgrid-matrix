@@ -665,7 +665,10 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
     cause = _failure_cause(scenario.fail_msg, failed.notes if failed else "", window)
     # The failure-causes list shows a stage or a failed check, so never say that no cause exists.
     if cause == _NO_CAUSE and failed:
-        cause = f"The {check} check failed. It recorded no output."
+        shown = log_snippet or error_content or failed.detail is not None
+        cause = f"The {check} check failed." + (
+            " See the evidence below." if shown else " It recorded no output."
+        )
     elif scenario.fail_stage and (cause == _NO_CAUSE or cause.startswith("see ")):
         cause = f"The {scenario.fail_stage} stage failed. Check the stage log."
     return ErrorBlock(

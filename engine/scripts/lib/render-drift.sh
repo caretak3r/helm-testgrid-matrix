@@ -61,18 +61,18 @@ _render_diff() {
 
 # Read the live objects from stdin identities. One kubectl call makes one
 # request per object, so --request-timeout alone gives no total limit. Run
-# kubectl in the background and stop it at the deadline; return 124 then.
-# kubectl_ctx is a function that a background kill cannot reach, so call kubectl.
+# kubectl_ctx in the background and stop it at the deadline; return 124 then.
+# The background job is a subshell around kubectl, so kill its child first.
 _drift_live_read() {
   local limit=$1 per=10 out pid rc
   local deadline=$((SECONDS + limit + 1)) # SECONDS has 1 s steps: stop after limit to limit+1 s
   ((limit < per)) && per=$limit
   out=$(mktemp) || return 1
-  kubectl --context "$KUBE_CONTEXT" get -f - -o json --ignore-not-found \
-    "--request-timeout=${per}s" <&0 > "$out" &
+  kubectl_ctx get -f - -o json --ignore-not-found "--request-timeout=${per}s" <&0 > "$out" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     if ((SECONDS >= deadline)); then
+      pkill -P "$pid" 2>/dev/null || true
       kill "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
       rm -f "$out"

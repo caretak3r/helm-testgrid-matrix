@@ -581,6 +581,9 @@ def _extract_log_snippet(path: Path, before: int = 20, tail: int = 40) -> tuple[
     return ("\n".join(window), len(lines))
 
 
+_NO_CAUSE = "No cause was recorded. Check the runner output."
+
+
 def _failure_cause(message: str, notes: str, log: str) -> str:
     """Select one diagnostic line. Never promote a command or a PASS to a cause."""
     for text in (message, notes, log):
@@ -593,7 +596,7 @@ def _failure_cause(message: str, notes: str, log: str) -> str:
         line = line.strip()
         if line and not line.startswith(("exec:", "==>", "PASS:")):
             return line
-    return "No cause was recorded. Check the runner output."
+    return _NO_CAUSE
 
 
 def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
@@ -660,7 +663,10 @@ def _build_error_block(scenario: Scenario, run_out_dir: Path) -> ErrorBlock:
 
     evidence = raw.replace("\r\n", "\n") if log_snippet else error_text
     cause = _failure_cause(scenario.fail_msg, failed.notes if failed else "", window)
-    if scenario.fail_stage and cause.startswith("see "):
+    # The failure-causes list shows a stage or a failed check, so never say that no cause exists.
+    if cause == _NO_CAUSE and failed:
+        cause = f"The {check} check failed. It recorded no output."
+    elif scenario.fail_stage and (cause == _NO_CAUSE or cause.startswith("see ")):
         cause = f"The {scenario.fail_stage} stage failed. Check the stage log."
     return ErrorBlock(
         cause=cause,

@@ -291,7 +291,13 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
 .cap-details .notes summary { font-size: var(--font-size-sm); cursor: pointer; color: var(--accent); list-style: none; }
 .cap-details .notes summary::before { content: "▸ "; }
 .cap-details .notes[open] summary::before { content: "▾ "; }
-.cap-details .notes pre { white-space: pre-wrap; word-break: break-word; font-size: var(--font-size-xs); background: #f5f5f5; padding: 0.7rem; border-radius: 3px; margin: 0.3rem 0; line-height: 1.4; }
+.cap-details .notes pre { white-space: pre-wrap; word-break: break-word; font-size: var(--font-size-xs); background: #f5f5f5; padding: 0.7rem; border-radius: 3px; margin: 0.3rem 0; line-height: 1.4; max-height: 20rem; overflow: auto; }
+.failure-causes { margin: 0.9rem; padding-left: 0.75rem; border-left: 4px solid var(--fail); }
+.failure-causes h4 { margin: 0 0 0.25rem; color: var(--fail); }
+.failure-causes ul, .unsupported-intents { margin: 0; padding-left: 1.2rem; font-size: var(--font-size-sm); }
+.cause-stage { font-weight: 600; }
+.cause-depth { margin-left: 0.4rem; color: var(--text-muted); font-size: var(--font-size-xs); }
+.unsupported-intents { overflow-wrap: anywhere; }
 .cap-details .log-path { font-size: var(--font-size-xs); color: var(--text-muted); margin: 0.3rem 0 0; }
 .cap-details .no-results { color: var(--text-muted); padding: 0.5rem 0.9rem 0.8rem; font-size: var(--font-size-sm); }
 

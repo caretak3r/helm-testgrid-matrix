@@ -23,6 +23,11 @@
 </details>
 {% endmacro %}
 
+{# Structured detail can hold raw cluster output. The page escapes it; CSS bounds its height. #}
+{% macro detail_block(value) %}
+<details class="notes"><summary>detail</summary><pre>{{ value | detail_text }}</pre></details>
+{% endmacro %}
+
 {% block content %}
 <details class="run-header">
   <summary>Run information{% if run.suite %} · {{ run.suite }}{% endif %}{% if start_time %} · {{ run_time(start_time) }}{% endif %}</summary>
@@ -201,6 +206,23 @@
     <div class="error-snippet">{{ codeblock(evidence, "log", error=true) }}</div>
     {% endif %}
     {% endif %}
+    {# A FAIL with no stage and no failed assertion has only a placeholder cause: show nothing. #}
+    {% set causes = s.failure_causes if (s.fail_stage or s.asserts | selectattr("status", "equalto", "FAIL") | list) else [] %}
+    {% if causes %}
+    <div class="failure-causes">
+      <h4>Failure causes</h4>
+      <ul>
+        {% for c in causes %}
+        <li>
+          <span class="cause-stage">{{ c.stage }}</span>
+          {% if c.assert_type %}<code>{{ c.assert_type }}</code>{% endif %}
+          {% if c.depth_level %}<span class="cause-depth">{{ c.depth_level }}</span>{% endif %}
+          {% if c.detail_json is not none %}{{ detail_block(c.detail_json) }}{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
     <dl>
       {% if eb and s.log_dir %}
       <dt class="error-log">Log directory</dt><dd class="error-log"><code>{{ s.log_dir }}</code></dd>
@@ -214,6 +236,16 @@
       <dt>Tags</dt><dd>{% for t in s.tags %}<code class="mech-tag">{{ t }}</code>{% endfor %}</dd>
       {% if s.labels %}
       <dt>Labels</dt><dd>{% for k, v in s.labels.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</dd>
+      {% endif %}
+      {% if s.unsupported_intents %}
+      <dt>Unsupported intents</dt>
+      <dd>
+        <ul class="unsupported-intents">
+          {% for intent, reason in s.unsupported_intents.items() %}
+          <li><code>{{ intent }}</code>: {{ reason }}</li>
+          {% endfor %}
+        </ul>
+      </dd>
       {% endif %}
     </dl>
     {% if sb.artifacts %}
@@ -263,6 +295,7 @@
           {{ badge(a.status) }}
           <code>{{ a.name if a.name else a.type }}</code>
           {% if a.notes and (not eb or a.notes not in eb.logged_notes) %}<details class="notes"><summary>notes</summary><pre>{{ a.notes }}</pre></details>{% endif %}
+          {% if a.detail is not none %}{{ detail_block(a.detail) }}{% endif %}
         </li>
       {% endfor %}
       </ul>

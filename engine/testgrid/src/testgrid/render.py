@@ -215,6 +215,13 @@ def rollup_status(scenarios: list[Scenario]) -> str:
 CLOUD_TOOLTIP = "authored, not run locally"
 
 
+def _detail_text(value: object) -> str:
+    """Show decoded assertion detail as plain text; the template escapes it."""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False, default=str)
+
+
 def _make_env() -> Environment:
     env = Environment(
         loader=PackageLoader("testgrid", "templates"),
@@ -228,6 +235,7 @@ def _make_env() -> Environment:
         cloud_tooltip=CLOUD_TOOLTIP,
     )
     env.filters["basename"] = lambda p: Path(str(p)).name if p else ""
+    env.filters["detail_text"] = _detail_text
     return env
 
 

@@ -173,10 +173,16 @@ def _validate_scenario(scenario: dict[str, Any]) -> None:
         raise ValueError(f"invalid scenario field at {exc.json_path}") from exc
 
 
-def compose_scenario(project: Path, scenario: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """Return a standalone scenario and the pack owning each leading assertion."""
+def compose_scenario(
+    project: Path, scenario: dict[str, Any], base: Path | None = None
+) -> tuple[dict[str, Any], list[str]]:
+    """Return a standalone scenario and the pack owning each leading assertion.
+
+    Assertion file paths are relative to base, the runner's PROJECT_DIR (default: project).
+    """
     _validate_scenario(scenario)
     project = project.resolve()
+    base = (base or project).resolve()
     product = scenario["product"]
     namespace = product["namespace"]
     owners = {_release_key(product, "product"): "product"}
@@ -217,9 +223,9 @@ def compose_scenario(project: Path, scenario: dict[str, Any]) -> tuple[dict[str,
             source = f"{axis}/{ref}"
             request(pack.intents, source)
             for check in pack.asserts:
-                # Smoke and admission probes read paths relative to PROJECT_DIR.
+                # Smoke and admission probes read paths relative to the runner's PROJECT_DIR.
                 fields = _ASSERTION_FILES.get(check["type"], ())
-                paths = {k: os.path.relpath(pack.fixtures[check[k]], project) for k in fields}
+                paths = {k: os.path.relpath(pack.fixtures[check[k]], base) for k in fields}
                 checks.append({**check, **paths})
                 sources.append(source)
             for i, item in enumerate(pack.preinstall):
@@ -248,7 +254,9 @@ if __name__ == "__main__":
     try:
         scenario = _read(Path(sys.argv[2]).resolve())
         if any(scenario.get(axis, []) != [] for axis in _AXES):
-            expanded, sources = compose_scenario(Path(sys.argv[1]), scenario)
+            expanded, sources = compose_scenario(
+                Path(sys.argv[1]), scenario, Path(sys.argv[3]) if len(sys.argv) > 3 else None
+            )
             print(json.dumps({"scenario": expanded, "assertion_packs": sources}))
         else:
             # A YAML merge can trigger inspection even without pack references.

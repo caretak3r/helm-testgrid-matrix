@@ -115,6 +115,7 @@ if [[ -n "$plan" ]]; then
   SCENARIO=$(mktemp)
   _CTS_TEMPFILES+=("$SCENARIO")
   jq -e '.scenario' <<< "$plan" > "$SCENARIO"
+  require_pack_assertion_files "$SCENARIO" "$(jq '.assertion_packs | length' <<< "$plan")"
   if [[ "$PREINSTALL_ONLY" == 0 ]]; then
     . "$SCRIPT_DIR/lib/product-intents.sh"
     load_product_intents "$(jq -r '.id' "$SCENARIO")" "$(jq -c '.product.intents' "$SCENARIO")"

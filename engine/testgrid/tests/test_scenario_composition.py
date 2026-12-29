@@ -132,3 +132,36 @@ asserts:
     for field, name in [("violating_fixture", "bad"), ("compliant_fixture", "good")]:
         assert (tmp_path / check[field]).read_text() == name
         assert not Path(check[field]).is_absolute()
+
+
+def test_assertion_paths_resolve_from_the_runner_base(tmp_path: Path) -> None:
+    pack = tmp_path / "chart-test/packs/capabilities/test/smoke"
+    (pack / "fixtures").mkdir(parents=True)
+    script = pack / "fixtures/check.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+    (pack / "pack.yaml").write_text("""\
+preinstall: []
+intents: {}
+min_depth: L2
+asserts:
+  - {type: pods-ready, namespace: $product}
+  - {type: smoke-script, path: fixtures/check.sh}
+""")
+    doc = {
+        "id": "smoke",
+        "cluster": {"provider": "kind"},
+        "product": PRODUCT,
+        "capabilities": [{"ref": "test/smoke"}],
+        "asserts": [],
+    }
+    runner_base = tmp_path / "chart-test"  # unconfigured nested layout
+    for base, expected in [
+        (None, "chart-test/packs/capabilities/test/smoke/fixtures/check.sh"),
+        (tmp_path, "chart-test/packs/capabilities/test/smoke/fixtures/check.sh"),
+        (runner_base, "packs/capabilities/test/smoke/fixtures/check.sh"),
+    ]:
+        expanded, _ = pack_spec.compose_scenario(tmp_path, doc, base)
+        path = expanded["asserts"][1]["path"]
+        assert path == expected
+        assert (base or tmp_path).joinpath(path).resolve() == script.resolve()

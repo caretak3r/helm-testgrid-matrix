@@ -119,6 +119,7 @@ if [[ -n "$plan" ]]; then
   yq -p=json -o=yaml -e '.scenario' <<< "$plan" > "$SCENARIO"
   mapfile -t ASSERTION_PACKS < <(jq -r '.assertion_packs[]' <<< "$plan")
   unset plan
+  require_pack_assertion_files "$SCENARIO" "${#ASSERTION_PACKS[@]}"
 fi
 command -v helm >/dev/null 2>&1 || { echo "ERROR: helm required" >&2; exit 1; }
 

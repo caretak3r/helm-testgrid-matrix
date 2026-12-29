@@ -2,7 +2,7 @@
 # Print a validated execution plan only for scenarios that reference packs.
 # Keep the v1 path independent of the Python environment.
 scenario_pack_plan() {
-  local count output root="$2" s
+  local count output root="$2" base="$2" s
   # Without a project config, nested chart-test/scenarios/ layouts give PROJECT_DIR
   # the chart-test directory; packs live in its parent.
   s="$(cd "$(dirname "$1")" && pwd)"
@@ -16,7 +16,7 @@ scenario_pack_plan() {
   ) | length' "$1") || return 1
   [[ "$count" != 0 ]] || return 0
   output=$(uv run --quiet --frozen --no-dev --project "$ENGINE_DIR/testgrid" \
-    python -I -m helm_testgrid_matrix.commands.pack_spec "$root" "$1") || return 1
+    python -I -m helm_testgrid_matrix.commands.pack_spec "$root" "$1" "$base") || return 1
   [[ "$output" != null ]] || return 0
   # Never fall back to asserts: [] if the loader returned no usable plan.
   if ! jq -se 'length == 1 and (.[0] |
@@ -36,16 +36,32 @@ preinstall_fixture_name() {
   basename "$2"
 }
 
+# Fields of assertion $2 in scenario $1 that name files under PROJECT_DIR.
+assertion_file_fields() {
+  case "$(yq ".asserts[$2].type" "$1")" in
+    smoke-script) echo path ;;
+    policy-denies-violation) echo violating_fixture compliant_fixture ;;
+  esac
+}
+
+# Stop when a pack assertion file is missing: the assertion would never run.
+require_pack_assertion_files() {
+  local i field path
+  for ((i = 0; i < $2; i++)); do
+    for field in $(assertion_file_fields "$1" "$i"); do
+      path=$(yq ".asserts[$i].$field" "$1")
+      [[ -f "$PROJECT_DIR/$path" ]] || {
+        echo "ERROR: asserts[$i].$field not found: $PROJECT_DIR/$path" >&2
+        exit 1
+      }
+    done
+  done
+}
+
 bundle_pack_assertions() {
   local i field path dest
-  local -a fields
   for i in "${!ASSERTION_PACKS[@]}"; do
-    case "$(yq ".asserts[$i].type" "$SCENARIO")" in
-      smoke-script) fields=(path) ;;
-      policy-denies-violation) fields=(violating_fixture compliant_fixture) ;;
-      *) continue ;;
-    esac
-    for field in "${fields[@]}"; do
+    for field in $(assertion_file_fields "$SCENARIO" "$i"); do
       path=$(yq ".asserts[$i].$field" "$SCENARIO")
       dest="./fixtures/assert-$i/$field"
       mkdir -p "$ARTIFACTS_DIR/${dest%/*}"

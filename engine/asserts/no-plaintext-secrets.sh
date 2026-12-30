@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# DEPTH: L0
+# Assert: no-plaintext-secrets — the product values, the extra fixture files and
+# the rendered chart carry no plaintext secret. A secret that a Secret Store
+# integration (ESO, Secrets Store CSI) delivers must never sit in the chart.
+# Static: it runs `helm template`; it needs no cluster.
+#
+# Example:
+#   {type: no-plaintext-secrets, files: [chart-test/fixtures/x.yaml],
+#    allow: [auth.password], allow_secrets: [tls-dummy]}
+#
+# Scanned: product.values files, product.set, each `files` entry (YAML/JSON
+# structurally, any other file for PEM blocks only), and the
+# helm template output with the same values and set.
+# A finding is any of:
+#   private-key-block  a PEM "PRIVATE KEY" block in any scanned text
+#   secret-data        a rendered kind Secret with data or stringData
+#   literal-secret     a key whose last word is password, passwd, passphrase,
+#                      token, secret or credential(s), or that ends in apikey
+#                      or privatekey, with a non-empty literal value; also an
+#                      env entry {name: <such a key>, value: <literal>}.
+#                      Keys that start with "existing" name a Secret, not a value.
+# `allow` lists exact finding paths (as printed in FINDING lines); `allow_secrets`
+# lists rendered Secret names. Finding lines name the place, never the value.
+# The check FAILs when the chart renders no document, so an empty chart cannot pass.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./lib/assert-helpers.sh
+source "$SCRIPT_DIR/lib/assert-helpers.sh"
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+tmp=$(mktemp -d)
+cleanup() {
+  local rc=$?
+  rm -rf "$tmp"
+  if (( rc != 0 )); then echo "ASSERTION_RESULT: FAIL"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+SCENARIO="$1"
+IDX="$2"
+[[ $IDX =~ ^[0-9]+$ ]] || fail "invalid assertion index"
+config=$(yq -o=json ".asserts[$IDX]" "$SCENARIO")
+allow=$(jq -c '(.allow // []) | if type == "array" then . else error("allow must be a list") end' <<< "$config") ||
+  fail "allow must be a list of finding paths"
+allow_secrets=$(jq -c '(.allow_secrets // []) | if type == "array" then . else error("allow_secrets must be a list") end' <<< "$config") ||
+  fail "allow_secrets must be a list of Secret names"
+project="${PROJECT_DIR:-$PWD}"
+
+# jq filter: one JSON document in, {leaves, findings} out. Values never leave jq.
+read -r -d '' FILTER <<'JQ' || true
+def words: gsub("(?<a>[a-z0-9])(?<b>[A-Z])"; "\(.a) \(.b)") | ascii_downcase | [scan("[a-z0-9]+")];
+def sensitive:
+  words as $w
+  | ($w | length) > 0 and ($w[0] != "existing")
+    and (($w[-1] | IN("password", "passwd", "passphrase", "token", "secret", "credential", "credentials"))
+      or (($w | length) >= 2 and (($w[-2:] | join("")) | IN("apikey", "privatekey"))));
+def literal: (type == "string" and length > 0 and (startswith("{{") | not)) or type == "number";
+def dot: map(tostring) | join(".");
+def walk_doc($src; $prefix):
+  . as $doc
+  | ([paths(scalars) | select((.[-1] | type) == "string" and ((. as $p | $doc | getpath($p)) | literal) and (.[-1] | sensitive))]
+      | map({src: $src, path: ($prefix + dot), rule: "literal-secret"})) as $keys
+  | ([.. | objects | select((.name | type) == "string" and (.name | sensitive) and (.value | literal))]
+      | map({src: $src, path: ($prefix + "env:" + .name), rule: "literal-secret"})) as $envs
+  | $keys + $envs;
+select(type == "object")
+| (if .kind == "Secret" and (.apiVersion | type) == "string" then
+     {leaves: 1,
+      findings: (if (((.data // {}) | length) > 0 or ((.stringData // {}) | length) > 0)
+                    and ((.metadata.name // "") as $n | $secrets | index($n) | not)
+                 then [{src: $src, path: ("Secret/" + (.metadata.name // "?")), rule: "secret-data"}] else [] end)}
+   else
+     {leaves: ([paths(scalars)] | length),
+      findings: walk_doc($src; (if has("kind") then (.kind + "/" + (.metadata.name // "?") + ":") else "" end))}
+   end)
+JQ
+
+files_scanned=0
+rendered_docs=0
+leaves=0
+: > "$tmp/findings"
+
+scan_stream() { # <label> <file> <json|yaml|text>
+  local label=$1 file=$2 kind=$3 out
+  if grep -Eq -- '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----' "$file"; then
+    jq -nc --arg s "$label" '{src: $s, path: "(text)", rule: "private-key-block"}' >> "$tmp/findings"
+  fi
+  if [[ $kind == text ]]; then
+    leaves=$((leaves + 1))
+    return
+  fi
+  if [[ $kind == yaml ]]; then
+    out=$(yq -o=json -I0 '.' "$file") || fail "cannot parse $label"
+  else
+    out=$(cat "$file")
+  fi
+  out=$(jq -c --arg src "$label" --argjson secrets "$allow_secrets" "$FILTER" <<< "$out") ||
+    fail "cannot scan $label"
+  [[ -n $out ]] || fail "$label holds no YAML document"
+  jq -c '.findings[]' <<< "$out" >> "$tmp/findings"
+  leaves=$((leaves + $(jq -s 'map(.leaves) | add' <<< "$out")))
+}
+
+while IFS= read -r vf; do
+  [[ -n $vf ]] || continue
+  [[ -f $vf ]] || fail "values file not found: $vf"
+  scan_stream "values:${vf#"$project"/}" "$vf" yaml
+  files_scanned=$((files_scanned + 1))
+done < <(product_values_files "$SCENARIO")
+
+yq -o=json '.product.set // {}' "$SCENARIO" > "$tmp/set.json"
+if [[ $(jq 'length' "$tmp/set.json") -gt 0 ]]; then
+  scan_stream "scenario:product.set" "$tmp/set.json" json
+  files_scanned=$((files_scanned + 1))
+fi
+
+while IFS= read -r extra; do
+  [[ -n $extra ]] || continue
+  [[ $extra == /* ]] || extra="$project/$extra"
+  [[ -f $extra ]] || fail "listed file not found: $extra"
+  case "$extra" in
+    *.yaml | *.yml | *.json) kind=yaml ;;
+    *) kind=text ;; # PEM and other non-YAML files: scan the raw text only
+  esac
+  scan_stream "file:${extra#"$project"/}" "$extra" "$kind"
+  files_scanned=$((files_scanned + 1))
+done < <(jq -r '.files // [] | .[]' <<< "$config")
+
+# Render the chart with the scenario values; the rendered text is the real input of the cluster.
+chart=$(yq '.product.chart' "$SCENARIO")
+release=${RELEASE:-$(yq '.product.release' "$SCENARIO")}
+product_ns=${NAMESPACE:-$(yq '.product.namespace' "$SCENARIO")}
+[[ $chart != null && -n $chart ]] || fail "product.chart is required"
+case "$chart" in oci://* | /*) ;; *) chart="$project/$chart" ;; esac
+helm_args=(template "$release" "$chart" -n "$product_ns")
+while IFS= read -r vf; do
+  [[ -n $vf ]] && helm_args+=(-f "$vf")
+done < <(product_values_files "$SCENARIO")
+while IFS= read -r kv; do
+  [[ -n $kv ]] && helm_args+=(--set "$kv")
+done < <(jq -r 'to_entries[] | "\(.key)=\(.value)"' "$tmp/set.json")
+helm "${helm_args[@]}" > "$tmp/rendered.yaml" 2> "$tmp/helm.err" ||
+  fail "helm template failed: $(head -c 300 "$tmp/helm.err")"
+rendered_docs=$(count_rendered_docs "$tmp/rendered.yaml")
+[[ $rendered_docs -gt 0 ]] || fail "helm template rendered no document"
+scan_stream "rendered" "$tmp/rendered.yaml" yaml
+
+# Apply the allowlist, then report.
+jq -s -c --argjson allow "$allow" 'map(select((.path as $p | $allow | index($p)) | not))' "$tmp/findings" > "$tmp/kept"
+count=$(jq 'length' "$tmp/kept")
+if [[ $count -gt 0 ]]; then
+  jq -r '.[] | "FINDING: [\(.rule)] \(.src) \(.path)"' "$tmp/kept" >&2
+  fail "$count plaintext secret finding(s); move the value to a Secret store or allow the path"
+fi
+
+jq -nc --argjson files "$files_scanned" --argjson docs "$rendered_docs" --argjson leaves "$leaves" \
+  '{files_scanned: $files, rendered_docs: $docs, values_scanned: $leaves, findings: 0}' |
+  sed 's/^/ASSERTION_DETAIL: /'
+echo "ASSERTION_RESULT: PASS"

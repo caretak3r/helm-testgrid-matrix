@@ -65,6 +65,8 @@ signals:
     - networking/external-dns
   external-secrets:       # ExternalSecret, SecretStore or PushSecret template (cluster kinds too)
     - security/external-secrets
+  secrets-store-csi:      # SecretProviderClass template
+    - security/secrets-store-csi
   secrets:                # Secret template, or secretKeyRef / secretRef / secret volume in templates
     - security/external-secrets
   security-context:       # a pod or container securityContext that sets something

@@ -1,0 +1,10 @@
+{{ include "ledger-api.fullname" . }} is installed in namespace {{ .Release.Namespace }}.
+{{- if .Values.csiSecrets.enabled }}
+The Secrets Store CSI Driver mounts the API token at {{ .Values.apiToken.mountPath }}
+from SecretProviderClass {{ include "ledger-api.secretProviderClassName" . }}.
+{{- with include "ledger-api.syncedSecretName" . }}
+The driver syncs Secret {{ . }} while a pod mounts the volume.
+{{- end }}
+{{- else }}
+csiSecrets.enabled is false. The pod has no API token.
+{{- end }}

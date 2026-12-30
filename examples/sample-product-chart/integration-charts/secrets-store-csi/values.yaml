@@ -1,0 +1,48 @@
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/docker/library/busybox
+  tag: "1.36"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# The API token is never a chart value. The pod reads it from the CSI mount
+# (file) and from the Secret that the driver syncs (env var).
+apiToken:
+  secretKey: api-token
+  mountPath: /etc/ledger/secrets
+
+csiSecrets:
+  enabled: false
+  # Name of the SecretProviderClass. Default: <fullname>-vault.
+  className: ""
+  provider: vault
+  vault:
+    address: http://vault.vault.svc:8200
+    roleName: ledger-api
+    # Where the token lives in the store. The value is not in this chart.
+    secretPath: secret/data/ledger/api-token
+    secretField: token
+  # syncSecret=true makes the driver create a Secret from the mounted object.
+  # It needs the driver chart value syncSecret.enabled=true.
+  syncSecret:
+    enabled: true
+    # Name of the synced Secret. Default: <fullname>-api-token.
+    name: ""

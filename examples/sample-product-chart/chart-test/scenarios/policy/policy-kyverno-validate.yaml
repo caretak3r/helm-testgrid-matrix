@@ -5,7 +5,10 @@ description: >-
   Installs Kyverno, creates a ClusterPolicy that requires app.kubernetes.io/name label on
   Deployments. Verifies non-compliant Deployment denied (stderr names validate.kyverno.svc-fail
   and policy name), compliant Deployment accepted. Webhook failure mode: Fail.
-labels: {customer: any, profile: policy}
+labels:
+  customer: any
+  profile: policy
+  unsupported_under_profile: "the profile gate rejects raw_manifest kyverno-validate-require-label.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

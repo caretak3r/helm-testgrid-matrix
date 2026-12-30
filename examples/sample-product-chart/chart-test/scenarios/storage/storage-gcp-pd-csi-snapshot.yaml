@@ -12,6 +12,7 @@ labels:
   customer: any
   profile: gke
   helm-testgrid-matrix/target-k8s-version: gke-1.30
+  unsupported_under_profile: "the profile gate rejects raw_manifest storageclass-ssd.yaml, volumesnapshotclass.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: gke
   k8s_version: "1.30"

@@ -10,7 +10,10 @@ description: >-
   egress Gateway (no Sidecar/VirtualService from chart), and end-to-end
   egress proof is unverifiable for the chart-owned path. The artifact
   bundle documents the gap.
-labels: {customer: any, profile: gateway-api}
+labels:
+  customer: any
+  profile: gateway-api
+  unsupported_under_profile: "the profile gate rejects raw_manifest standard-install.yaml (no namespace) and 1 more; product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   helm_timeout: 10m

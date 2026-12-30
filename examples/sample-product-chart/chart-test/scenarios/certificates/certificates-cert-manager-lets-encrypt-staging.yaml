@@ -2,7 +2,10 @@
 id: certificates-cert-manager-lets-encrypt-staging
 name: "cert-manager Let's Encrypt staging issuer"
 description: "Installs cert-manager with Let's Encrypt staging ACME issuer. Verifies ClusterIssuer Ready=True and uses self-signed fallback Certificate to confirm chart pods serve TLS."
-labels: {customer: any, profile: tls}
+labels:
+  customer: any
+  profile: tls
+  unsupported_under_profile: "the profile gate rejects raw_manifest selfsigned-clusterissuer.yaml (no namespace) and 1 more; product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

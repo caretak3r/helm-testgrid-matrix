@@ -5,7 +5,10 @@ description: >-
   Installs Kyverno, creates a ClusterPolicy that generates a ConfigMap in any namespace labeled
   kyverno.io/generate=true. Verifies that creating a fresh namespace with the trigger label causes
   Kyverno to generate the ConfigMap within 10s. Webhook failure mode: Fail.
-labels: {customer: any, profile: policy}
+labels:
+  customer: any
+  profile: policy
+  unsupported_under_profile: "the profile gate rejects raw_manifest kyverno-generate-configmap.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

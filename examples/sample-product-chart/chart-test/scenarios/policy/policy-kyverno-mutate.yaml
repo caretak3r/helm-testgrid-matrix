@@ -5,7 +5,10 @@ description: >-
   Installs Kyverno, creates a ClusterPolicy that adds the annotation kyverno.io/managed-by:
   helm-testgrid-matrix to Pods. Verifies a Pod manifest lacking the annotation gets it auto-added
   after the mutating webhook fires. Webhook failure mode: Fail.
-labels: {customer: any, profile: policy}
+labels:
+  customer: any
+  profile: policy
+  unsupported_under_profile: "the profile gate rejects raw_manifest kyverno-mutate-add-annotation.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

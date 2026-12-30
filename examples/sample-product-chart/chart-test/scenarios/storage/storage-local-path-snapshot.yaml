@@ -8,6 +8,8 @@ integration: local-path
 tier: live
 tags: [storage-snapshot]
 mechanisms: ["addon:csi-driver-host-path", "storage:VolumeSnapshot"]
+labels:
+  unsupported_under_profile: "the profile gate rejects raw_manifest snapshot.storage.k8s.io_volumesnapshotclasses.yaml (no namespace) and 9 more; product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

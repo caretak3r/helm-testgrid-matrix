@@ -7,7 +7,10 @@ description: >-
   Istio Gateway with a TLS listener referencing that Secret via credentialName. Verifies: istioctl
   analyze clean, every product pod has istio-proxy, HTTPS through gateway returns 200 with the
   cert-manager-issued certificate.
-labels: {customer: any, profile: mesh-tls}
+labels:
+  customer: any
+  profile: mesh-tls
+  unsupported_under_profile: "the profile gate rejects raw_manifest selfsigned-clusterissuer.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

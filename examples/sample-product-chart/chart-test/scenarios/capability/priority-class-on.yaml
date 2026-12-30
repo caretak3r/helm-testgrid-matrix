@@ -9,7 +9,10 @@ description: >-
   field in any Deployment template — setting priorityClassName has no
   effect. This scenario is EXPECTED to FAIL (honest red gap) documenting
   that the chart lacks the priorityClassName scheduling knob.
-labels: {customer: enterprise, profile: compliance}
+labels:
+  customer: enterprise
+  profile: compliance
+  unsupported_under_profile: "the profile gate rejects raw_manifest high-priority-class.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

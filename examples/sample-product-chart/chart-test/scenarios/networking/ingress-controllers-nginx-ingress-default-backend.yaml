@@ -2,7 +2,10 @@
 id: ingress-controllers-nginx-ingress-default-backend
 name: "NGINX Ingress custom default backend"
 description: "Installs NGINX Ingress with custom default backend Deployment+Service, verifies requests without matching Host return the custom backend's distinctive body instead of stock 404."
-labels: {customer: any, profile: ingress}
+labels:
+  customer: any
+  profile: ingress
+  unsupported_under_profile: "the profile gate rejects raw_manifest nginx-default-backend.yaml (namespace ingress-nginx); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

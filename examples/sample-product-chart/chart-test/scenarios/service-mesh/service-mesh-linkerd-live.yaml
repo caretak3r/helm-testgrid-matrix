@@ -11,7 +11,7 @@ description: >-
 labels:
   customer: any
   profile: mesh
-  unsupported_under_profile: "the linkerd-identity-secret.yaml and linkerd-inject-namespace.yaml raw_manifest preinstalls name no product namespace, so the profile gate rejects them, and the inject fixture creates the namespace sample"
+  unsupported_under_profile: "the profile gate rejects the identity-secret and inject-namespace raw_manifest preinstalls (no product namespace); the inject fixture creates the namespace sample"
 cluster:
   provider: kind
   k8s_version: v1.36.1

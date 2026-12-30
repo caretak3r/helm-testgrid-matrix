@@ -5,7 +5,7 @@ description: "Installs Gateway API CRDs + Contour Gateway Provisioner, creates G
 labels:
   customer: any
   profile: gateway-api
-  unsupported_under_profile: "the Gateway API CRD and Contour provisioner raw_manifest preinstalls name no namespace, so the profile gate rejects them, and assertions/contour-gateway-api-response-header-modifier.sh:16 applies a Gateway fixture with a literal namespace sample"
+  unsupported_under_profile: "the profile gate rejects the CRD and provisioner raw_manifest preinstalls (no namespace), and the smoke script applies a Gateway fixture with a literal namespace sample"
 cluster:
   provider: kind
   k8s_version: v1.36.1

@@ -6,7 +6,7 @@ description: >-
   Check denial before the grant, the exact product response after the grant
   and denial after revocation.
 labels:
-  unsupported_under_profile: "the reference-grant-route.yaml raw_manifest preinstall targets the namespace grant-edge and the Gateway API CRD raw_manifest names no namespace, so the profile gate rejects both"
+  unsupported_under_profile: "the profile gate rejects the raw_manifest preinstalls: the CRD entry names no namespace and reference-grant-route.yaml targets grant-edge"
 category: gateway-api
 integration: nginx-gateway-fabric
 tier: live

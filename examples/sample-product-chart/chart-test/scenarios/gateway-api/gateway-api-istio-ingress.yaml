@@ -10,7 +10,7 @@ description: >-
 labels:
   customer: any
   profile: gateway-api
-  unsupported_under_profile: "the Gateway API CRD raw_manifest preinstall names no namespace, so the profile gate rejects it, and assertions/istio-gateway-api-ingress.sh:16 applies a Gateway fixture with a literal namespace sample"
+  unsupported_under_profile: "the profile gate rejects the Gateway API CRD raw_manifest preinstall (no namespace), and the smoke script applies a Gateway fixture with a literal namespace sample"
 cluster:
   provider: kind
   helm_timeout: 10m

@@ -332,13 +332,21 @@ class TestOrphanAuditTool:
         assert result.returncode == 0
         assert "Usage" in result.stdout
 
-    def test_orphan_audit_clean_state(self) -> None:
+    def test_orphan_audit_clean_state(self, tmp_path: Path) -> None:
         """orphan-audit.sh exits 0 when no orphans exist."""
+        # The audit has a fixed project prefix, so run it against stub kind,
+        # minikube and docker that report nothing. A real foreign cluster on
+        # the host must not fail this test.
+        for tool in ("kind", "minikube", "docker"):
+            stub = tmp_path / tool
+            stub.write_text("#!/bin/sh\nexit 0\n")
+            stub.chmod(0o755)
         result = subprocess.run(
             ["bash", str(SCRIPTS_DIR / "orphan-audit.sh")],
             capture_output=True,
             text=True,
             timeout=30,
+            env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
         )
         assert result.returncode == 0, (
             f"orphan-audit.sh found orphans:\n{result.stdout}\n{result.stderr}"

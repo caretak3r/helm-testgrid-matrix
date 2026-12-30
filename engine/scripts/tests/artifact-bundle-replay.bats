@@ -8,6 +8,8 @@
 #   - artifacts/applied-overrides.yaml has single merged helm_values map
 #   - raw_manifest_refs remains a separate sequence
 
+load own-clusters
+
 setup() {
   TESTS_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   SCRIPTS_DIR="$(cd "$TESTS_DIR/.." && pwd)"
@@ -23,10 +25,7 @@ setup() {
 
 teardown() {
   rm -rf "$WORK_DIR" 2>/dev/null || true
-  # Exact name only: a developer's or concurrent run's clusters must survive.
-  if [ "${CTS_BATS_REAL_CLUSTERS:-0}" = "1" ]; then
-    kind delete cluster --name helm-testgrid-matrix-bats-replay-e2e 2>/dev/null || true
-  fi
+  delete_own_clusters
 }
 
 # ---------------------------------------------------------------------------
@@ -155,7 +154,7 @@ teardown() {
   [ -f "$scenario" ]
 
   # The run may fail depending on cluster availability; artifacts are written early.
-  run env CLUSTER_NAME=helm-testgrid-matrix-bats-replay-e2e bash "$SCRIPTS_DIR/run-scenario.sh" "$scenario"
+  run env CLUSTER_NAME="$(own_cluster replay-e2e)" bash "$SCRIPTS_DIR/run-scenario.sh" "$scenario"
 
   local artifact_dir
   artifact_dir=$(find "$REPORTS_DIR" -name "artifacts" -type d 2>/dev/null | head -1)

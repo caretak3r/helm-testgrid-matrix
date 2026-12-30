@@ -10,6 +10,8 @@
 #   - helm list shows envoy-gateway release in deployed status
 #   - Gateway API CRDs are present after run
 
+load own-clusters
+
 setup() {
   TESTS_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   SCRIPTS_DIR="$(cd "$TESTS_DIR/.." && pwd)"
@@ -25,11 +27,7 @@ setup() {
 }
 
 teardown() {
-  # Clean up any leftover helm-testgrid-matrix- clusters
-  kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | while read -r c; do
-    kind delete cluster --name "$c" 2>/dev/null || true
-  done
-  minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true
+  delete_own_clusters
 }
 
 _has_modern_bash() {
@@ -109,7 +107,8 @@ _has_modern_bash() {
     skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
   fi
 
-  local cluster="helm-testgrid-matrix-egcrd1"
+  local cluster
+  cluster="$(own_cluster egcrd1)"
   local tmp_reports="${BATS_TMPDIR:-/tmp}/reports-egcrd-$$"
   mkdir -p "$tmp_reports"
 
@@ -167,7 +166,8 @@ _has_modern_bash() {
     skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
   fi
 
-  local cluster="helm-testgrid-matrix-egcrd2"
+  local cluster
+  cluster="$(own_cluster egcrd2)"
   local tmp_reports="${BATS_TMPDIR:-/tmp}/reports-egcrd2-$$"
   mkdir -p "$tmp_reports"
 
@@ -197,19 +197,4 @@ _has_modern_bash() {
 
   # Clean up reports
   rm -rf "$tmp_reports" 2>/dev/null || true
-}
-
-@test "cleanup: no helm-testgrid-matrix- clusters remain after envoy-crd tests" {
-  local clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
-  if [ -n "$clusters" ]; then
-    echo "Cleaning up leftover clusters: $clusters" >&2
-    echo "$clusters" | while read -r c; do
-      kind delete cluster --name "$c" 2>/dev/null || true
-    done
-  fi
-
-  # Final assertion: no helm-testgrid-matrix- clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
-  [ -z "$clusters" ]
 }

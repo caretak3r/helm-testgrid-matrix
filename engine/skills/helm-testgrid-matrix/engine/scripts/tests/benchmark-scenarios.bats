@@ -255,6 +255,20 @@ with open('$tmp_csv') as f:
   [ -z "$(ls -A "$WORK_DIR")" ]
 }
 
+@test "benchmark-scenarios.sh with only --output-csv fails: no default scenarios dir" {
+  _has_modern_bash || skip "bash >= 4 required"
+  WORK_DIR="$(mktemp -d)"
+  mkdir "$WORK_DIR/bin"
+  ln -s "$(command -v dirname)" "$WORK_DIR/bin/dirname"
+  cd "$WORK_DIR"
+  # PATH holds only dirname: a restored default dir gets past the check and
+  # stops on a missing tool, never at a cluster.
+  run env -u SCENARIOS_DIR "PATH=$WORK_DIR/bin" "$BASH_CMD" "$BENCH_SCRIPT" --output-csv "$WORK_DIR/out.csv"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--scenarios-dir and --output-csv are required"* ]]
+  [ ! -e "$WORK_DIR/out.csv" ]
+}
+
 @test "hermetic: SCENARIOS_DIR and OUTPUT_CSV env vars select the project when run from a temp project" {
   _setup_harness
   _add_scenario a scen-a

@@ -26,6 +26,7 @@ from .render import (
     render_home,
     render_index,
     render_matrix_page,
+    render_profile,
     render_recommendations,
     render_run,
     render_runs,
@@ -130,6 +131,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     project_dir = scenarios_dir.parent.parent if scenarios_dir is not None else None
     vers_path = render_versions(out, project_dir=project_dir)
     print(f"  {'versions':30s}  →  {vers_path}")
+
+    profile_path = render_profile(out)
+    print(f"  {'profile':30s}  →  {profile_path}")
 
     # f-gs-1: Render Getting Started page with prerequisite detection and cluster status.
     prereqs = detect_prerequisites()

@@ -55,6 +55,12 @@ mechanisms:                                   # rollup labels for the dashboard
   - customer:A
 ```
 
+A scenario that cannot run in a shared profile namespace sets the label
+`unsupported_under_profile` to the reason, for example a fixed certificate that
+names the original namespace. `dispatch-swarm.sh --profile` then records the
+scenario as SKIP with that reason and does not run it. Without `--profile` the
+label has no effect.
+
 A value in `product.set` keeps its YAML type. The engine passes it to Helm
 with `--set-json`. Write `true`, not `"true"`, for a boolean, and `3`, not
 `"3"`, for a number. Quote a value only when the chart needs a string, for

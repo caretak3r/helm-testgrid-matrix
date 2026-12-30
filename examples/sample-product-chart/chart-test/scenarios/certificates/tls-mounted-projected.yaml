@@ -5,7 +5,10 @@ description: >-
   Creates a kubernetes.io/tls Secret, then deploys the chart with tls.volumeType=projected so the
   pod has a projected volume sourcing the TLS Secret. Verifies projected volume source,
   tls.crt/tls.key present at mountPath, and in-cluster HTTPS curl returns 200.
-labels: {customer: any, profile: tls}
+labels:
+  customer: any
+  profile: tls
+  unsupported_under_profile: "the static fixture certificate names sample.sample.svc and cannot follow the profile namespace"
 cluster:
   provider: kind
   k8s_version: v1.36.1

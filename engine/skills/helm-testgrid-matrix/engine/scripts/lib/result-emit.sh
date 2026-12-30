@@ -137,6 +137,23 @@ result_write_authored() {
     '
 }
 
+# A scenario that declares itself unsupported under a profile never reaches the runner.
+# Publish the declared reason as a SKIP so the dashboard shows it. Never a PASS.
+# file id provider reason
+result_write_skip() {
+  RESULT_ID="$2" RESULT_PROVIDER="$3" RESULT_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    RESULT_MSG="unsupported under a profile: $4" _result_write "$1" -n '
+      {
+        "scenario_id": strenv(RESULT_ID),
+        "provider": strenv(RESULT_PROVIDER),
+        "started_at": strenv(RESULT_TIME),
+        "status": "SKIP",
+        "fail_msg": strenv(RESULT_MSG),
+        "asserts": []
+      } | (.scenario_id, .fail_msg) style="double"
+    '
+}
+
 # file run_id suite total pass fail skip newline-separated-id=status-pairs
 result_write_run_summary() {
   local entry

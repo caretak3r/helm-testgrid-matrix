@@ -246,8 +246,8 @@ YAML
 
 @test "profile dispatch: every example scenario with a namespace host agrees with its SAN under a profile" {
   local src="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart" id file ns
-  local ids=(tls-manual-secret certificates-cert-manager-self-signed-ca tls-cert-manager-self-signed
-    tls-mounted-projected gateway-api-istio-gateway-api-basic gateway-api-envoy-gateway-tlsroute
+  local ids=(certificates-cert-manager-self-signed-ca tls-cert-manager-self-signed
+    gateway-api-istio-gateway-api-basic gateway-api-envoy-gateway-tlsroute
     gateway-api-envoy-gateway-grpcroute gateway-api-envoy-gateway-httproute)
   rm -rf "$PROJECT_DIR"
   mkdir -p "$PROJECT_DIR"
@@ -372,5 +372,44 @@ YAML
   dispatch --profile vanilla --run
   [ "$status" -eq 2 ]
   [[ "$output" == *kind* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: a scenario that declares unsupported_under_profile is a SKIP with its reason and starts no cluster" {
+  yq -i '.labels.unsupported_under_profile = "static certificate: fixed SAN"' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 0 and .fail == 0 and .skip == 1 and .scenarios[0].status == "SKIP"' "$RUN/result.yaml"
+  yq -e '.status == "SKIP" and (.asserts | length) == 0 and .fail_msg == "unsupported under a profile: static certificate: fixed SAN"' \
+    "$RUN"/scenario-first-*/result.yaml
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: a declared SKIP does not stop the next scenario from running" {
+  scenario second
+  yq -i '.labels.unsupported_under_profile = "static certificate: fixed SAN"' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 1 and .skip == 1 and .scenarios[0].status == "SKIP" and .scenarios[1].status == "PASS"' "$RUN/result.yaml"
+  [ "$(grep -c '^probe ' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^kind create cluster ' "$LOG")" -eq 1 ]
+}
+
+@test "plain dispatch: the unsupported_under_profile label does not skip the scenario" {
+  yq -i '.labels.unsupported_under_profile = "static certificate: fixed SAN"' "$SCENARIOS/first.yaml"
+  dispatch --run
+  yq -e '.skip == 0 and .scenarios[0].status != "SKIP"' "$RUN/result.yaml"
+  [ "$(grep -c '^kind create cluster ' "$LOG")" -eq 1 ]
+}
+
+@test "profile dispatch: the static-certificate example scenarios are SKIP under a profile" {
+  local src="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios/certificates"
+  rm "$SCENARIOS/first.yaml"
+  cp "$src/tls-manual-secret.yaml" "$src/tls-mounted-projected.yaml" "$SCENARIOS/"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 0 and .fail == 0 and .skip == 2 and .scenarios[0].status == "SKIP" and .scenarios[1].status == "SKIP"' "$RUN/result.yaml"
+  grep -q 'sample.sample.svc' "$RUN"/scenario-tls-manual-secret-*/result.yaml
+  grep -q 'sample.sample.svc' "$RUN"/scenario-tls-mounted-projected-*/result.yaml
   [ ! -s "$LOG" ]
 }

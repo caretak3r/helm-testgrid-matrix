@@ -669,6 +669,23 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
         continue
         ;;
     esac
+    # A fixture that cannot follow the profile namespace declares it in labels.
+    # Record a SKIP with that reason before any profile cluster starts.
+    _profile_gap=""
+    if [[ -n $_profile_plan ]]; then
+      _profile_gap=$(yq '.labels.unsupported_under_profile // ""' "$f")
+    fi
+    if [[ -n $_profile_gap ]]; then
+      echo "==> [$_RUN_IDX/$COUNT] $_sid: unsupported under profile ($_profile_gap) — recording SKIP, not executing."
+      _skip_dir="$RUN_DIR/scenario-${_sid}-$(date -u +%Y%m%d-%H%M%S)"
+      mkdir -p "$_skip_dir"
+      result_write_skip "$_skip_dir/result.yaml" "$_sid" "$_sprov" "$_profile_gap"
+      _scen_status="SKIP"
+      _RUN_SKIP=$((_RUN_SKIP + 1))
+      _SCENARIO_RESULTS+=("${_sid}=SKIP")
+      _write_run_result_yaml
+      continue
+    fi
     if [[ -n $_profile_plan ]]; then
       # Start lazily so an entirely authored suite never touches a cluster.
       _cluster_name="helm-testgrid-matrix-${_RUN_SLUG}-p"

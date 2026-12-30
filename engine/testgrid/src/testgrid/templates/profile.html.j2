@@ -1,0 +1,89 @@
+{% extends "_page.html.j2" %}
+{% set page_title = "Run profile" %}
+
+{% macro choices(group, label, names, selected, hint="") %}
+<fieldset class="profile-group">
+  <legend>{{ label }}</legend>
+  {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+  <div class="profile-options">
+    {% for name in names %}
+    <div class="profile-option">
+      <label><input type="checkbox" name="addon" value="{{ name }}" aria-describedby="note-{{ group }}-{{ loop.index }}"{% if name in selected %} checked{% endif %}> <code>{{ name }}</code></label>
+      <span class="profile-note" id="note-{{ group }}-{{ loop.index }}"></span>
+    </div>
+    {% endfor %}
+  </div>
+</fieldset>
+{% endmacro %}
+
+{% block content %}
+{% if error %}
+<div class="versions-empty">
+  <h2>Run profile unavailable</h2>
+  <p>{{ error }}</p>
+  <p>Check <code>engine/profiles/presets.yaml</code> and <code>engine/profiles/addons.yaml</code>, then rebuild the dashboard.</p>
+</div>
+{% else %}
+<section class="profile-picker" aria-label="Run profile picker">
+  <p class="hint">Pick a preset, then toggle addons. The page builds the
+    <code>dispatch-swarm.sh</code> command for that selection. It does not start a run:
+    copy the command and run it from a checkout of the engine.</p>
+  <noscript><p class="empty-state">The picker needs JavaScript to build the command.</p></noscript>
+  <form id="profile-form" class="profile-form">
+    <fieldset class="profile-group">
+      <legend>Preset</legend>
+      <div class="profile-options">
+        {% for name, members in manifest.presets.items() %}
+        <label class="profile-preset">
+          <input type="radio" name="preset" value="{{ name }}"{% if name == default_preset %} checked{% endif %}>
+          <span class="profile-preset-name">{{ name }}</span>
+          <small>{{ members|join(", ") }}</small>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {{ choices("addon", "Addons", manifest.addons|reject("in", manifest.cnis)|list, default_members) }}
+    {{ choices("cni", "CNI", manifest.cnis, default_members, "Select exactly one.") }}
+    {{ choices("mode", "Istio mode", manifest.istio_modes, default_members, "Needs istio. Select one.") }}
+
+    <details class="profile-rules">
+      <summary>Conflict rules</summary>
+      <ul>
+        {% for pair in manifest.conflicts %}
+        <li>{% for name in pair %}<code>{{ name }}</code>{% if not loop.last %} and {% endif %}{% endfor %} cannot both be selected.</li>
+        {% endfor %}
+        <li>Select exactly one CNI.</li>
+        <li>A mode needs <code>istio</code>. Selecting <code>istio</code> alone uses the <code>sidecar</code> mode.</li>
+      </ul>
+    </details>
+
+    <div class="profile-run">
+      <label class="profile-field" for="project-dir">Project directory
+        <input type="text" id="project-dir" value="examples/sample-product-chart" autocomplete="off" spellcheck="false">
+      </label>
+      <label><input type="checkbox" id="run-flag" checked> Run the scenarios (<code>--run</code>)</label>
+    </div>
+  </form>
+
+  <div id="profile-status" class="profile-status" role="status" aria-live="polite"></div>
+
+  <h2>Command</h2>
+  <pre class="profile-command"><code id="profile-command" tabindex="0"></code></pre>
+  <p>
+    <button type="button" id="copy-command" class="profile-copy">Copy command</button>
+    <span id="copy-status" class="profile-copy-status" role="status" aria-live="polite"></span>
+  </p>
+
+  <h2>This run will record</h2>
+  <dl class="profile-plan">
+    <dt>Profile</dt><dd id="plan-profile"></dd>
+    <dt>CNI</dt><dd id="plan-cni"></dd>
+    <dt>Istio mode</dt><dd id="plan-mode"></dd>
+    <dt>Addons</dt><dd id="plan-addons"></dd>
+    <dt>Estimated footprint</dt><dd>not declared (the manifests carry no pod or memory figures)</dd>
+  </dl>
+</section>
+<script type="application/json" id="profile-manifest">{{ manifest|tojson }}</script>
+<script src="profile-picker.js"></script>
+{% endif %}
+{% endblock %}

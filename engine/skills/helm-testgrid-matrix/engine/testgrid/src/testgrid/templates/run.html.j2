@@ -1,5 +1,5 @@
 {% extends "_page.html.j2" %}
-{% from "_status.html.j2" import badge %}
+{% from "_status.html.j2" import badge, profile_badges %}
 {% set page_title = run.run_id %}
 
 {% macro codeblock(cb, kind="artifact", error=false) %}
@@ -29,6 +29,9 @@
 {% endmacro %}
 
 {% block content %}
+{% if run.cluster_profile %}
+<p class="run-profile">{{ profile_badges(run.cluster_profile, run.enabled_addons) }}</p>
+{% endif %}
 <details class="run-header">
   <summary>Run information{% if run.suite %} · {{ run.suite }}{% endif %}{% if start_time %} · {{ run_time(start_time) }}{% endif %}</summary>
   <dl>

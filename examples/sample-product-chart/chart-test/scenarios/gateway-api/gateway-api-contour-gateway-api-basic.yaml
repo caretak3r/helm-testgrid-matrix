@@ -2,7 +2,10 @@
 id: gateway-api-contour-gateway-api-basic
 name: "Contour Gateway API Basic"
 description: "Installs Gateway API CRDs and Contour Gateway Provisioner, creates GatewayClass contour + Gateway + HTTPRoute, and verifies HTTP routing through the auto-provisioned Envoy proxy."
-labels: {customer: any, profile: gateway-api}
+labels:
+  customer: any
+  profile: gateway-api
+  unsupported_under_profile: "the profile gate rejects the CRD and provisioner raw_manifest preinstalls (no namespace), and the smoke script applies a Gateway fixture with a literal namespace sample"
 cluster:
   provider: kind
   k8s_version: v1.36.1

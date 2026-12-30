@@ -7,7 +7,10 @@ description: >-
   gatewayRoute.enabled=true pointing to the Gateway, and verifies the
   chart's HTTPRoute is Accepted=True and ResolvedRefs=True, and the
   gateway data-plane serves HTTP 200.
-labels: {customer: any, profile: gateway-api}
+labels:
+  customer: any
+  profile: gateway-api
+  unsupported_under_profile: "the profile gate rejects the Gateway API CRD raw_manifest preinstall (no namespace), and the smoke script applies a Gateway fixture with a literal namespace sample"
 cluster:
   provider: kind
   helm_timeout: 10m

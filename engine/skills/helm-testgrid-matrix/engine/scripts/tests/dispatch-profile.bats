@@ -261,6 +261,8 @@ YAML
   rm -rf "$PROJECT_DIR/chart-test/scenarios"
   mkdir -p "$PROJECT_DIR/chart-test/scenarios"
   for id in "${ids[@]}"; do mv "$BATS_TEST_TMPDIR/keep-$id.yaml" "$PROJECT_DIR/chart-test/scenarios/$id.yaml"; done
+  # A declared gap is a SKIP with no remap; this test checks the remap itself.
+  for file in "$PROJECT_DIR"/chart-test/scenarios/*.yaml; do yq -i 'del(.labels.unsupported_under_profile)' "$file"; done
   HELM_ALL_DEPLOYED=1 dispatch --profile vanilla --run
   for id in "${ids[@]}"; do
     file=$(ls "$RUN"/scenario-"$id"-*/profile-scenario.yaml)
@@ -429,6 +431,28 @@ YAML
   for id in gateway-api-envoy-gateway-cert-manager-tls gateway-api-istio-gateway-api-multi-listener \
     gateway-api-backend-tls-policy gateway-api-istio-gateway-api-backend-tls-policy; do
     grep -q 'cannot follow the profile namespace\|sample/sample' "$RUN"/scenario-"$id"-*/result.yaml
+  done
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: the scenarios whose preinstall the profile gate rejects are SKIP under a profile" {
+  local root="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios"
+  local -a ids=(
+    gateway-api-istio-gateway-api-basic gateway-api-istio-ingress
+    gateway-api-envoy-gateway-httproute gateway-api-envoy-gateway-grpcroute
+    gateway-api-envoy-gateway-security-policy-attach
+    gateway-api-contour-gateway-api-basic gateway-api-contour-gateway-api-response-header-modifier
+    gateway-api-contour-gateway-api-route-precedence gateway-api-reference-grant)
+  rm "$SCENARIOS/first.yaml"
+  for id in "${ids[@]}"; do cp "$root/gateway-api/$id.yaml" "$SCENARIOS/"; done
+  cp "$root/service-mesh/service-mesh-linkerd-live.yaml" "$SCENARIOS/"
+  ids+=(service-mesh-linkerd-live)
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 0 and .fail == 0 and .skip == 10' "$RUN/result.yaml"
+  yq -e '[.scenarios[].status] | all_c(. == "SKIP")' "$RUN/result.yaml"
+  for id in "${ids[@]}"; do
+    grep -q 'the profile gate rejects' "$RUN"/scenario-"$id"-*/result.yaml
   done
   [ ! -s "$LOG" ]
 }

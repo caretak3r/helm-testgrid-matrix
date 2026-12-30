@@ -19,6 +19,11 @@ cmd="${0##*/} $*"
 echo "$cmd" >> "$LOG"
 if [[ ${0##*/} == helm ]]; then
   echo "${HELM_REPOSITORY_CONFIG:-}|${HELM_REPOSITORY_CACHE:-}|$([[ -d ${HELM_REPOSITORY_CACHE:-/nonexistent} ]] && echo dir)" >> "$LOG.helmenv"
+  # Any repo add/update outside a private dir would change the host's list.
+  if [[ $* == repo\ * && ${HELM_REPOSITORY_CONFIG:-} != "$TMPDIR/"* ]]; then
+    echo "$cmd" >> "$LOG.hostmut"
+    exit 7
+  fi
 fi
 if [[ -n ${FAIL_AT:-} && "$cmd" == *"$FAIL_AT"* ]]; then exit 9; fi
 if [[ -n ${FAIL_ONCE:-} && "$cmd" == *"$FAIL_ONCE"* && ! -f $LOG.retried ]]; then
@@ -166,7 +171,7 @@ YAML
 @test "profile-up: Cilium uses the installer's pin without overrides and blocks on a failed rollout" {
   FAIL_AT='rollout status ds/cilium' boot --profile cni-cilium --addons traefik
   infra_error kind
-  grep -F 'helm upgrade --install cilium cilium/cilium' "$LOG" | grep -F -- '--version 1.19.4'
+  grep -F 'helm upgrade --install cilium cilium --repo https://helm.cilium.io' "$LOG" | grep -F -- '--version 1.19.4'
   grep -Fx "kind delete cluster --name $CLUSTER_NAME" "$LOG"
   run -1 grep -E 'install traefik|--dry-run=server' "$LOG"
 }
@@ -283,6 +288,37 @@ assert_private_helm_state() {
   [ "$(wc -l < "$LOG.helmenv")" -eq 2 ]
   assert_private_helm_state
   [ "$HELM_REPOSITORY_CONFIG" = /host/repositories.yaml ]
+}
+
+# Cilium is installed by a child script: it needs its own private state, and
+# must not run `helm repo add` against the host list.
+assert_cilium_private_helm_state() {
+  local cfg cache made
+  [ "$(grep -c 'upgrade --install cilium ' "$LOG")" -eq 1 ]
+  [ ! -e "$LOG.hostmut" ]
+  run -1 grep -E '^helm repo ' "$LOG"
+  # First helm call is the Cilium install (before any addon).
+  IFS='|' read -r cfg cache made < "$LOG.helmenv"
+  [[ $cfg == "$TMPDIR/install-cilium."*/repositories.yaml ]]
+  [[ $cache == "$TMPDIR/install-cilium."*/cache ]]
+  [ "$made" = dir ]
+  [ "$cfg" != /host/repositories.yaml ]
+  [ ! -e "${cfg%/*}" ]
+}
+
+@test "profile-up: Cilium install uses a private Helm repo list and drops it after success" {
+  export HELM_REPOSITORY_CONFIG=/host/repositories.yaml HELM_REPOSITORY_CACHE=/host/cache
+  boot --profile cni-cilium
+  [ "$status" -eq 0 ]
+  assert_cilium_private_helm_state
+  [ "$HELM_REPOSITORY_CONFIG" = /host/repositories.yaml ]
+}
+
+@test "profile-up: the private Cilium Helm repo list is dropped after a failed install" {
+  export HELM_REPOSITORY_CONFIG=/host/repositories.yaml HELM_REPOSITORY_CACHE=/host/cache
+  FAIL_AT='--install cilium' boot --profile cni-cilium
+  infra_error kind
+  assert_cilium_private_helm_state
 }
 
 @test "profile-up: the private Helm repo list is dropped after a failed install" {

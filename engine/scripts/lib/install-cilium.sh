@@ -62,9 +62,12 @@ fi
 # ---- Resolve kube-proxy replacement flag ----
 CILIUM_KPR="${CTS_CNI_KPR:-true}"
 
-# ---- Ensure helm repo is present ----
-helm repo add cilium https://helm.cilium.io 2>/dev/null || true
-helm repo update 2>/dev/null || true
+# ---- Private Helm repo state ----
+# The chart comes from --repo, so the host repo list is never touched. A stale
+# host entry would make Helm 4 fail with "no cached repo found".
+helm_state=$(mktemp -d "${TMPDIR:-/tmp}/install-cilium.XXXXXXXX")
+trap 'rm -rf -- "$helm_state"' EXIT
+mkdir -p "$helm_state/cache"
 
 # ---- Build and execute helm install/upgrade command ----
 echo "==> Installing Cilium CNI (version=$CILIUM_VERSION, kubeProxyReplacement=$CILIUM_KPR)"
@@ -85,7 +88,7 @@ if [ -z "${CLUSTER_NAME:-}" ]; then
 fi
 
 helm_args=(
-  upgrade --install cilium cilium/cilium
+  upgrade --install cilium cilium --repo https://helm.cilium.io
   --kube-context "kind-${CLUSTER_NAME}"
   --version "$CILIUM_VERSION"
   --namespace kube-system
@@ -103,7 +106,8 @@ if [ -n "${CTS_CNI_VALUES:-}" ] && [ -f "$CTS_CNI_VALUES" ]; then
 fi
 
 # The actual helm command — stubbed in bats via PATH override
-if ! helm "${helm_args[@]}" 2>&1; then
+if ! HELM_REPOSITORY_CONFIG=$helm_state/repositories.yaml HELM_REPOSITORY_CACHE=$helm_state/cache \
+  helm "${helm_args[@]}" 2>&1; then
   echo "ERROR: helm install/upgrade cilium failed" >&2
   exit 1
 fi

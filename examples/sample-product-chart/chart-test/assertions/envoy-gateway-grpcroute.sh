@@ -77,7 +77,7 @@ GRPC_OUT="FAIL"
 for attempt in $(seq 1 20); do
   GRPC_OUT=$(kctl -n "${NS}" run "ct-grpc-${attempt}" --rm -i --restart=Never --quiet \
     --image=fullstorydev/grpcurl:v1.9.1 --timeout=60s -- \
-    -plaintext -authority "grpc-backend.sample.svc.cluster.local" \
+    -plaintext -authority "grpc-backend.${NS}.svc.cluster.local" \
     "${GW_SVC_IP}:80" list 2>/dev/null) || true
   if echo "${GRPC_OUT}" | grep -q 'grpc.'; then
     echo "grpcurl output: ${GRPC_OUT} (attempt ${attempt})"

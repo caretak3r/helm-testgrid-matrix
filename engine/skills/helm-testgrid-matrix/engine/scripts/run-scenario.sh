@@ -320,11 +320,14 @@ if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
     echo "INFRA_ERROR: invalid profile runner context or namespace" >&2
     exit 2
   fi
+  # A cluster-local host (<name>.<ns>.svc[.suffix]) names the product namespace, so it follows the remap.
   yq -o=json '.' "$SCENARIO" | jq --arg ns "$CTS_PROFILE_NAMESPACE" '
     .product.namespace as $old | .product.namespace = $ns |
+    def rehost: split(".") | if length >= 3 and .[1] == $old and .[2] == "svc" then .[1] = $ns else . end | join(".");
     ((.asserts[]?, .cluster.preinstall[]?) | select(.namespace == $old)).namespace = $ns |
     (.asserts[]? | select((.service // "") | endswith("." + $old))).service |=
-      (rtrimstr("." + $old) + "." + $ns)
+      (rtrimstr("." + $old) + "." + $ns) |
+    (.asserts[]? | (.tls_host, .gateway_host) | select(type == "string")) |= rehost
   ' | yq -p=json -o=yaml '.' > "$REPORT_DIR/profile-scenario.yaml"
   SCENARIO="$REPORT_DIR/profile-scenario.yaml"
   PRODUCT_NS=$CTS_PROFILE_NAMESPACE

@@ -41,11 +41,16 @@ profile_preinstalls() {
         [[ $ns == "$PRODUCT_NS" ]] || fail preinstall "Profile fixtures must target the product namespace. Use an isolated run for shared resources."
         path=$(yq "$item.path" "$SCENARIO")
         case "$path" in http://*|https://*) continue ;; esac
-        # kubectl --namespace rejects a conflicting metadata.namespace.
-        # Change the vendored fixture, never the project's original.
+        # kubectl --namespace rejects a conflicting metadata.namespace, and a
+        # cluster-local host (<name>.<ns>.svc, e.g. a certificate SAN) must name
+        # the profile namespace. Change the vendored fixture, never the project's original.
         fixture="$(cd "$ARTIFACTS_DIR/fixtures" && pwd)/$(preinstall_fixture_name "$i" "$path")"
+        # shellcheck disable=SC2016  # ${1} is a regexp capture for yq, not a shell expansion
         OLD_NS=$(yq '.product.namespace' "$SOURCE_SCENARIO") \
-          yq -i '(.metadata.namespace | select(. == null or . == strenv(OLD_NS))) = strenv(CTS_PROFILE_NAMESPACE)' "$fixture"
+          yq -i '
+            (.metadata.namespace | select(. == null or . == strenv(OLD_NS))) = strenv(CTS_PROFILE_NAMESPACE) |
+            (.. | select(tag == "!!str")) |= sub("[.]" + strenv(OLD_NS) + "[.]svc([.:/]|$)", "." + strenv(CTS_PROFILE_NAMESPACE) + ".svc${1}")
+          ' "$fixture"
         FIXTURE="$fixture" yq -i "$item.path = strenv(FIXTURE)" "$SCENARIO"
         ;;
     esac

@@ -1,0 +1,59 @@
+---
+id: observability-servicemonitor-scrape-live
+name: "Observability — /metrics Scrapeable and ServiceMonitor Selector Matches"
+description: >-
+  Installs kube-prometheus-stack (Prometheus Operator and Prometheus, with its default
+  release-label selectors) and deploys the storefront product chart with monitoring.enabled
+  and monitoring.labels.release=kps. The sample chart exposes no metrics, so the storefront
+  integration chart (nginx plus nginx-prometheus-exporter) is the workload. metrics-scrapeable
+  scrapes the product Service the way Prometheus does and checks the text format and the metric
+  names. servicemonitor-scraped checks that the ServiceMonitor selector matches the Service
+  and its port name, and that Prometheus lists the target as up.
+labels: {customer: any, profile: observability}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: helm
+      chart: prometheus-community/kube-prometheus-stack
+      version: 94.6.0
+      release: kps
+      namespace: monitoring
+      repo:
+        name: prometheus-community
+        url: "https://prometheus-community.github.io/helm-charts"
+      values: chart-test/fixtures/observability/kube-prometheus-stack-values.yaml
+      wait: pods-ready
+      wait_timeout: 10m
+  helm_timeout: 10m
+product:
+  chart: integration-charts/kube-prometheus-stack
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/observability/kube-prometheus-stack-product-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: kps
+    namespace: monitoring
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: metrics-scrapeable
+    namespace: sample
+    service: sample-storefront
+    port: metrics
+    path: /metrics
+    metrics: [nginx_up, nginx_http_requests_total, nginx_connections_active]
+  - type: servicemonitor-scraped
+    namespace: sample
+    servicemonitor: sample-storefront-web
+    prometheus_namespace: monitoring
+    prometheus_service: kps-prometheus
+tags: [observability, prometheus]
+mechanisms: ['addon:kube-prometheus-stack', 'assert:metrics-scrapeable', 'assert:servicemonitor-scraped']
+category: observability
+integration: kube-prometheus-stack
+tier: live

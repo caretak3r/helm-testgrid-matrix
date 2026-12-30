@@ -8,6 +8,9 @@
 # at SIGTERM cuts requests. Every old Pod must stay Terminating for at least
 # min_terminating_seconds (its preStop drain) and must not outlive its
 # terminationGracePeriodSeconds. Needs two or more Ready replicas.
+# Limit: a Pod that ignores SIGTERM and keeps serving until SIGKILL also passes,
+# because the Service sees no gap. The check proves the drain window and zero
+# failed requests, not that the preStop hook alone caused them.
 set -euo pipefail
 
 # shellcheck source=./lib/assert-helpers.sh
@@ -120,11 +123,12 @@ touch "$tmp/stop"
 wait "${wpids[@]}"
 
 cat "$tmp"/res.* > "$tmp/all" 2>/dev/null || fail "no requests ran"
-total=$(wc -l < "$tmp/all")
+total=$(wc -l < "$tmp/all" | tr -d ' ')
 bad=$(awk '$3 !~ /^2[0-9][0-9]$/ || $4 != 0' "$tmp/all")
 if [[ -n $bad ]]; then
-  echo "$bad" | head -5 | sed 's/^/FAILED REQUEST (start end code curl_exit): /' >&2
-  fail "$(echo "$bad" | wc -l | tr -d ' ') of $total requests failed during the rolling restart"
+  # sed reads all of $bad, so no writer gets SIGPIPE (exit 141) under pipefail.
+  sed -n '1,5s/^/FAILED REQUEST (start end code curl_exit): /p' <<< "$bad" >&2
+  fail "$(wc -l <<< "$bad" | tr -d ' ') of $total requests failed during the rolling restart"
 fi
 (( total >= workers * 2 )) || fail "only $total requests ran; no real load"
 

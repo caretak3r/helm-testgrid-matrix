@@ -342,6 +342,16 @@ if [ "$_DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
+# A profile run executes on the profile cluster, so its version replaces each scenario's.
+# Resolve it before anything is written: an invalid version exits 2 and leaves no run dir.
+_profile_k8s=""
+if [[ -n $_profile_plan ]]; then
+  _profile_k8s=$(cts_profile_k8s_version "$PROJECT_DIR") || {
+    echo "INFRA_ERROR: no valid kubernetes.kind version for the profile cluster" >&2
+    exit 2
+  }
+fi
+
 # Reports root: explicit env > project's chart-test/reports > engine root reports
 if [ -n "${REPORTS_DIR:-}" ]; then
   _REPORTS_ROOT="$REPORTS_DIR"
@@ -391,7 +401,7 @@ ALL_PROVIDERS=()
 ALL_K8S_VERSIONS=()
 for f in "${MATCHED[@]}"; do
   p=$(yq '.cluster.provider // "kind"' "$f")
-  k=$(yq '.cluster.k8s_version // ""' "$f")
+  k=${_profile_k8s:-$(yq '.cluster.k8s_version // ""' "$f")}
   ALL_PROVIDERS+=("$p")
   ALL_K8S_VERSIONS+=("$k")
 done
@@ -659,6 +669,23 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
         continue
         ;;
     esac
+    # A fixture that cannot follow the profile namespace declares it in labels.
+    # Record a SKIP with that reason before any profile cluster starts.
+    _profile_gap=""
+    if [[ -n $_profile_plan ]]; then
+      _profile_gap=$(yq '.labels.unsupported_under_profile // ""' "$f")
+    fi
+    if [[ -n $_profile_gap ]]; then
+      echo "==> [$_RUN_IDX/$COUNT] $_sid: unsupported under profile ($_profile_gap) — recording SKIP, not executing."
+      _skip_dir="$RUN_DIR/scenario-${_sid}-$(date -u +%Y%m%d-%H%M%S)"
+      mkdir -p "$_skip_dir"
+      result_write_skip "$_skip_dir/result.yaml" "$_sid" "$_sprov" "$_profile_gap"
+      _scen_status="SKIP"
+      _RUN_SKIP=$((_RUN_SKIP + 1))
+      _SCENARIO_RESULTS+=("${_sid}=SKIP")
+      _write_run_result_yaml
+      continue
+    fi
     if [[ -n $_profile_plan ]]; then
       # Start lazily so an entirely authored suite never touches a cluster.
       _cluster_name="helm-testgrid-matrix-${_RUN_SLUG}-p"

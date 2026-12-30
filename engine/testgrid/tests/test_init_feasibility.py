@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 from typer.testing import CliRunner
 
+from helm_testgrid_matrix.commands.init_cmd import DRAFT_MARKER
 from helm_testgrid_matrix.main import app
 
 runner = CliRunner()
@@ -86,14 +87,42 @@ def test_fresh_draft_keeps_every_intent_of_the_reviewed_map(tmp_path: Path) -> N
     assert {name: drafted.get(name) for name in reviewed} == reviewed
 
 
+MAP = "chart-test/values-map.yaml"
+FRESH = f"Source: draft values map (drafted this run, not reviewed) {MAP}"
+EARLIER = f"Source: draft values map (written by an earlier init run, not reviewed) {MAP}"
+REVIEWED = f"Source: reviewed values map {MAP}"
+
+
 def test_report_names_the_map_that_it_reads(tmp_path: Path) -> None:
     _sample_project(tmp_path, reviewed_map=False)
-    drafted = "Source: draft values map (drafted this run, not reviewed) chart-test/values-map.yaml"
     first = _init(tmp_path).splitlines()
-    assert first[first.index(drafted) - 1] == "Pack feasibility for this chart:"
+    assert first[first.index(FRESH) - 1] == "Pack feasibility for this chart:"
+    assert (tmp_path / MAP).read_text().startswith(DRAFT_MARKER + "\n")
     second = _init(tmp_path).splitlines()
-    assert "Source: reviewed values map chart-test/values-map.yaml" in second
-    assert drafted not in second
+    assert EARLIER in second
+    assert FRESH not in second
+    assert REVIEWED not in second
+
+
+def test_removing_the_draft_marker_makes_the_map_reviewed(tmp_path: Path) -> None:
+    _sample_project(tmp_path, reviewed_map=False)
+    _init(tmp_path)
+    path = tmp_path / MAP
+    path.write_text(path.read_text().removeprefix(DRAFT_MARKER + "\n"))
+    third = _init(tmp_path).splitlines()
+    assert REVIEWED in third
+    assert EARLIER not in third
+
+
+def test_marked_draft_still_parses_as_the_map(tmp_path: Path) -> None:
+    _sample_project(tmp_path, reviewed_map=False)
+    _init(tmp_path)
+    assert yaml.safe_load((tmp_path / MAP).read_text())["schema_version"] == 1
+
+
+def test_hand_written_map_is_reviewed(tmp_path: Path) -> None:
+    _sample_project(tmp_path, reviewed_map=True)
+    assert REVIEWED in _init(tmp_path).splitlines()
 
 
 def test_report_is_repeated_on_an_initialized_project_and_covers_project_packs(

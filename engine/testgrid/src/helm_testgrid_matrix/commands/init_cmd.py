@@ -107,6 +107,17 @@ def _ensure_helmignore(project: Path) -> str | None:
     return f"updated .helmignore (added {', '.join(missing)})"
 
 
+# First line of a map that `init` drafted. A person removes it after the review.
+DRAFT_MARKER = "# DRAFT: written by htm init, not reviewed. Delete this line after review."
+
+
+def _is_marked_draft(values_map: Path) -> bool:
+    try:
+        return values_map.read_text().startswith(DRAFT_MARKER + "\n")
+    except (OSError, UnicodeError):
+        return False
+
+
 def feasibility_report(project: Path, values_map: Path) -> list[str]:
     """One line per pack: `POSSIBLE <axis>/<ref>` or `IMPOSSIBLE <axis>/<ref> - <reasons>`.
 
@@ -176,7 +187,7 @@ def init_cmd(project_dir: str | None, chart: str | None) -> None:
             draft = draft_values_map(chart_path, interactive=interactive)
         except ValueError as exc:
             _fail(str(exc))
-        files.append((values_map, draft))
+        files.append((values_map, f"{DRAFT_MARKER}\n{draft}"))
 
     created: list[Path] = []
     for sub in ("fixtures", "assertions"):
@@ -205,8 +216,11 @@ def init_cmd(project_dir: str | None, chart: str | None) -> None:
         if values_map in created:
             print(f"Review the draft in {values_map.relative_to(project)} before using intents.")
     print("\nPack feasibility for this chart:")
-    kind = "draft values map (drafted this run, not reviewed)"
-    if values_map not in created:
+    if values_map in created:
+        kind = "draft values map (drafted this run, not reviewed)"
+    elif _is_marked_draft(values_map):
+        kind = "draft values map (written by an earlier init run, not reviewed)"
+    else:
         kind = "reviewed values map"
     print(f"Source: {kind} {values_map.relative_to(project)}")
     for line in feasibility_report(project, values_map):

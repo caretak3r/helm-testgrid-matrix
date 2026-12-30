@@ -5,6 +5,8 @@ description: >-
   Route from grant-edge to the catalog Service in sample-grant.
   Check denial before the grant, the exact product response after the grant
   and denial after revocation.
+labels:
+  unsupported_under_profile: "the reference-grant-route.yaml raw_manifest preinstall targets the namespace grant-edge and the Gateway API CRD raw_manifest names no namespace, so the profile gate rejects both"
 category: gateway-api
 integration: nginx-gateway-fabric
 tier: live

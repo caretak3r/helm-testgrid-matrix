@@ -2,7 +2,10 @@
 id: gateway-api-contour-gateway-api-route-precedence
 name: "Contour Gateway API Route Precedence"
 description: "Installs Gateway API CRDs + Contour Gateway Provisioner, creates GatewayClass contour + Gateway + two HTTPRoutes with overlapping prefixes, verifies more specific route wins."
-labels: {customer: any, profile: gateway-api}
+labels:
+  customer: any
+  profile: gateway-api
+  unsupported_under_profile: "the Gateway API CRD and Contour provisioner raw_manifest preinstalls name no namespace, so the profile gate rejects them, and assertions/contour-gateway-api-route-precedence.sh:16 applies a Gateway fixture with a literal namespace sample"
 cluster:
   provider: kind
   k8s_version: v1.36.1

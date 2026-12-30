@@ -2,7 +2,10 @@
 id: gateway-api-istio-gateway-api-basic
 name: "Istio Gateway API Basic"
 description: "Installs istio/base + istio/istiod and Gateway API CRDs, creates GatewayClass istio + Gateway + HTTPRoute, and verifies HTTP routing through auto-provisioned Istio data-plane."
-labels: {customer: any, profile: gateway-api}
+labels:
+  customer: any
+  profile: gateway-api
+  unsupported_under_profile: "the Gateway API CRD raw_manifest preinstall names no namespace, so the profile gate rejects it, and assertions/istio-gateway-api-basic.sh:15 applies a Gateway fixture with a literal namespace sample"
 cluster:
   provider: kind
   helm_timeout: 10m

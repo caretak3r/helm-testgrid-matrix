@@ -2,7 +2,10 @@
 id: gateway-api-envoy-gateway-security-policy-attach
 name: "Envoy Gateway SecurityPolicy (CORS)"
 description: "Installs Gateway API CRDs and envoy-gateway controller, creates HTTPRoute with SecurityPolicy (CORS) attaching to the route, and verifies CORS header on preflight."
-labels: {customer: any, profile: gateway-api}
+labels:
+  customer: any
+  profile: gateway-api
+  unsupported_under_profile: "the Gateway API CRD raw_manifest preinstall names no namespace, so the profile gate rejects it, and assertions/envoy-gateway-security-policy-attach.sh:28,61,79 apply a literal namespace sample"
 cluster:
   provider: kind
   helm_timeout: 10m

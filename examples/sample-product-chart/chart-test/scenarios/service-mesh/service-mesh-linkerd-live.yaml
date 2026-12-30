@@ -8,7 +8,10 @@ description: >-
   every product pod has a linkerd-proxy container alongside the app container, (3) linkerd check
   --proxy -n sample exits 0 confirming the data plane is healthy. Emits a PASS artifact bundle
   with a 2-container pod manifest, linkerd.io/inject-annotated namespace, and versions.json.
-labels: {customer: any, profile: mesh}
+labels:
+  customer: any
+  profile: mesh
+  unsupported_under_profile: "the linkerd-identity-secret.yaml and linkerd-inject-namespace.yaml raw_manifest preinstalls name no product namespace, so the profile gate rejects them, and the inject fixture creates the namespace sample"
 cluster:
   provider: kind
   k8s_version: v1.36.1

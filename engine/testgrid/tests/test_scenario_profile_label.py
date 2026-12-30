@@ -15,7 +15,18 @@ import yaml
 
 LABEL = "unsupported_under_profile"
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCENARIO_FILES = sorted(REPO_ROOT.glob("examples/**/chart-test/scenarios/**/*.yaml"))
+
+
+def _scenario_files(root: Path) -> list[Path]:
+    # dispatch-swarm.sh reads both extensions
+    return sorted(
+        f
+        for pattern in ("*.yaml", "*.yml")
+        for f in root.glob(f"examples/**/chart-test/scenarios/**/{pattern}")
+    )
+
+
+SCENARIO_FILES = _scenario_files(REPO_ROOT)
 
 
 def _distance(a: str, b: str) -> int:
@@ -28,6 +39,10 @@ def _distance(a: str, b: str) -> int:
     return prev[-1]
 
 
+def _normalise(key: object) -> str:
+    return str(key).casefold().replace("-", "_").replace(" ", "_").strip("_")
+
+
 def _label_problems(labels: Any) -> list[str]:
     if not isinstance(labels, dict):
         return []
@@ -36,7 +51,7 @@ def _label_problems(labels: Any) -> list[str]:
         if key == LABEL:
             if not isinstance(value, str) or not value.strip():
                 found.append(f"{LABEL} must be a non-empty string reason, got {value!r}")
-        elif _distance(str(key), LABEL) <= 2:
+        elif _distance(_normalise(key), LABEL) <= 2:
             found.append(f"label {key!r} looks like a typo of {LABEL}")
     return found
 
@@ -55,6 +70,18 @@ def test_typo_of_the_label_is_reported() -> None:
     assert _label_problems({"unsupported_under_profil": "x"})
     assert _label_problems({"unsuported_under_profile": "x"})
     assert _label_problems({"unsupported-under-profile": "x"})
+    assert _label_problems({"UNSUPPORTED_UNDER_PROFILE": "x"})
+    assert _label_problems({"Unsupported_Under_Profile": "x"})
+    assert _label_problems({" unsupported_under_profile": "x"})
+    assert _label_problems({"unsupported_under_profile ": "x"})
+
+
+def test_scan_includes_yml_files(tmp_path: Path) -> None:
+    d = tmp_path / "examples" / "c" / "chart-test" / "scenarios"
+    d.mkdir(parents=True)
+    (d / "a.yaml").write_text("{}")
+    (d / "b.yml").write_text("{}")
+    assert [p.name for p in _scenario_files(tmp_path)] == ["a.yaml", "b.yml"]
 
 
 @pytest.mark.parametrize("reason", ["", "  ", None, True, 3, ["x"]])

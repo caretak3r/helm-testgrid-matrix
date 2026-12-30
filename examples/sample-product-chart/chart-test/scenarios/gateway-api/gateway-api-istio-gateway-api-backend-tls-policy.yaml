@@ -7,7 +7,7 @@ description: >-
 labels:
   customer: any
   profile: gateway-api-backendtls
-  unsupported_under_profile: "the BackendTLSPolicy hostname and the generated certificate name sample.sample.svc.cluster.local and cannot follow the profile namespace"
+  unsupported_under_profile: "the Gateway, HTTPRoute, BackendTLSPolicy and Secret fixtures apply a literal namespace sample, and the BackendTLSPolicy hostname is the literal sample.sample.svc.cluster.local, so they cannot follow the profile namespace"
 cluster:
   provider: kind
   helm_timeout: 10m

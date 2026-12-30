@@ -468,6 +468,17 @@ main:focus-visible, summary:focus-visible, .nav-item:focus-visible, .table-scrol
   margin-block: 0.25rem;
 }
 .sm-legend, .sm-notes { flex: 1 1 40rem; }
+.sm-versions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
 .sm-legend { gap: 0.25rem 0.375rem; font-size: var(--font-size-sm); }
 .sm-notes { margin: 0; line-height: 1.25; }
 .sm-legend .badge { padding-inline: 0.375rem; }

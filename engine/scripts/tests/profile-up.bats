@@ -17,6 +17,9 @@ setup() {
 set -eu
 cmd="${0##*/} $*"
 echo "$cmd" >> "$LOG"
+if [[ ${0##*/} == helm ]]; then
+  echo "${HELM_REPOSITORY_CONFIG:-}|${HELM_REPOSITORY_CACHE:-}|$([[ -d ${HELM_REPOSITORY_CACHE:-/nonexistent} ]] && echo dir)" >> "$LOG.helmenv"
+fi
 if [[ -n ${FAIL_AT:-} && "$cmd" == *"$FAIL_AT"* ]]; then exit 9; fi
 if [[ -n ${FAIL_ONCE:-} && "$cmd" == *"$FAIL_ONCE"* && ! -f $LOG.retried ]]; then
   touch "$LOG.retried"
@@ -259,4 +262,33 @@ YAML
   [ "$status" -eq 0 ]
   [ "$(grep -c 'create ingress' "$LOG")" -eq 2 ]
   run -1 grep -F 'kind delete' "$LOG"
+}
+
+# Both repo-state variables must point inside the run's private work dir.
+assert_private_helm_state() {
+  local cfg cache made
+  [ -s "$LOG.helmenv" ]
+  while IFS='|' read -r cfg cache made; do
+    [[ $cfg == "$TMPDIR/profile-up."*/helm/repositories.yaml ]]
+    [[ $cache == "$TMPDIR/profile-up."*/helm/cache ]]
+    [ "$made" = dir ]
+    [ ! -e "${cfg%/*}" ]
+  done < "$LOG.helmenv"
+}
+
+@test "profile-up: addon installs use a private Helm repo list and drop it after success" {
+  export HELM_REPOSITORY_CONFIG=/host/repositories.yaml HELM_REPOSITORY_CACHE=/host/cache
+  boot --profile core
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$LOG.helmenv")" -eq 2 ]
+  assert_private_helm_state
+  [ "$HELM_REPOSITORY_CONFIG" = /host/repositories.yaml ]
+}
+
+@test "profile-up: the private Helm repo list is dropped after a failed install" {
+  export HELM_REPOSITORY_CONFIG=/host/repositories.yaml HELM_REPOSITORY_CACHE=/host/cache
+  FAIL_AT='--install ingress-nginx' boot --profile core
+  infra_error ingress-nginx
+  [ "$(wc -l < "$LOG.helmenv")" -eq 2 ]
+  assert_private_helm_state
 }

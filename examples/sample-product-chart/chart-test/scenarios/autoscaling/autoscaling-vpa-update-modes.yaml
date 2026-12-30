@@ -1,0 +1,87 @@
+---
+id: autoscaling-vpa-update-modes
+name: "Vertical Pod Autoscaler — Off, Initial and Recreate Update Modes"
+description: >-
+  Installs metrics-server 0.8.1 and the Vertical Pod Autoscaler 1.7.1 (recommender, updater and
+  admission controller, with 15 s loops), then installs a product chart with three CPU-bound
+  workloads that each have a VPA: observe (updateMode Off), initial (Initial) and recreate
+  (Recreate, the current name of Auto). The probe proves every VPA gets a recommendation above
+  the chart requests, the updater evicts the recreate pods and their replacements carry the
+  recommendation, no observe or initial pod is changed or evicted while a recommendation is
+  present, and a replacement initial pod gets the recommended requests from the admission
+  controller. Use an isolated cluster: the probe deletes one pod.
+labels: {customer: any, profile: autoscaling}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: helm
+      chart: metrics-server/metrics-server
+      version: 3.13.1
+      release: metrics-server
+      namespace: kube-system
+      repo:
+        name: metrics-server
+        url: "https://kubernetes-sigs.github.io/metrics-server/"
+      values:
+        args:
+          - --kubelet-insecure-tls
+        resources:
+          requests:
+            cpu: "25m"
+            memory: "48Mi"
+      wait: pods-ready
+      wait_timeout: 5m
+    - kind: helm
+      chart: fairwinds-stable/vpa
+      version: 5.2.3
+      release: vpa
+      namespace: vpa
+      repo:
+        name: fairwinds-stable
+        url: "https://charts.fairwinds.com/stable"
+      values:
+        recommender:
+          extraArgs:
+            v: "2"
+            recommender-interval: 15s
+            pod-recommendation-min-cpu-millicores: 15
+            pod-recommendation-min-memory-mb: 32
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "128Mi"
+        updater:
+          extraArgs:
+            updater-interval: 15s
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "64Mi"
+        admissionController:
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "64Mi"
+      wait: pods-ready
+      wait_timeout: 5m
+  helm_timeout: 5m
+product:
+  chart: integration-charts/vpa
+  release: sample
+  namespace: sample
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: smoke-script
+    name: vpa-update-modes
+    path: chart-test/assertions/vpa-update-modes-live.sh
+tags: [autoscaling, live]
+mechanisms: ['addon:vpa', 'addon:metrics-server']
+category: autoscaling
+integration: vpa
+tier: live

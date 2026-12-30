@@ -21,6 +21,7 @@ pytestmark = pytest.mark.usefixtures("use_sample_project")
 runner = CliRunner()
 
 PRODUCTION_CATEGORIES = {
+    "autoscaling",
     "certificates",
     "cloud-native",
     "cni",
@@ -177,7 +178,7 @@ class TestListIntegrations:
     # VAL-CLI-024: Production tree emits exactly 10 categories
     # -----------------------------------------------------------------------
 
-    def test_production_tree_emits_ten_categories(self) -> None:
+    def test_production_tree_emits_all_categories(self) -> None:
         """list integrations against production tree emits exactly 10 categories."""
         result = runner.invoke(app, ["list", "integrations"])
         assert result.exit_code == 0, f"exit_code={result.exit_code}, stderr={result.stderr}"

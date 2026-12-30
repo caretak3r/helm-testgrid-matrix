@@ -1,0 +1,12 @@
+apiVersion: v2
+name: burst-api
+description: >-
+  Small CPU-bound API workloads, each with its own VerticalPodAutoscaler, and an
+  optional HorizontalPodAutoscaler. One release shows how each VPA update mode
+  treats running and new pods.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords: [vpa, autoscaling]
+annotations:
+  helm-testgrid-matrix/integration: vpa

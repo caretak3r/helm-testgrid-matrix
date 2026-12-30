@@ -1,0 +1,33 @@
+image:
+  repository: public.ecr.aws/docker/library/busybox
+  tag: "1.37"
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+# Requests are far below real use, so the VPA recommendation always differs.
+resources:
+  requests:
+    cpu: 5m
+    memory: 8Mi
+
+# One Deployment and one VerticalPodAutoscaler per entry.
+#   updateMode          Off, Initial, Recreate, InPlaceOrRecreate or Auto
+#   burn                true: the container uses CPU; false: it only sleeps
+#   controlledResources optional list for the VPA resource policy (cpu, memory)
+workloads:
+  - name: observe
+    updateMode: "Off"
+  - name: initial
+    updateMode: Initial
+  - name: recreate
+    updateMode: Recreate
+
+# Optional HorizontalPodAutoscaler on one workload (by name) and one resource.
+hpa:
+  enabled: false
+  workload: observe
+  resource: cpu
+  averageUtilization: 80
+  minReplicas: 1
+  maxReplicas: 3

@@ -74,7 +74,9 @@ signals:
   security-context:       # a pod or container securityContext that sets something
     - policy/kyverno
     - policy/opa-gatekeeper
-  autoscaling: []         # HorizontalPodAutoscaler, VerticalPodAutoscaler or KEDA ScaledObject template; no primer fits yet
+  autoscaling:            # HorizontalPodAutoscaler, VerticalPodAutoscaler or KEDA ScaledObject template
+    - autoscaling/vpa
+    - autoscaling/keda
   disruption-budget: []   # PodDisruptionBudget template; no primer fits yet
 
 # These primers need a real cloud. They cannot run on kind, so the plan marks

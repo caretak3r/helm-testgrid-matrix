@@ -1,0 +1,66 @@
+{{- range .Values.workloads }}
+{{- $name := printf "%s-%s" $.Release.Name .name }}
+{{- $labels := dict "app.kubernetes.io/name" "burst-api" "app.kubernetes.io/instance" $.Release.Name "app.kubernetes.io/component" .name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+spec:
+  replicas: {{ $.Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- toYaml $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml $labels | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: 1
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          {{- if or (not (hasKey . "burn")) .burn }}
+          command: ["sh", "-c", "while :; do i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; sleep 1; done"]
+          {{- else }}
+          command: ["sleep", "3600"]
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- toYaml $labels | nindent 4 }}
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  updatePolicy:
+    updateMode: {{ .updateMode | quote }}
+  {{- with .controlledResources }}
+  resourcePolicy:
+    containerPolicies:
+      - containerName: "*"
+        controlledResources:
+          {{- toYaml . | nindent 10 }}
+  {{- end }}
+{{- end }}

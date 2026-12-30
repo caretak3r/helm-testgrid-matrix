@@ -2,7 +2,10 @@
 id: gateway-api-istio-gateway-api-multi-listener
 name: "Istio Gateway API Multi-Listener"
 description: "Installs istio/base + istio/istiod and Gateway API CRDs, creates Gateway with HTTP:80 + HTTPS:443 listeners, and verifies both protocols with TLS certificate."
-labels: {customer: any, profile: gateway-api-multilistener}
+labels:
+  customer: any
+  profile: gateway-api-multilistener
+  unsupported_under_profile: "the Gateway fixture and the sample.sample.svc.cluster.local host and SAN name the namespace sample and cannot follow the profile namespace"
 cluster:
   provider: kind
   helm_timeout: 10m

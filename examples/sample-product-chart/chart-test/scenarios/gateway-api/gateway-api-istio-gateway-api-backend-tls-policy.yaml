@@ -4,7 +4,10 @@ name: "Istio Gateway API BackendTLSPolicy"
 description: >-
   Installs istio/base + istio/istiod and Gateway API CRDs, generates self-signed TLS certs at runtime, creates BackendTLSPolicy targeting the Service, and verifies Policy
   acceptance and gateway routing.
-labels: {customer: any, profile: gateway-api-backendtls}
+labels:
+  customer: any
+  profile: gateway-api-backendtls
+  unsupported_under_profile: "the BackendTLSPolicy hostname and the generated certificate name sample.sample.svc.cluster.local and cannot follow the profile namespace"
 cluster:
   provider: kind
   helm_timeout: 10m

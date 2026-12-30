@@ -59,6 +59,8 @@ signals:
     - observability/thanos
   alerting:               # PrometheusRule or AlertmanagerConfig template
     - observability/alertmanager
+  opentelemetry:          # OpenTelemetryCollector or Instrumentation template (OpenTelemetry Operator)
+    - observability/opentelemetry-collector
   grafana-dashboard:      # grafana_dashboard label in templates or values.yaml
     - observability/grafana
   external-dns:           # external-dns.alpha.kubernetes.io/* annotation or DNSEndpoint template

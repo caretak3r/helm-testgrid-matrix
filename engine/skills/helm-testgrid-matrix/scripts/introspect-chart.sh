@@ -203,6 +203,7 @@ signals_json=$(jq -n \
     ("tls"                | select($tls)),
     ("prometheus-operator" | select($k | any(test("^(ServiceMonitor|PodMonitor|PrometheusRule|Probe|ScrapeConfig)$")))),
     ("alerting"           | select($k | any(test("^(PrometheusRule|AlertmanagerConfig)$")))),
+    ("opentelemetry"      | select($k | any(test("^(OpenTelemetryCollector|Instrumentation)$")))),
     ("grafana-dashboard"  | select($gd)),
     ("external-dns"       | select($ed or ($k | index("DNSEndpoint")))),
     ("external-secrets"   | select($k | any(test("^(ExternalSecret|ClusterExternalSecret|SecretStore|ClusterSecretStore|PushSecret)$")))),

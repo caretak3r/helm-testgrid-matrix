@@ -354,6 +354,21 @@ EOF
   [ "$(jq -c '.signals' <<<"$output")" = '[]' ]
 }
 
+@test "OpenTelemetry Operator objects map to the opentelemetry-collector primer" {
+  cat > "$CHART/templates/otel.yaml" <<'EOF'
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+---
+apiVersion: opentelemetry.io/v1alpha1
+kind: Instrumentation
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["opentelemetry"]' ]
+  [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = '["observability/opentelemetry-collector"]' ]
+  [ "$(tier_of observability/opentelemetry-collector)" = "live" ]
+}
+
 @test "a PodDisruptionBudget maps to the disruption-budget signal" {
   printf 'apiVersion: policy/v1\nkind: PodDisruptionBudget\n' > "$CHART/templates/pdb.yaml"
   run bash "$SCAN" "$CHART"

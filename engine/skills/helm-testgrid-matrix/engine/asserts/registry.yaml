@@ -58,11 +58,14 @@ graceful-drain: L3
 grpc-routes-traffic: L3
 ingress-routes-traffic: L3
 mesh-mtls-enforced: L3
+metrics-scrapeable: L3
 network-policy-enforced: L3
+otlp-export: L3
 pdb-disruption: L3
 policy-denies-violation: L3
 rbac-effective: L3
 scheduled-on-target: L3
+servicemonitor-scraped: L3
 tcp-routes-traffic: L3
 tls-cert-valid: L3
 tls-passthrough-routes-traffic: L3

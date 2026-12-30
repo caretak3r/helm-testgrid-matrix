@@ -251,6 +251,37 @@ The hermetic test is `engine/scripts/tests/kube-prometheus-stack-probe.bats`.
 It stubs `kubectl` and proves that the probe fails for each missing or wrong
 piece of evidence in each mode.
 
+## Engine asserts for scraping
+
+Scenario `observability-servicemonitor-scrape-live` runs the same install with two
+generic L3 asserts instead of a consumer script. Use them for any product that
+exposes `/metrics` through a Service and ships a ServiceMonitor.
+
+- `metrics-scrapeable` scrapes the product Service through the API-server
+  proxy, as Prometheus does. It needs HTTP 200, a `text/plain` or
+  `application/openmetrics-text` Content-Type, only comment or valid sample
+  lines, and every name in `metrics` as a sample name. A name must match
+  exactly: `nginx_up_total` does not satisfy `nginx_up`.
+- `servicemonitor-scraped` reads the ServiceMonitor and proves its selector
+  (`matchLabels` and `matchExpressions`, in the `namespaceSelector` namespaces)
+  matches a Service, and that each endpoint `port` name exists on that Service.
+  It then waits until Prometheus has loaded a config after the last change of
+  the ServiceMonitor spec (`/api/v1/status/runtimeinfo`, `lastConfigTime`), and
+  that the running config (`/api/v1/status/config`) holds the scrape jobs of
+  the operator Secret `prometheus-<name>` (written after that change), then
+  polls `/api/v1/targets` until every target in scrape pool
+  `serviceMonitor/<ns>/<name>/` matches the current spec and is `up`. An edit
+  that changes no generated config never causes a reload, so it fails after
+  the timeout; so does edit-then-restore within about 40 s. The Secret check
+  sees changed and added fields, not a removed optional field (`params`,
+  `honorLabels`): an unrelated reload before the operator rewrites the Secret
+  can let such a removal pass. It fails with a different message for
+  a selector that matches nothing, a wrong port name, and a ServiceMonitor that
+  Prometheus does not select (no target in the pool).
+
+The sample chart exposes no metrics, so the scenario uses the storefront
+integration chart (nginx and nginx-prometheus-exporter).
+
 ## Known gotchas
 
 - **Release-label selector trap** — See above. A product object without

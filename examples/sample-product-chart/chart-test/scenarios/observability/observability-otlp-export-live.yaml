@@ -1,0 +1,43 @@
+---
+id: observability-otlp-export-live
+name: "Observability — OTLP Traces and Metrics Reach the Collector"
+description: >-
+  Preinstalls an OpenTelemetry Collector next to the sample release. It takes OTLP over
+  HTTP and runs a traces and a metrics pipeline into the debug exporter. The sample chart
+  exports no telemetry, so the collector is the OTLP backend. otlp-export posts three
+  spans and three metric points with a unique service.name through the Service, then proves
+  the collector self-telemetry counts them as accepted and exported, with no refusals, and
+  that the debug exporter printed the unique service.name.
+labels: {customer: any, profile: observability}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: raw_manifest
+      path: chart-test/fixtures/observability/otel-collector.yaml
+      namespace: sample
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample
+  set:
+    image.repository: "public.ecr.aws/nginx/nginx"
+    image.tag: "1.29-alpine"
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: otlp-export
+    namespace: sample
+    service: otel-collector
+    otlp_port: otlp-http
+    metrics_port: metrics
+    log_deployment: otel-collector
+tags: [observability, otlp]
+mechanisms: ['addon:opentelemetry-collector', 'assert:otlp-export']
+category: observability
+integration: opentelemetry-collector
+tier: live

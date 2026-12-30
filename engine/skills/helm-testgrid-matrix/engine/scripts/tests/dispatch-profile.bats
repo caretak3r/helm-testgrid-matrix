@@ -35,6 +35,7 @@ if [[ $cmd == "kubectl --context "* || $cmd == "helm --kube-context "* ]]; then
   [[ $2 == "kind-$CLUSTER_NAME" && $KUBE_CONTEXT == "$2" && $HELM_KUBECONTEXT == "$2" ]]
 fi
 if [[ -n ${FAIL_AT:-} && $cmd == *"$FAIL_AT"* ]]; then exit 9; fi
+if [[ ${HELM_ALL_DEPLOYED:-} == 1 && $cmd == "helm "*" status "* ]]; then echo '{"info":{"status":"deployed"}}'; exit 0; fi
 case "$cmd" in
   "kind create cluster "*) echo "$CLUSTER_NAME" > "$LOG.cluster" ;;
   "kind delete cluster "*) [[ "${!#}" == "$(cat "$LOG.cluster")" ]] && : > "$LOG.cluster" ;;
@@ -159,6 +160,80 @@ YAML
   grep -Fx "fixture $ns" "$LOG"
   [ "$(yq -N '.metadata.namespace' "$PROJECT_DIR/fixture.yaml")" = $'sample\nnull' ]
   [ "$(yq -N '.metadata.namespace' "$RUN"/scenario-first-*/artifacts/fixtures/fixture.yaml)" = "$ns"$'\n'"$ns" ]
+}
+
+@test "profile dispatch: cluster-local hosts and fixture SANs follow the profile namespace" {
+  cat > "$PROJECT_DIR/chart-test/asserts/hosts.sh" <<'PROBE'
+#!/usr/bin/env bash
+set -eu
+yq -e '
+  .asserts[1].tls_host == "sample." + strenv(NAMESPACE) + ".svc" and
+  .asserts[1].gateway_host == "grpc-backend." + strenv(NAMESPACE) + ".svc.cluster.local" and
+  .asserts[2].tls_host == "sample.test.local" and .asserts[2].gateway_host == "sample.other.svc" and
+  .asserts[3].gateway_host == "sample.sample.example.com"
+' "$1"
+PROBE
+  chmod +x "$PROJECT_DIR/chart-test/asserts/hosts.sh"
+  cat > "$PROJECT_DIR/leaf.yaml" <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: sample-tls, namespace: sample}
+spec:
+  commonName: "sample.sample.svc"
+  dnsNames: ["sample.sample.svc", "sample.sample.svc.cluster.local", "sample.test.local", "sample.sample.svc-x", "sample.other.svc"]
+YAML
+  yq -i '
+    .cluster.preinstall = [{"kind":"raw_manifest","path":"leaf.yaml","namespace":"sample"}] |
+    .asserts += [
+      {"type":"hosts","namespace":"sample","tls_host":"sample.sample.svc","gateway_host":"grpc-backend.sample.svc.cluster.local"},
+      {"type":"hosts","namespace":"sample","tls_host":"sample.test.local","gateway_host":"sample.other.svc"},
+      {"type":"hosts","namespace":"sample","gateway_host":"sample.sample.example.com"}
+    ]' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 1 and .fail == 0' "$RUN/result.yaml"
+  ns=$(awk '/^probe / {print $2}' "$LOG")
+  [ "$(yq -o=json -I0 '.spec.dnsNames' "$RUN"/scenario-first-*/artifacts/fixtures/leaf.yaml)" = \
+    "[\"sample.$ns.svc\",\"sample.$ns.svc.cluster.local\",\"sample.test.local\",\"sample.sample.svc-x\",\"sample.other.svc\"]" ]
+  [ "$(yq '.spec.commonName' "$RUN"/scenario-first-*/artifacts/fixtures/leaf.yaml)" = "sample.$ns.svc" ]
+  [ "$(yq '.spec.commonName' "$PROJECT_DIR/leaf.yaml")" = sample.sample.svc ]
+}
+
+@test "profile dispatch: every example scenario with a namespace host agrees with its SAN under a profile" {
+  local src="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart" id file ns
+  local ids=(tls-manual-secret certificates-cert-manager-self-signed-ca tls-cert-manager-self-signed
+    tls-mounted-projected gateway-api-istio-gateway-api-basic gateway-api-envoy-gateway-tlsroute
+    gateway-api-envoy-gateway-grpcroute gateway-api-envoy-gateway-httproute)
+  rm -rf "$PROJECT_DIR"
+  mkdir -p "$PROJECT_DIR"
+  cp -R "$src/chart" "$src/chart-test" "$PROJECT_DIR/"
+  echo 'project: {name: local}' > "$PROJECT_DIR/helm-testgrid-matrix.yaml"
+  for id in "${ids[@]}"; do
+    file=$(grep -rlx "id: $id" "$PROJECT_DIR/chart-test/scenarios")
+    mv "$file" "$BATS_TEST_TMPDIR/keep-$id.yaml"
+  done
+  rm -rf "$PROJECT_DIR/chart-test/scenarios"
+  mkdir -p "$PROJECT_DIR/chart-test/scenarios"
+  for id in "${ids[@]}"; do mv "$BATS_TEST_TMPDIR/keep-$id.yaml" "$PROJECT_DIR/chart-test/scenarios/$id.yaml"; done
+  HELM_ALL_DEPLOYED=1 dispatch --profile vanilla --run
+  for id in "${ids[@]}"; do
+    file=$(ls "$RUN"/scenario-"$id"-*/profile-scenario.yaml)
+    ns=$(yq '.product.namespace' "$file")
+    [[ $ns == htm-* ]]
+    # Every host the asserts name that began with the source namespace now names the profile namespace.
+    for host in $(yq -r '.asserts[] | (.tls_host, .gateway_host) | select(. != null)' "$file"); do
+      [[ $host != *.sample.svc* ]]
+      [[ $host != *.svc* || $host == *".$ns.svc"* ]]
+    done
+  done
+  # The certificate the product serves is issued for the host its assert verifies.
+  local leaf host
+  leaf=$(ls "$RUN"/scenario-tls-cert-manager-self-signed-*/artifacts/fixtures/*leaf-certificate.yaml)
+  ns=$(yq '.product.namespace' "$RUN"/scenario-tls-cert-manager-self-signed-*/profile-scenario.yaml)
+  host=$(yq '.asserts[] | select(.type == "tls-cert-valid") | .tls_host' "$RUN"/scenario-tls-cert-manager-self-signed-*/profile-scenario.yaml)
+  [ "$host" = "sample.$ns.svc" ]
+  yq -e '.spec.dnsNames | contains(["'"$host"'"])' "$leaf"
+  [ "$(yq '.spec.commonName' "$leaf")" = "$host" ]
 }
 
 @test "profile dispatch: failed product install cleans its namespace and preserves the next scenario" {

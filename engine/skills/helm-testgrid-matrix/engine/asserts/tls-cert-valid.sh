@@ -16,6 +16,8 @@
 # FAIL paths:
 #   - TLS Secret present but cert is expired.
 #   - TLS Secret present but SAN does not match the configured host.
+#   - tls_host is a cluster-local name (<name>.<ns>.svc[...]) for a namespace
+#     other than the probed one (reason host_namespace_mismatch).
 #   - TLS Secret present but CA is untrusted (curl TLS verify fails).
 #
 # SKIP (non-failing), with ASSERTION_DETAIL reason object_absent: the TLS
@@ -165,6 +167,16 @@ fi
 echo "PASS: certificate is not expired"
 
 # ── Phase 3: Check SAN matches host ──────────────────────────────────────
+# A cluster-local host (<name>.<ns>.svc[...]) names a namespace. The probe pins
+# it to this namespace's Service with --resolve, so a host naming another
+# namespace would verify a certificate for a target that is not the one probed.
+if [[ $TLS_HOST =~ ^[^.]+\.([^.]+)\.svc(\..*)?$ && ${BASH_REMATCH[1]} != "$NS" ]]; then
+  echo "FAIL: tls_host '${TLS_HOST}' names namespace '${BASH_REMATCH[1]}' but the probed Service is in '${NS}'" >&2
+  echo "ASSERTION_RESULT: FAIL"
+  echo "{\"reason\":\"host_namespace_mismatch\",\"detail\":\"tls_host ${TLS_HOST} names namespace ${BASH_REMATCH[1]}; probed namespace is ${NS}\"}" | sed 's/^/ASSERTION_DETAIL: /'
+  exit 1
+fi
+
 echo ""
 echo "==> Checking certificate SAN for host '${TLS_HOST}'"
 SAN_OUT=""

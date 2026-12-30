@@ -470,6 +470,62 @@ STUB2
   [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
 }
 
+# A healthy endpoint whose certificate names $1 in its SAN and answers 200.
+stub_valid_tls_for() {
+  cat > "$STUB_BIN/kubectl" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  *"get secret test-release-tls"*"tls.crt"*|*"get secret test-release-tls"*"ca.crt"*) echo "${FAKE_CERT_B64}" ;;
+  *"get secret test-release-tls"*"tls.key"*) echo "${FAKE_KEY_B64}" ;;
+  *"get secret test-release-tls"*"jsonpath"*) echo '{"tls.crt":"d","tls.key":"d","ca.crt":"d"}' ;;
+  *"get pod"*"jsonpath"*) echo "Succeeded" ;;
+  *"logs"*) echo "200" ;;
+  *"get svc"*) echo "10.0.0.1" ;;
+  *) exit 0 ;;
+esac
+STUB
+  cat > "$STUB_BIN/openssl" <<STUB2
+#!/usr/bin/env bash
+case "\$*" in
+  *"subjectAltName"*) echo "X509v3 Subject Alternative Name: DNS:$1" ;;
+esac
+exit 0
+STUB2
+  chmod +x "$STUB_BIN/kubectl" "$STUB_BIN/openssl"
+}
+
+@test "tls-cert-valid FAILs when tls_host names a namespace other than the probed one, even if SAN and HTTPS match" {
+  stub_valid_tls_for test-release.stale-ns.svc
+  local s="$TEST_TMPDIR/tcv-stale-ns.yaml"
+  make_scenario tls-stale 443 test-release-tls test-release.stale-ns.svc > "$s"
+  run_assert "$s"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
+  [[ "$output" == *"host_namespace_mismatch"* ]]
+  [[ "$output" != *"ASSERTION_RESULT: PASS"* ]]
+}
+
+@test "tls-cert-valid FAILs a .svc.cluster.local tls_host that names another namespace" {
+  stub_valid_tls_for test-release.stale-ns.svc.cluster.local
+  local s="$TEST_TMPDIR/tcv-stale-fqdn.yaml"
+  make_scenario tls-stale-fqdn 443 test-release-tls test-release.stale-ns.svc.cluster.local > "$s"
+  run_assert "$s"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"host_namespace_mismatch"* ]]
+}
+
+@test "tls-cert-valid still PASSes a .svc.cluster.local tls_host in the probed namespace and a custom hostname" {
+  local host s
+  for host in test-release.test-ns.svc.cluster.local app.example.com; do
+    stub_valid_tls_for "$host"
+    s="$TEST_TMPDIR/tcv-ok-$host.yaml"
+    make_scenario tls-ok 443 test-release-tls "$host" > "$s"
+    run_assert "$s"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ASSERTION_RESULT: PASS"* ]]
+  done
+}
+
 @test "tls-cert-valid passes a quote-bearing tls_host as one --resolve argv element" {
   local rec="$TEST_TMPDIR/kubectl-args.txt" sentinel="$TEST_TMPDIR/pwned"
   local host="h';touch $sentinel;'"

@@ -11,6 +11,7 @@ scales to zero when the trigger is inactive and back up when it is active.
 |---|---|
 | Chart renders kind `ScaledObject` or `ScaledJob` | Use this primer |
 | Chart gives the workload a fixed `spec.replicas` and a ScaledObject | A Helm upgrade resets the replicas; omit `spec.replicas` |
+| `helm install --wait` fails with "Deployment generation is 2, but latest observed generation is 1" | KEDA scaled the new Deployment down while Helm waited (1 of 3 live runs). Set `spec.replicas: 0` when the trigger starts at zero, as the reference chart does |
 
 ## Detection signals
 

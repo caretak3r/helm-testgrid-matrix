@@ -1,0 +1,223 @@
+#!/usr/bin/env bats
+# no-plaintext-secrets runs real `helm template` on a small chart. It needs helm and yq, no cluster.
+# ASSERTS_DIR points the suite at a mutated copy of engine/asserts (mutation runs).
+
+setup() {
+  ASSERTS="${ASSERTS_DIR:-$(cd "$BATS_TEST_DIRNAME/.." && pwd)}"
+  export PROJECT_DIR="$BATS_TEST_TMPDIR"
+  D="$BATS_TEST_TMPDIR"
+  mkdir -p "$D/chart/templates"
+  cat > "$D/chart/Chart.yaml" <<'YAML'
+apiVersion: v2
+name: shop
+version: 0.1.0
+YAML
+  cat > "$D/chart/templates/app.yaml" <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: shop}
+spec:
+  selector: {matchLabels: {app: shop}}
+  template:
+    metadata: {labels: {app: shop}}
+    spec:
+      containers:
+        - name: app
+          image: busybox
+          env:
+            - name: TOKEN_FILE
+              value: /etc/shop/token
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret | default "db" }}, key: password}}
+            {{- if .Values.dbPass }}
+            - name: DB_TOKEN
+              value: {{ .Values.dbPass | quote }}
+            {{- end }}
+YAML
+  cat > "$D/chart/templates/secret.yaml" <<'YAML'
+{{- if .Values.paintName }}
+apiVersion: v1
+kind: Secret
+metadata: {name: {{ .Values.paintName }}}
+{{- if .Values.emptyData }}
+data: {}
+{{- else if .Values.b64Data }}
+data: {color: Ymx1ZQ==}
+{{- else }}
+stringData: {color: blue}
+{{- end }}
+{{- end }}
+YAML
+  echo 'replicas: 1' > "$D/values.yaml"
+}
+
+# scenario [assert-yaml-lines...] — the first assert is no-plaintext-secrets plus the given lines.
+scenario() {
+  cat > "$D/scenario.yaml" <<YAML
+id: t
+cluster: {provider: kind}
+product:
+  chart: chart
+  release: shop
+  namespace: test
+  values: values.yaml
+${SET:+  set: $SET}
+asserts:
+  - type: no-plaintext-secrets
+$(printf '    %s\n' "$@")
+YAML
+}
+
+run_assert() { run bash "$ASSERTS/no-plaintext-secrets.sh" "$D/scenario.yaml" 0; }
+
+@test "clean chart passes and reports what it scanned" {
+  scenario
+  run_assert
+  [ "$status" -eq 0 ]
+  [[ $output == *'ASSERTION_RESULT: PASS'* ]]
+  [[ $output == *'"findings":0'* ]]
+  [[ $output == *'"rendered_docs":1'* ]]
+}
+
+@test "a literal password in the values file fails and names the path, not the value" {
+  printf 'auth:\n  password: hunter2-plain\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'FINDING: [literal-secret] values:values.yaml auth.password'* ]]
+  [[ $output == *'ASSERTION_RESULT: FAIL'* ]]
+  [[ $output != *hunter2* ]]
+}
+
+@test "camelCase token and apiKey keys are caught" {
+  printf 'apiToken: aaa\nsvc:\n  apiKey: bbb\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'values.yaml apiToken'* ]]
+  [[ $output == *'values.yaml svc.apiKey'* ]]
+}
+
+@test "a literal secret in product.set fails" {
+  SET='{adminPassword: s3cr3t-set}' scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'FINDING: [literal-secret] scenario:product.set adminPassword'* ]]
+  [[ $output != *s3cr3t* ]]
+}
+
+@test "a rendered env entry with a secret name and a literal value fails" {
+  # dbPass is not a secret-looking key, so only the rendered Deployment shows the problem.
+  printf 'dbPass: plain-db-value\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'FINDING: [literal-secret] rendered Deployment/shop:env:DB_TOKEN'* ]]
+  [[ $output != *plain-db-value* ]]
+}
+
+@test "a rendered Secret with data fails; allow_secrets accepts it by name" {
+  printf 'paintName: paint\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'FINDING: [secret-data] rendered Secret/paint'* ]]
+  scenario 'allow_secrets: [paint]'
+  run_assert
+  [ "$status" -eq 0 ]
+}
+
+@test "a rendered Secret with base64 data fails too" {
+  printf 'paintName: paint\nb64Data: true\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'FINDING: [secret-data] rendered Secret/paint'* ]]
+  [[ $output != *Ymx1ZQ* ]]
+}
+
+@test "a rendered Secret with no data is not a finding" {
+  printf 'paintName: paint\nemptyData: true\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -eq 0 ]
+}
+
+@test "a PEM private key in a listed file fails; a certificate does not" {
+  printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' > "$D/cert.pem"
+  printf 'k: |\n  -----BEGIN RSA PRIVATE KEY-----\n  MIIB\n  -----END RSA PRIVATE KEY-----\n' > "$D/key.yaml"
+  scenario 'files: [cert.pem]'
+  run_assert
+  [ "$status" -eq 0 ]
+  scenario 'files: [key.yaml]'
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'FINDING: [private-key-block] file:key.yaml (text)'* ]]
+  [[ $output != *MIIB* ]]
+}
+
+@test "a private key in the values file fails" {
+  printf 'tls:\n  blob: |\n    -----BEGIN PRIVATE KEY-----\n    AAAA\n    -----END PRIVATE KEY-----\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'[private-key-block] values:values.yaml'* ]]
+}
+
+@test "allow accepts an exact finding path and nothing broader" {
+  printf 'auth:\n  password: x1\n  token: x2\n' >> "$D/values.yaml"
+  scenario 'allow: [auth.password]'
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'values:values.yaml auth.token'* ]]
+  [[ $output != *'auth.password'* ]]
+  scenario 'allow: [auth.password, auth.token]'
+  run_assert
+  [ "$status" -eq 0 ]
+}
+
+@test "secret references and file paths are not findings" {
+  cat >> "$D/values.yaml" <<'YAML'
+existingSecret: db-creds
+apiToken:
+  secretKey: api-token
+  mountPath: /etc/secrets
+tokenFile: /etc/shop/token
+password: ""
+secretsEnabled: true
+tokenRef: {name: x}
+YAML
+  scenario
+  run_assert
+  [ "$status" -eq 0 ]
+}
+
+@test "an empty chart cannot pass" {
+  rm "$D/chart/templates/"*.yaml
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'helm template rendered no document'* ]]
+}
+
+@test "a helm template failure fails" {
+  printf 'broken: {{ \n' > "$D/chart/templates/bad.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'helm template failed'* ]]
+}
+
+@test "a missing listed file fails" {
+  scenario 'files: [nope.yaml]'
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'listed file not found'* ]]
+}
+
+@test "a bad allow type fails closed" {
+  scenario 'allow: nope'
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'allow must be a list'* ]]
+}

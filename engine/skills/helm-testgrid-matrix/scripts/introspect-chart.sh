@@ -207,6 +207,7 @@ signals_json=$(jq -n \
     ("grafana-dashboard"  | select($gd)),
     ("external-dns"       | select($ed or ($k | index("DNSEndpoint")))),
     ("external-secrets"   | select($k | any(test("^(ExternalSecret|ClusterExternalSecret|SecretStore|ClusterSecretStore|PushSecret)$")))),
+    ("secrets-store-csi"  | select($k | index("SecretProviderClass"))),
     ("secrets"            | select($sr or ($k | index("Secret")))),
     ("security-context"   | select($sc)),
     ("autoscaling"        | select($k | any(test("^(HorizontalPodAutoscaler|VerticalPodAutoscaler|ScaledObject)$")))),

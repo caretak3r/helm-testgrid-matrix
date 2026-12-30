@@ -14,6 +14,8 @@ from typing import Any
 import pytest
 import yaml
 
+from testgrid.collect import CLOUD_PROVIDERS
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -26,7 +28,7 @@ def _write_yaml(path: Path, data: object) -> None:
     path.write_text(yaml.dump(data), encoding="utf-8")
 
 
-CLOUD_PROVIDERS = ["gke", "eks", "aks"]
+CLOUD_PROVIDER_NAMES = sorted(CLOUD_PROVIDERS)
 LOCAL_PROVIDERS = ["kind", "minikube", "k3d"]
 
 
@@ -109,7 +111,7 @@ def _build_run_with_cloud_scenarios(
 class TestCloudScenarioStatus:
     """VAL-DASH-013: Cloud-platform scenarios show AUTHORED status."""
 
-    @pytest.mark.parametrize("provider", CLOUD_PROVIDERS)
+    @pytest.mark.parametrize("provider", CLOUD_PROVIDER_NAMES)
     def test_cloud_provider_forces_authored_status(self, tmp_path: Path, provider: str) -> None:
         """A scenario with cluster_provider={gke,eks,aks} gets status AUTHORED
         even when the agent result says PASS."""
@@ -135,7 +137,7 @@ class TestCloudScenarioStatus:
             f"Local scenario (kind) should retain PASS, got {local.status}"
         )
 
-    @pytest.mark.parametrize("provider", CLOUD_PROVIDERS)
+    @pytest.mark.parametrize("provider", CLOUD_PROVIDER_NAMES)
     def test_cloud_scenario_without_result_still_authored(
         self, tmp_path: Path, provider: str
     ) -> None:
@@ -299,7 +301,7 @@ class TestCloudStatusRank:
 class TestCloudBadgeRendering:
     """VAL-DASH-011 + VAL-DASH-012: Cloud platform visual marker and tooltip."""
 
-    @pytest.mark.parametrize("provider", CLOUD_PROVIDERS)
+    @pytest.mark.parametrize("provider", CLOUD_PROVIDER_NAMES)
     def test_cloud_scenario_card_has_cloud_badge(self, tmp_path: Path, provider: str) -> None:
         """Rendered HTML for a cloud scenario contains a .badge.cloud element
         with accessible tooltip text."""
@@ -362,7 +364,7 @@ class TestCloudBadgeRendering:
             f"Local provider ({provider}) should not emit 'AUTHORED ONLY' text"
         )
 
-    @pytest.mark.parametrize("provider", CLOUD_PROVIDERS)
+    @pytest.mark.parametrize("provider", CLOUD_PROVIDER_NAMES)
     def test_cloud_status_cell_shows_authored(self, tmp_path: Path, provider: str) -> None:
         """The matrix status column for a cloud scenario shows AUTHORED."""
         from testgrid.collect import collect_run

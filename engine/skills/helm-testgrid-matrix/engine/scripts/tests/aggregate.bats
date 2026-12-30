@@ -396,6 +396,35 @@ YAML
   [ "$failed" = "      scenario-kind" ]
 }
 
+@test "aggregate.sh accepts AUTHORED for every authored-only provider in the manifest" {
+  cat > "$RUN_DIR/scenarios-snapshot.yaml" <<'YAML'
+scenarios:
+  - id: scenario-gke
+    cluster:
+      provider: gke
+  - id: scenario-eks
+    cluster:
+      provider: eks
+  - id: scenario-aks
+    cluster:
+      provider: aks
+YAML
+  cat > "$RUN_DIR/agent-1/result.yaml" <<'YAML'
+agent: 1
+results:
+  - scenario_id: scenario-gke
+    status: AUTHORED
+  - scenario_id: scenario-eks
+    status: AUTHORED
+  - scenario_id: scenario-aks
+    status: AUTHORED
+YAML
+
+  REPORTS_DIR="$REPORTS_DIR" run bash "$AGGREGATE" "run-test-001"
+  echo "output=$output" >&2
+  [ "$status" -eq 0 ]
+}
+
 # ---------------------------------------------------------------------------
 # Source-grep: aggregate.sh uses proper CSV quoting mechanism
 # ---------------------------------------------------------------------------

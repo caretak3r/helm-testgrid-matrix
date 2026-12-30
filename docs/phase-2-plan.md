@@ -29,24 +29,23 @@
   hand-authored scenarios. They covered a minimal install, cert-manager,
   an internal PostgreSQL subchart and two customer setups.
 
-## 1. Cloud cluster providers (EKS / GKE / AKS / vcluster)
+## 1. Cloud cluster providers (EKS / GKE / AKS)
 
 > **Deferred.** EKS, GKE and AKS support authored scenarios only.
-> The schema also accepts `vcluster`, but the engine has no provisioner for it.
+> `vcluster` was dropped from the schema because the engine has no provisioner for it.
 
 **Why it matters.** Most customer support escalations involve cloud-managed
 quirks — LoadBalancer behaviour, CSI drivers, IAM-bound service accounts,
 node-level eviction differences. Local kind cannot simulate these.
 
 **Extension point already in place.** `engine/templates/scenario.schema.json`
-already accepts `provider: eks|gke|aks|vcluster`. `engine/scripts/cluster-up.sh`
-skips the three cloud providers and rejects `vcluster` as unknown.
+already accepts `provider: eks|gke|aks`. `engine/defaults/providers.yaml` marks them
+`authored-only`, so `engine/scripts/cluster-up.sh` skips them.
 
 **Work**:
 - `engine/scripts/providers/eks.sh` — wraps `eksctl create cluster --config-file <cfg>` (faster than terraform for ephemeral)
 - `engine/scripts/providers/gke.sh` — wraps `gcloud container clusters create`
 - `engine/scripts/providers/aks.sh` — wraps `az aks create`
-- `engine/scripts/providers/vcluster.sh` — wraps `vcluster create` on an existing kind host
 - Refactor `cluster-up.sh` to dispatch to `providers/<provider>.sh`
 - Per-provider teardown symmetry
 - Add a `cluster.cloud_config` field to schema (region, instance type, node count) — keep it flat so terraform isn't needed for MVP

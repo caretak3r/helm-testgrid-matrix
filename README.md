@@ -239,10 +239,13 @@ types. Run `yq 'length' engine/asserts/registry.yaml` to check the count.
 
 | Category | Assertions |
 |----------|-----------|
+| Render-only (L0) | no-plaintext-secrets |
 | Presence (L1) | helm-status-deployed, labels-present, annotations-present, scheme-enforced, rbac-objects, security-context, network-policy, resources-present, imagepullsecrets-present, serviceaccount-annotations, scheduling-present, priority-class-present, probes-present, volume-mounts-present, pdb-present, hpa-present, init-containers, host-network, lifecycle-hooks, dns-config |
 | Operational state (L2) | pods-ready, qos-class-enforced, service-reachable |
 | Behavior (L3) | network-policy-enforced, mesh-mtls-enforced, tls-cert-valid, ingress-routes-traffic, gateway-routes-traffic, grpc-routes-traffic, tcp-routes-traffic, tls-passthrough-routes-traffic, pdb-disruption, policy-denies-violation, rbac-effective, scheduled-on-target |
 | Probe reports depth (dynamic) | smoke-script |
+
+`no-plaintext-secrets` renders the product chart and fails on a PEM private key, a rendered `Secret` with data, or a secret-named key with a literal value in the product values, `product.set` or any listed fixture file. It needs no cluster. Use it with the Secret-store scenarios (`security-external-secrets-live`, `security-secrets-store-csi-live`) to prove the chart never holds the secret.
 
 The sample chart also has [consumer probes](examples/sample-product-chart/chart-test/assertions/)
 for individual integrations.

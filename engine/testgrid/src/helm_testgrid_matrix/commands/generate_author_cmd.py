@@ -110,7 +110,7 @@ def _call_llm(llm_cmd: list[str], description: str, timeout: int = 120) -> str:
         "- The YAML must validate against the helm-testgrid-matrix scenario schema "
         "(engine/templates/scenario.schema.json).\n"
         "- Required top-level keys: id, cluster, product, asserts.\n"
-        "- cluster.provider must be one of: kind, minikube, k3d, eks, gke, aks, vcluster.\n"
+        "- cluster.provider must be one of: kind, minikube, k3d, eks, gke, aks.\n"
         "- id must match pattern: ^[a-z0-9][a-z0-9-]*$\n"
         "- asserts must be a non-empty array.\n"
         "- product.set values MUST be strings, numbers, or booleans (NOT nested objects).\n"

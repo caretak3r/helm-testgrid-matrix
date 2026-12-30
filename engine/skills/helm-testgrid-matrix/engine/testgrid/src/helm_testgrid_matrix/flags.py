@@ -12,7 +12,7 @@ from typing import Final
 #
 #   CLI flag            Env var          Notes
 #   ─────────────────   ─────────────    ─────────────────────────────────
-#   --backend           PROVIDER         kind|minikube|k3d|eks|gke|aks|vcluster
+#   --backend           PROVIDER         kind|minikube|k3d|eks|gke|aks
 #   --parallelism       NUM_AGENTS       Positive integer; passed as 3rd arg too
 #   --cluster-name      CLUSTER_NAME     Must match ^helm-testgrid-matrix-[a-z0-9-]+$
 #   --run-id            RUN_ID           Defaults to run-YYYYmmdd-HHMMSS-<pid>
@@ -42,7 +42,6 @@ SUPPORTED_BACKENDS: Final[list[str]] = [
     "eks",
     "gke",
     "aks",
-    "vcluster",
 ]
 
 # ── Cluster name prefix requirement ────────────────────────────────────────

@@ -70,7 +70,7 @@ def run_cmd(
         "--backend",
         "-b",
         metavar="PROVIDER",
-        help="Cluster provider: kind|minikube|k3d|eks|gke|aks|vcluster.",
+        help="Cluster provider: kind|minikube|k3d|eks|gke|aks.",
     ),
     parallelism: str | None = typer.Option(
         None,

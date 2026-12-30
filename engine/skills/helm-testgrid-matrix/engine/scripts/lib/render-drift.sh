@@ -65,12 +65,15 @@ _render_diff() {
 # The background job is a subshell around kubectl, so kill its child first.
 # kubectl writes stderr to a file: bash then cannot print "Terminated" for the
 # killed job. The file reaches stderr again unless the deadline killed kubectl.
+# This runs as a pipeline stage, where SIGINT has its default action. The trap
+# removes both files on SIGINT, and every return restores that default.
 _drift_live_read() {
   local limit=$1 per=10 out err pid rc
   local deadline=$((SECONDS + limit + 1)) # SECONDS has 1 s steps: stop after limit to limit+1 s
   ((limit < per)) && per=$limit
   out=$(mktemp) || return 1
   err=$(mktemp) || { rm -f "$out"; return 1; }
+  trap 'rm -f "$out" "$err"; exit 130' INT
   kubectl_ctx get -f - -o json --ignore-not-found "--request-timeout=${per}s" <&0 > "$out" 2> "$err" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
@@ -79,6 +82,7 @@ _drift_live_read() {
       kill "$pid" 2>/dev/null || true
       { wait "$pid" || true; } 2>/dev/null
       rm -f "$out" "$err"
+      trap - INT
       return 124
     fi
     sleep 0.1
@@ -87,6 +91,7 @@ _drift_live_read() {
   cat "$err" >&2
   ((rc == 0)) && cat "$out"
   rm -f "$out" "$err"
+  trap - INT
   return "$rc"
 }
 

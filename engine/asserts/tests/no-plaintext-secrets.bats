@@ -221,3 +221,168 @@ YAML
   [ "$status" -ne 0 ]
   [[ $output == *'allow must be a list'* ]]
 }
+
+@test "secretAccessKey, accessKey and a lone secretKey literal fail; secretKey beside a reference does not" {
+  cat >> "$D/values.yaml" <<'YAML'
+s3:
+  accessKey: AKIAEXAMPLE
+  secretAccessKey: wJalrXUtnFEMI
+minio:
+  secretKey: hunter22
+eso:
+  data:
+    - secretKey: db-pass
+      remoteRef: {key: prod/db}
+    - secretKey: cert
+      name: tls-cert
+YAML
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'values:values.yaml s3.accessKey'* ]]
+  [[ $output == *'values:values.yaml s3.secretAccessKey'* ]]
+  [[ $output == *'values:values.yaml minio.secretKey'* ]]
+  [[ $output != *'eso.data'* ]]
+  [[ $output != *hunter22* && $output != *wJalr* ]]
+}
+
+@test "a SECRET_KEY env entry with a literal value fails" {
+  printf 'dbPass: x\n' >> "$D/values.yaml"
+  sed -i.bak 's/DB_TOKEN/SECRET_KEY/' "$D/chart/templates/app.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'env:SECRET_KEY'* ]]
+}
+
+@test "a base64 private key in the values file fails; a base64 certificate does not" {
+  key=$(printf -- '-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----\n' | base64 | tr -d '\n')
+  crt=$(printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' | base64 | tr -d '\n')
+  printf 'tls:\n  crt: %s\n' "$crt" >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -eq 0 ]
+  printf '  key: %s\n' "$key" >> "$D/values.yaml"
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'[private-key-block] values:values.yaml tls.key'* ]]
+  [[ $output != *"$key"* ]]
+}
+
+@test "a base64 private key in product.set fails" {
+  key=$(printf -- '-----BEGIN PRIVATE KEY-----\nMIIB\n' | base64 | tr -d '\n')
+  SET="{tlsKey: $key}"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'[private-key-block] scenario:product.set tlsKey'* ]]
+}
+
+@test "a PGP private key block fails" {
+  printf 'k: |\n  -----BEGIN PGP PRIVATE KEY BLOCK-----\n  xcA\n  -----END PGP PRIVATE KEY BLOCK-----\n' > "$D/pgp.yaml"
+  printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\nxsA\n' > "$D/pub.asc"
+  scenario 'files: [pub.asc]'
+  run_assert
+  [ "$status" -eq 0 ]
+  scenario 'files: [pgp.yaml]'
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'[private-key-block] file:pgp.yaml (text)'* ]]
+}
+
+@test "a URL password fails; references and password-less URLs do not" {
+  cat >> "$D/values.yaml" <<'YAML'
+db:
+  dsn: postgres://app:s3cr3t@db.local:5432/shop
+cache:
+  url: redis://:hunter22@redis:6379
+ok:
+  a: postgres://app:${DB_PASS}@db.local/shop
+  b: postgres://app:<REPLACE_WITH_PASS>@db.local/shop
+  c: https://example.com:8443/path@x
+  d: https://user@example.com/repo.git
+  e: postgres://app:{{ .Values.pass }}@db.local/shop
+YAML
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'[url-password] values:values.yaml db.dsn'* ]]
+  [[ $output == *'[url-password] values:values.yaml cache.url'* ]]
+  [[ $output != *'ok.'* ]]
+  [[ $output != *s3cr3t* && $output != *hunter22* ]]
+}
+
+@test "a URL password in a rendered env value fails" {
+  printf 'dbPass: postgres://app:s3cr3t@db/shop\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'[url-password] rendered Deployment/shop:'* ]]
+}
+
+@test "a reference to a Secret is not a value: passwordSecret, tokenSecret, apiKeySecretName, SecretRef" {
+  cat >> "$D/values.yaml" <<'YAML'
+db:
+  passwordSecret: db-creds
+  tokenSecret: api-creds
+  apiKeySecretName: api-creds
+  credentialsSecret: cloud-creds
+  adminPasswordSecretRef: {name: x, key: pw}
+  apiKeySecret: api-creds
+YAML
+  scenario
+  run_assert
+  [ "$status" -eq 0 ]
+}
+
+@test "a bare or client secret literal still fails" {
+  printf 'oauth:\n  clientSecret: abc\n  jwtSecret: def\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'oauth.clientSecret'* && $output == *'oauth.jwtSecret'* ]]
+}
+
+@test "an angle-bracket placeholder is not a literal; a half placeholder is" {
+  cat >> "$D/values.yaml" <<'YAML'
+auth:
+  password: <REPLACE_WITH_PASSWORD>
+  token: "<change-me>"
+  apiKey: pre<x>
+YAML
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'auth.apiKey'* ]]
+  [[ $output != *'auth.password'* && $output != *'auth.token'* ]]
+}
+
+@test "an allow glob matches any run of characters and nothing outside it" {
+  printf 'auth:\n  password: x1\n  token: x2\nother:\n  token: x3\n' >> "$D/values.yaml"
+  scenario 'allow: ["auth.*"]'
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'other.token'* && $output != *'auth.'* ]]
+  scenario 'allow: ["auth.*", "other.t*n"]'
+  run_assert
+  [ "$status" -eq 0 ]
+  scenario 'allow: ["auth.pass*", "other.tok"]'
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'auth.token'* && $output == *'other.token'* && $output != *'auth.password'* ]]
+}
+
+@test "an allow glob treats regex characters in the path as plain text" {
+  printf 'a:\n  password: x1\nb:\n  password: x2\nc_password: x3\n' >> "$D/values.yaml"
+  scenario 'allow: ["a.p+*", "b.(password)", "c.password"]'
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'a.password'* && $output == *'b.password'* && $output == *'c_password'* ]]
+}
+
+@test "an allow glob on a rendered object path accepts a Secret finding set" {
+  printf 'dbPass: x\n' >> "$D/values.yaml"
+  scenario 'allow: ["Deployment/shop:*"]'
+  run_assert
+  [ "$status" -eq 0 ]
+}

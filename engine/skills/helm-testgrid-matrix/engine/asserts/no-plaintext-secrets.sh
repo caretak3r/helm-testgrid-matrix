@@ -13,15 +13,28 @@
 # structurally, any other file for PEM blocks only), and the
 # helm template output with the same values and set.
 # A finding is any of:
-#   private-key-block  a PEM "PRIVATE KEY" block in any scanned text
+#   private-key-block  a PEM or PGP "PRIVATE KEY" block in any scanned text, or a
+#                      scalar that is the base64 of such a block (a values tls.key)
 #   secret-data        a rendered kind Secret with data or stringData
+#   url-password       a scalar with a URL that carries a password,
+#                      scheme://user:pass@host (a DSN); $VAR, <placeholder> and
+#                      {{ template }} passwords are references, not findings
 #   literal-secret     a key whose last word is password, passwd, passphrase,
-#                      token, secret or credential(s), or that ends in apikey
-#                      or privatekey, with a non-empty literal value; also an
-#                      env entry {name: <such a key>, value: <literal>}.
-#                      Keys that start with "existing" name a Secret, not a value.
-# `allow` lists exact finding paths (as printed in FINDING lines); `allow_secrets`
-# lists rendered Secret names. Finding lines name the place, never the value.
+#                      token, secret or credential(s), or that ends in apikey,
+#                      accesskey or privatekey, or is exactly secretKey, with a
+#                      non-empty literal value; also an env entry
+#                      {name: <such a key>, value: <literal>}.
+#                      These name a Secret, not a value, and are no finding:
+#                      keys that start with "existing"; a key of the form
+#                      <password|token|credential|apiKey|...>Secret (passwordSecret:
+#                      my-secret); secretKey next to a name, remoteRef,
+#                      existingSecret, secretName or mountPath key (the key inside
+#                      a Secret); a value like <REPLACE_WITH_X> (a placeholder).
+# `allow` lists finding paths (as printed in FINDING lines). An entry without "*"
+# must match the whole path. "*" matches any run of characters, dots included:
+# `Deployment/shop:*` allows every finding of that object, `auth.*` every key under auth.
+# `allow_secrets` lists exact rendered Secret names. Finding lines name the place,
+# never the value.
 # The check FAILs when the chart renders no document, so an empty chart cannot pass.
 set -euo pipefail
 
@@ -56,20 +69,32 @@ project="${PROJECT_DIR:-$PWD}"
 # jq filter: one JSON document in, {leaves, findings} out. Values never leave jq.
 read -r -d '' FILTER <<'JQ' || true
 def words: gsub("(?<a>[a-z0-9])(?<b>[A-Z])"; "\(.a) \(.b)") | ascii_downcase | [scan("[a-z0-9]+")];
-def sensitive:
+def sensitive($sib):
   words as $w
   | ($w | length) > 0 and ($w[0] != "existing")
-    and (($w[-1] | IN("password", "passwd", "passphrase", "token", "secret", "credential", "credentials"))
-      or (($w | length) >= 2 and (($w[-2:] | join("")) | IN("apikey", "privatekey"))));
-def literal: (type == "string" and length > 0 and (startswith("{{") | not)) or type == "number";
+    and ((($w[-1] | IN("password", "passwd", "passphrase", "token", "secret", "credential", "credentials"))
+          and (($w[-1] != "secret") or (($w[:-1] | join("")) | test("(password|passwd|passphrase|token|credentials?|apikey|privatekey|accesskey)$") | not)))
+      or (($w | length) >= 2 and (($w[-2:] | join("")) | IN("apikey", "privatekey", "accesskey")))
+      or ($w == ["secret", "key"] and (($sib | keys) | any(IN("name", "remoteRef", "existingSecret", "secretName", "mountPath")) | not)));
+def literal:
+  (type == "string" and length > 0 and (startswith("{{") | not) and (test("^<[^<>]+>$") | not)) or type == "number";
+def urlpw: type == "string" and test("[A-Za-z][A-Za-z0-9+.-]*://[^/\\s:@]*:(?![$<{])[^/\\s@]+@");
+def b64key: type == "string" and test("^LS0tLS1CRUdJ")
+  and (try (@base64d | test("-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----")) catch false);
 def dot: map(tostring) | join(".");
 def walk_doc($src; $prefix):
   . as $doc
-  | ([paths(scalars) | select((.[-1] | type) == "string" and ((. as $p | $doc | getpath($p)) | literal) and (.[-1] | sensitive))]
+  | ([paths(scalars) | . as $p | ($doc | getpath($p)) as $v
+      | select((($p[-1] | type) == "string") and ($v | literal)
+          and ($p[-1] | sensitive(($doc | getpath($p[:-1])) | if type == "object" then . else {} end)))]
       | map({src: $src, path: ($prefix + dot), rule: "literal-secret"})) as $keys
-  | ([.. | objects | select((.name | type) == "string" and (.name | sensitive) and (.value | literal))]
+  | ([.. | objects | select((.name | type) == "string" and (.name | sensitive({})) and (.value | literal))]
       | map({src: $src, path: ($prefix + "env:" + .name), rule: "literal-secret"})) as $envs
-  | $keys + $envs;
+  | ([paths(scalars) | . as $p | select(($doc | getpath($p)) | urlpw)]
+      | map({src: $src, path: ($prefix + dot), rule: "url-password"})) as $urls
+  | ([paths(scalars) | . as $p | select(($doc | getpath($p)) | b64key)]
+      | map({src: $src, path: ($prefix + dot), rule: "private-key-block"})) as $b64
+  | $keys + $envs + $urls + $b64;
 select(type == "object")
 | (if .kind == "Secret" and (.apiVersion | type) == "string" then
      {leaves: 1,
@@ -89,7 +114,7 @@ leaves=0
 
 scan_stream() { # <label> <file> <json|yaml|text>
   local label=$1 file=$2 kind=$3 out
-  if grep -Eq -- '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----' "$file"; then
+  if grep -Eq -- '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----' "$file"; then
     jq -nc --arg s "$label" '{src: $s, path: "(text)", rule: "private-key-block"}' >> "$tmp/findings"
   fi
   if [[ $kind == text ]]; then
@@ -153,7 +178,10 @@ rendered_docs=$(count_rendered_docs "$tmp/rendered.yaml")
 scan_stream "rendered" "$tmp/rendered.yaml" yaml
 
 # Apply the allowlist, then report.
-jq -s -c --argjson allow "$allow" 'map(select((.path as $p | $allow | index($p)) | not))' "$tmp/findings" > "$tmp/kept"
+# An allow entry is an exact path, or a glob where "*" matches any run of characters.
+jq -s -c --argjson allow "$allow" '
+  def globre: split("*") | map(gsub("(?<c>[^A-Za-z0-9_])"; "\\\(.c)")) | join(".*");
+  map(select((.path as $p | $allow | any(. as $g | $p | test("^" + ($g | globre) + "$"))) | not))' "$tmp/findings" > "$tmp/kept"
 count=$(jq 'length' "$tmp/kept")
 if [[ $count -gt 0 ]]; then
   jq -r '.[] | "FINDING: [\(.rule)] \(.src) \(.path)"' "$tmp/kept" >&2

@@ -103,6 +103,32 @@ dispatch() {
   [ ! -s "$LOG" ]
 }
 
+@test "profile dispatch: run-meta k8s_version is the profile cluster version, not the scenario's" {
+  dispatch --profile core
+  [ "$status" -eq 0 ]
+  [ "$(yq '.k8s_version' "$RUN/run-meta.yaml")" = "$(yq '.kubernetes.kind' "$BATS_TEST_DIRNAME/../../defaults/versions.yaml")" ]
+  printf 'kubernetes:\n  kind: v1.29.4\n' > "$PROJECT_DIR/chart-test/versions.yaml"
+  rm -rf "$REPORTS_DIR"
+  dispatch --profile core
+  [ "$status" -eq 0 ]
+  [ "$(yq '.k8s_version' "$RUN/run-meta.yaml")" = v1.29.4 ]
+}
+
+@test "profile dispatch: an invalid profile kubernetes.kind version exits 2 before writing run-meta" {
+  printf 'kubernetes:\n  kind: latest\n' > "$PROJECT_DIR/chart-test/versions.yaml"
+  dispatch --profile core
+  [ "$status" -eq 2 ]
+  [[ "$output" == *INFRA_ERROR* ]]
+  [ ! -e "$RUN/run-meta.yaml" ]
+}
+
+@test "non-profile dispatch: run-meta k8s_version stays the scenario's" {
+  dispatch
+  [ "$status" -eq 0 ]
+  [ "$(yq '.k8s_version' "$RUN/run-meta.yaml")" = v1.36.1 ]
+  ! yq -e 'has("cluster_profile")' "$RUN/run-meta.yaml"
+}
+
 @test "profile dispatch: one admitted cluster, distinct namespaces, scoped assertions and synchronous cleanup" {
   scenario second
   scenario third gke

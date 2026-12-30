@@ -59,6 +59,21 @@ cts_validate_profile() (
     '
 )
 
+# cts_profile_k8s_version [PROJECT_DIR] prints the kind node version a profile
+# cluster uses: engine defaults, overridden by PROJECT_DIR/chart-test/versions.yaml.
+cts_profile_k8s_version() (
+  set -o pipefail
+  local defaults files
+  defaults="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../defaults" && pwd)/versions.yaml" || return 1
+  files=("$defaults")
+  if [[ -n ${1:-} && -f $1/chart-test/versions.yaml ]]; then
+    files+=("$1/chart-test/versions.yaml")
+  fi
+  # shellcheck disable=SC2016 # $item is a yq variable
+  yq eval-all -o=json '. as $item ireduce ({}; . * $item)' "${files[@]}" |
+    jq -er '.kubernetes.kind | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))'
+)
+
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   cts_validate_profile "$@"
 fi

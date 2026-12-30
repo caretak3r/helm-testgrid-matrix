@@ -386,12 +386,21 @@ if [ -f "$cabs/Chart.yaml" ]; then
   CHART_VERSION=$(yq '.version' "$cabs/Chart.yaml")
 fi
 
+# A profile run executes on the profile cluster, so its version replaces each scenario's.
+_profile_k8s=""
+if [[ -n $_profile_plan ]]; then
+  _profile_k8s=$(cts_profile_k8s_version "$PROJECT_DIR") || {
+    echo "INFRA_ERROR: no valid kubernetes.kind version for the profile cluster" >&2
+    exit 2
+  }
+fi
+
 # Collect all unique providers and k8s_versions across matched scenarios
 ALL_PROVIDERS=()
 ALL_K8S_VERSIONS=()
 for f in "${MATCHED[@]}"; do
   p=$(yq '.cluster.provider // "kind"' "$f")
-  k=$(yq '.cluster.k8s_version // ""' "$f")
+  k=${_profile_k8s:-$(yq '.cluster.k8s_version // ""' "$f")}
   ALL_PROVIDERS+=("$p")
   ALL_K8S_VERSIONS+=("$k")
 done

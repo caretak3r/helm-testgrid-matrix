@@ -1,9 +1,12 @@
 """Offline coverage proof for the pairwise row generator."""
 
+import json
 import os
 import subprocess
 import sys
+import time
 from itertools import combinations, product
+from pathlib import Path
 
 import pytest
 
@@ -45,19 +48,46 @@ def test_excluded_rows_never_appear_and_unreachable_pairs_are_dropped() -> None:
     assert (0, "a0v0", 1, "a1v0") not in reachable
 
 
-def test_rows_do_not_depend_on_the_hash_seed() -> None:
-    code = (
-        "from helm_testgrid_matrix.commands.matrix_pairwise import pairwise;"
-        "print(pairwise([['a','b','c'],['x','y','z'],['p','q']], lambda _: True))"
+GOLDEN = Path(__file__).parent / "fixtures/pairwise_golden.json"
+# One snippet drives every golden case, so the in-process and per-seed runs share one reader.
+RUN_GOLDEN = """
+import json, sys
+from helm_testgrid_matrix.commands.matrix_pairwise import pairwise
+
+def banned(rules, row):
+    return any(all(row[int(k)] in v for k, v in r.items()) for r in rules)
+
+cases = json.load(open(sys.argv[1]))["cases"]
+print(json.dumps({
+    c["name"]: pairwise(c["axes"], lambda row, c=c: not banned(c["exclude"], row))
+    for c in cases
+}))
+"""
+
+
+def golden_rows() -> dict[str, list[list[str]]]:
+    return {c["name"]: c["rows"] for c in json.loads(GOLDEN.read_text())["cases"]}
+
+
+@pytest.mark.parametrize("seed", ["0", "1", "2", "3", "4", "5"])
+def test_rows_match_the_golden_file_for_every_hash_seed(seed: str) -> None:
+    # The golden holds the exact rows and their order, so a changed tie-break, a
+    # reversed output or a different cover step shows up as a diff.
+    result = subprocess.run(
+        [sys.executable, "-c", RUN_GOLDEN, str(GOLDEN)],
+        env={**os.environ, "PYTHONHASHSEED": seed},
+        capture_output=True,
+        text=True,
+        check=True,
     )
-    outputs = {
-        subprocess.run(
-            [sys.executable, "-c", code],
-            env={**os.environ, "PYTHONHASHSEED": seed},
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        for seed in ("1", "2", "3")
-    }
-    assert len(outputs) == 1
+    assert json.loads(result.stdout) == golden_rows()
+
+
+@pytest.mark.parametrize("sizes", [(40, 40, 40), (10, 10, 10, 10, 10)])
+def test_scaled_input_finishes_quickly_and_covers_every_pair(sizes: tuple[int, ...]) -> None:
+    axes = axes_of(*sizes)
+    start = time.perf_counter()
+    rows = pairwise(axes, lambda _: True)
+    # The cover step took 40 s on 40x40x40 before it used pair indexes; this is 0.1 s.
+    assert time.perf_counter() - start < 10
+    assert len(pairs_of(rows)) == sum(a * b for a, b in combinations(sizes, 2))

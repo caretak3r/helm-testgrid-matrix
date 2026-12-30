@@ -32,10 +32,15 @@ not list it. The reason is the one in the map. The report changes no file and
 prints again when `init` changes nothing.
 
 One `Source:` line above the pack lines names the map that the report reads.
-It says `draft values map (drafted this run, not reviewed)` when `init` wrote
-the map in this run. It says `reviewed values map` when the file already
-existed. A verdict from a draft can be wrong: review the draft before you rely
-on it.
+`init` writes a draft with the first line `# DRAFT: written by htm init, not
+reviewed. Delete this line after review.` The line is a YAML
+comment. The line is not part of the map schema. The `Source:` line says
+`draft values map (drafted this run, not reviewed)` when `init` wrote the map in
+this run. It says `draft values map (written by an earlier init run, not
+reviewed)` when the file still has that first line. It says `reviewed values
+map` when the file has no such line: a hand-written map, or a draft from which
+a person removed the line. A verdict from a draft can be wrong: review the
+draft, then delete the line.
 
 ## Project discovery
 

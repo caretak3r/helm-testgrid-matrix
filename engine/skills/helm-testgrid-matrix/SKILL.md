@@ -75,8 +75,11 @@ gap instead of inventing an integration recipe.
   intent is `POSSIBLE`. The report is read-only and also prints when `init`
   changes nothing. One `Source:` line above the pack lines names the map that
   the report reads: `draft values map (drafted this run, not reviewed)` when
-  `init` wrote the map in this run, `reviewed values map` when the file
-  already existed.
+  `init` wrote the map in this run; `draft values map (written by an earlier
+  init run, not reviewed)` when the map still has the first-line comment
+  `# DRAFT: written by htm init, not reviewed. ...` that `init` writes;
+  `reviewed values map` otherwise. A person deletes that comment line after the
+  review.
 - `chart-test/matrix.yaml` (optional) expands with
   `helm-testgrid-matrix generate matrix` (`full`, `curated`; `pairwise` is
   rejected). Schema: `engine/templates/matrix.schema.json`.

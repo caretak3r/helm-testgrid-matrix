@@ -7,7 +7,8 @@
 #
 # Hermetic: the REAL run-scenario.sh runs from a temp engine dir with stub
 # kubectl/helm/kind on PATH. The kubectl stub FAILS on use-context under the
-# profile env. No cluster, no network.
+# profile env. No cluster, no network. The `kubectl config` calls run through the
+# real kubectl when RS_REAL_KUBECTL is set (read-only calls on temp files).
 
 
 setup() {
@@ -17,7 +18,7 @@ setup() {
 
   WORK_DIR="$(mktemp -d)"
   export RS_TEST_STATE="$WORK_DIR/state"
-  mkdir -p "$RS_TEST_STATE"
+  mkdir -p "$RS_TEST_STATE" "$WORK_DIR/tmp"
   echo "original-context" > "$RS_TEST_STATE/kube-context"
   : > "$RS_TEST_STATE/calls.log"
 
@@ -46,7 +47,16 @@ _setup_fake_bin() {
   cat > "$FAKE_BIN/kubectl" <<'EOF'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$RS_TEST_STATE/calls.log"
-if [ "${1:-}" = "config" ] && [ "${2:-}" = "current-context" ]; then
+if [ "${1:-}" = "config" ] && [ "${2:-}" = "view" ] && [ "${RS_STUB_VIEW_FAIL:-0}" = "1" ]; then
+  echo "error: cannot view" >&2
+  exit 1
+fi
+if [ "${1:-}" = "config" ] && [ "${2:-}" != "use-context" ] && [ -n "${RS_REAL_KUBECTL:-}" ]; then
+  exec "$RS_REAL_KUBECTL" "$@"
+fi
+if [ "${1:-}" = "config" ] && [ "${2:-}" = "view" ]; then
+  printf 'apiVersion: v1\nkind: Config\n'
+elif [ "${1:-}" = "config" ] && [ "${2:-}" = "current-context" ]; then
   cat "$RS_TEST_STATE/kube-context"
 elif [ "${1:-}" = "config" ] && [ "${2:-}" = "use-context" ]; then
   if [ -n "${CTS_PROFILE_NAMESPACE:-}" ]; then
@@ -108,6 +118,7 @@ EOF
   cat > "$FAKE_SCRIPTS/apply-scenario.sh" <<'EOF'
 #!/usr/bin/env bash
 echo "apply-scenario" >> "$RS_TEST_STATE/calls.log"
+echo "${KUBECONFIG:-}" > "$RS_TEST_STATE/apply-kubeconfig"
 if [ "${RS_STUB_APPLY_TERM:-0}" = "1" ]; then
   kill -TERM "$PPID"
 fi
@@ -156,6 +167,7 @@ _run_scenario() {
       PROJECT_DIR="$FAKE_PROJECT" REPORTS_DIR="$WORK_DIR/reports" \
       CLUSTER_NAME=helm-testgrid-matrix-bats-char \
       KEEP_CLUSTER=0 KEEP_ON_FAILURE=0 \
+      TMPDIR="$WORK_DIR/tmp" KUBECONFIG="$WORK_DIR/kubeconfig" \
       "$BASH_CMD" "$WORK_DIR/engine/scripts/run-scenario.sh" "$WORK_DIR/scenario.yaml"
 }
 
@@ -176,7 +188,132 @@ _run_profile() {
       KEEP_CLUSTER=1 KEEP_ON_FAILURE=1 \
       KUBE_CONTEXT=kind-helm-testgrid-matrix-bats-char \
       CTS_PROFILE_NAMESPACE=htm-at5-1 KUBECONFIG="$WORK_DIR/kubeconfig" \
+      TMPDIR="$WORK_DIR/tmp" \
       "$BASH_CMD" "$WORK_DIR/engine/scripts/run-scenario.sh" "$WORK_DIR/scenario.yaml"
+}
+
+# Source kubeconfig as a user has it: a decoy is the current context.
+_write_decoy_kubeconfig() {
+  cat > "$WORK_DIR/kubeconfig" <<'EOF'
+apiVersion: v1
+kind: Config
+current-context: decoy-prod
+clusters:
+- {name: c-decoy, cluster: {server: "https://127.0.0.1:1"}}
+- {name: c-run, cluster: {server: "https://127.0.0.1:2"}}
+users:
+- {name: u-decoy, user: {token: t-decoy}}
+- {name: u-run, user: {token: t-run}}
+contexts:
+- {name: decoy-prod, context: {cluster: c-decoy, user: u-decoy}}
+- {name: kind-helm-testgrid-matrix-bats-char, context: {cluster: c-run, user: u-run}}
+EOF
+  RS_REAL_KUBECTL="$(command -v kubectl || true)"
+  [ -n "$RS_REAL_KUBECTL" ] || skip "kubectl not installed"
+  export RS_REAL_KUBECTL
+}
+
+# An assert that records what a consumer script sees with a bare kubectl.
+_write_probe_assert() {
+  cat > "$FAKE_PROJECT/chart-test/asserts/char-probe.sh" <<'EOS'
+#!/usr/bin/env bash
+kubectl config current-context > "$RS_TEST_STATE/child-current" 2>&1
+kubectl config get-contexts -o name > "$RS_TEST_STATE/child-contexts" 2>&1
+echo "$KUBECONFIG" > "$RS_TEST_STATE/child-kubeconfig"
+find "$KUBECONFIG" -perm 600 > "$RS_TEST_STATE/child-mode"
+echo "ASSERTION_RESULT: ${RS_STUB_ASSERT_RESULT:-PASS}"
+EOS
+}
+
+_private_files() { find "$WORK_DIR/tmp" -name 'htm-kubeconfig.*'; }
+
+# The child saw a private file at $1 (a state file), and it is gone now.
+_private_file_gone() {
+  local seen
+  seen="$(cat "$RS_TEST_STATE/$1")"
+  [[ $seen == "$WORK_DIR/tmp/htm-kubeconfig."* ]]
+  [ ! -e "$seen" ]
+  [ -z "$(_private_files)" ]
+}
+
+@test "profile run: a child script with a bare kubectl sees only the run context" {
+  _write_decoy_kubeconfig
+  _write_scenario prof-private kind
+  _write_probe_assert
+  _run_profile
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RS_TEST_STATE/child-current")" = "kind-helm-testgrid-matrix-bats-char" ]
+  [ "$(cat "$RS_TEST_STATE/child-contexts")" = "kind-helm-testgrid-matrix-bats-char" ]
+  # The shared file keeps the user's own current-context.
+  [ "$(KUBECONFIG="$WORK_DIR/kubeconfig" "$RS_REAL_KUBECTL" config current-context)" = "decoy-prod" ]
+  [ "$(cat "$RS_TEST_STATE/child-kubeconfig")" != "$WORK_DIR/kubeconfig" ]
+}
+
+@test "profile run: the preinstall child gets the private kubeconfig too" {
+  _write_decoy_kubeconfig
+  _write_scenario prof-private-apply kind
+  _run_profile
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$RS_TEST_STATE/apply-kubeconfig")" == "$WORK_DIR/tmp/htm-kubeconfig."* ]]
+}
+
+@test "profile run: the private kubeconfig has mode 0600" {
+  _write_decoy_kubeconfig
+  _write_scenario prof-private-mode kind
+  _write_probe_assert
+  _run_profile
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$RS_TEST_STATE/child-mode")" == "$WORK_DIR/tmp/htm-kubeconfig."* ]]
+}
+
+@test "profile run: the private kubeconfig is removed after a pass" {
+  _write_decoy_kubeconfig
+  _write_scenario prof-private-pass kind
+  _write_probe_assert
+  _run_profile
+  [ "$status" -eq 0 ]
+  _private_file_gone child-kubeconfig
+}
+
+@test "profile run: the private kubeconfig is removed after a failed assert" {
+  _write_decoy_kubeconfig
+  _write_scenario prof-private-fail kind
+  _write_probe_assert
+  RS_STUB_ASSERT_RESULT=FAIL _run_profile
+  [ "$status" -ne 0 ]
+  _private_file_gone child-kubeconfig
+}
+
+@test "profile run: the private kubeconfig is removed after a helm failure" {
+  _write_decoy_kubeconfig
+  _write_scenario prof-private-helm kind
+  RS_STUB_HELM_FAIL=1 _run_profile
+  [ "$status" -ne 0 ]
+  _private_file_gone apply-kubeconfig
+}
+
+@test "profile run: the private kubeconfig is removed after SIGTERM" {
+  _write_decoy_kubeconfig
+  _write_scenario prof-private-term kind
+  RS_STUB_APPLY_TERM=1 _run_profile
+  [ "$status" -ne 0 ]
+  _private_file_gone apply-kubeconfig
+}
+
+@test "profile run: no private kubeconfig is left when it cannot be written" {
+  _write_scenario prof-private-view kind
+  RS_STUB_VIEW_FAIL=1 _run_profile
+  [ "$status" -ne 0 ]
+  [ "$(yq '.fail_stage' "$(_result_file)")" = "cluster-up" ]
+  [[ "$(yq '.fail_msg' "$(_result_file)")" == *"private kubeconfig"* ]]
+  [ -z "$(_private_files)" ]
+}
+
+@test "profile run: the context lookup names the run context" {
+  _write_scenario prof-lookup kind
+  _run_profile
+  [ "$status" -eq 0 ]
+  grep -qx 'kubectl config get-contexts -o name kind-helm-testgrid-matrix-bats-char' "$RS_TEST_STATE/calls.log"
 }
 
 @test "profile run: never calls use-context or current-context and leaves the context alone" {
@@ -196,6 +333,7 @@ _run_profile() {
   # Calls that need no cluster: the context lookup, the client version.
   bare="$(grep '^kubectl ' "$RS_TEST_STATE/calls.log" \
     | grep -vE '^kubectl (config get-contexts |version --client)' \
+    | grep -v '^kubectl config view --minify --flatten --context kind-helm-testgrid-matrix-bats-char$' \
     | grep -v -- '--context kind-helm-testgrid-matrix-bats-char ' || true)"
   [ -z "$bare" ] || { echo "kubectl without context: $bare"; false; }
   bare="$(grep '^helm ' "$RS_TEST_STATE/calls.log" \
@@ -225,6 +363,17 @@ EOS
   [ "$(yq '.fail_stage' "$(_result_file)")" = "cluster-up" ]
   [[ "$(yq '.fail_msg' "$(_result_file)")" == *"unknown kube context 'kind-helm-testgrid-matrix-bats-char'"* ]]
   [ "$(_calls 'use-context')" -eq 0 ]
+}
+
+@test "default run: children keep the caller's kubeconfig and no private file is made" {
+  _write_decoy_kubeconfig
+  _write_scenario prof-default-env kind
+  _write_probe_assert
+  _run_scenario
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RS_TEST_STATE/child-kubeconfig")" = "$WORK_DIR/kubeconfig" ]
+  [ "$(cat "$RS_TEST_STATE/apply-kubeconfig")" = "$WORK_DIR/kubeconfig" ]
+  [ -z "$(_private_files)" ]
 }
 
 @test "default run: still pins the context after cluster-up and restores it" {

@@ -73,6 +73,7 @@ case "${0##*/} $*" in
     release=$3
     while [[ $# -gt 1 && $1 != -f ]]; do shift; done
     [[ $1 == -f && $(yq .owner "$2") == "$release" ]] ;;
+  "kubectl config view "*) printf 'apiVersion: v1\nkind: Config\n' ;;
   "kubectl "*"get crd -o name") exit 0 ;;
   "kubectl "*"get crd "*) exit 1 ;;
 esac

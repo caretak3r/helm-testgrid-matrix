@@ -98,7 +98,7 @@ Each test script runs with these environment variables set:
 |----------|-------------|
 | `RELEASE` | Helm release name |
 | `NAMESPACE` | Kubernetes namespace |
-| `KUBECONFIG` | Path to the kubeconfig file for the test cluster |
+| `KUBECONFIG` | Path to the kubeconfig file for the test cluster. In a parallel profile run it is a private copy that holds only the test cluster's context, as the current context. It is removed when the run ends. |
 | `KUBE_CONTEXT` | Kubernetes context name for the test cluster |
 | `PROJECT_DIR` | Absolute path to the directory that contains the success manifest |
 | `REPORT_DIR` | Directory where the test run results are written |

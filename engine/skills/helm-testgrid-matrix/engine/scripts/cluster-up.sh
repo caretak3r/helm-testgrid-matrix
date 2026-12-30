@@ -53,6 +53,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
+. "$SCRIPT_DIR/lib/providers.sh"
 . "$SCRIPT_DIR/lib/kind-network.sh"
 
 # _read_k8s_version_from_config: read kubernetes.<provider> version from merged versions config.
@@ -140,6 +141,18 @@ require_docker() {
   command -v docker >/dev/null 2>&1 || return 0
   docker info >/dev/null 2>&1 || { echo "ERROR: Docker is not running. Start Docker, then run the command again." >&2; exit 1; }
 }
+
+case "$(provider_lifecycle "$PROVIDER")" in
+  authored-only)
+    echo "==> Cloud-native provider '$PROVIDER' — authored only; skipping cluster operations." >&2
+    echo "    This repo does not run cloud-native scenarios. Apply the scenario to your own" >&2
+    echo "    $PROVIDER cluster following the primer instructions." >&2
+    exit 0 ;;
+  local) : ;;
+  *)
+    echo "ERROR: unknown PROVIDER='$PROVIDER' (supported: kind, minikube, k3d)" >&2
+    exit 1 ;;
+esac
 
 case "$PROVIDER" in
   kind)
@@ -266,18 +279,6 @@ case "$PROVIDER" in
       k3d "${args[@]}"
     fi
     CONTEXT="k3d-${CLUSTER_NAME}"
-    ;;
-
-  gke|eks|aks)
-    echo "==> Cloud-native provider '$PROVIDER' — authored only; skipping cluster operations." >&2
-    echo "    This repo does not run cloud-native scenarios. Apply the scenario to your own" >&2
-    echo "    $PROVIDER cluster following the primer instructions." >&2
-    exit 0
-    ;;
-
-  *)
-    echo "ERROR: unknown PROVIDER='$PROVIDER' (supported: kind, minikube, k3d)" >&2
-    exit 1
     ;;
 esac
 

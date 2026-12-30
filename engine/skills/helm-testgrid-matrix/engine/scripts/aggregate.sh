@@ -312,10 +312,14 @@ EXPECTED_FAIL=$(
 )
 
 # AUTHORED is legitimate only for a scenario the snapshot puts on an
-# authored-only cloud provider (gke/eks/aks); any other AUTHORED row fails.
+# authored-only provider in defaults/providers.yaml; any other AUTHORED row fails.
+. "$SCRIPT_DIR/lib/providers.sh"
 CLOUD_IDS=""
 if [ -f "$SNAPSHOT" ]; then
-  CLOUD_IDS=$(yq '.scenarios[] | select(.cluster.provider == "gke" or .cluster.provider == "eks" or .cluster.provider == "aks") | .id' "$SNAPSHOT")
+  CLOUD_IDS=$(yq -r '.scenarios[] | [.id, .cluster.provider] | @tsv' "$SNAPSHOT" |
+    while IFS=$'\t' read -r _cid _cprov; do
+      if provider_is_cloud "$_cprov"; then printf '%s\n' "$_cid"; fi
+    done)
 fi
 
 # Failing statuses: anything that is not PASS, SKIP, cloud AUTHORED, or (when

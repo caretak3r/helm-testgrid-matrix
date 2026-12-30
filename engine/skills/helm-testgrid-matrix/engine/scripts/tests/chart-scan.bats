@@ -187,6 +187,19 @@ EOF
   [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = '["security/external-secrets"]' ]
 }
 
+@test "a SecretProviderClass maps to the secrets-store-csi primer" {
+  cat > "$CHART/templates/spc.yaml" <<'EOF'
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata:
+  name: demo
+EOF
+  run bash "$SCAN" "$CHART"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.signals' <<<"$output")" = '["secrets-store-csi"]' ]
+  [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = '["security/secrets-store-csi"]' ]
+}
+
 @test "near-miss evidence triggers none of the add-on signals" {
   # Annotation scraping is not the operator, grafana_folder is not the sidecar
   # label, and commented-out values are not a contract.

@@ -89,6 +89,7 @@ _setup_fake_engine() {
     ln -sf "$f" "$FAKE_SCRIPTS/lib/$(basename "$f")"
   done
   ln -sfn "$ENGINE_DIR/asserts" "$WORK_DIR/engine/asserts"
+  ln -sfn "$ENGINE_DIR/defaults" "$WORK_DIR/engine/defaults"
 
   cat > "$FAKE_SCRIPTS/cluster-up.sh" <<'EOF'
 #!/usr/bin/env bash

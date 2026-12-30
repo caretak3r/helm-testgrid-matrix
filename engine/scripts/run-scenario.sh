@@ -1049,7 +1049,11 @@ render_product_chart() {
 render_product_chart
 
 # Both context capture and the initial server version probe need kubectl.
-ORIGINAL_KUBE_CONTEXT="$(kubectl config current-context 2>/dev/null || echo "")"
+# A profile run never switches the context, so it has none to restore.
+ORIGINAL_KUBE_CONTEXT=""
+if [[ -z ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  ORIGINAL_KUBE_CONTEXT="$(kubectl config current-context 2>/dev/null || echo "")"
+fi
 trap 'restore_original_context' EXIT
 trap 'cleanup_on_signal' INT TERM
 write_versions_json || true
@@ -1059,13 +1063,17 @@ if [[ -z ${CTS_PROFILE_NAMESPACE:-} ]]; then
   # Defer context restore to run-scenario.sh for the entire workflow.
   CTS_NO_CONTEXT_RESTORE=1 bash "$SCRIPT_DIR/cluster-up.sh" 2>&1 | tee "$LOG_DIR/cluster-up.log" \
     || fail cluster-up "see $LOG_DIR/cluster-up.log"
+  # Pin all subsequent kubectl/helm operations to the scenario cluster context.
+  kubectl config use-context "$KUBE_CONTEXT" >/dev/null 2>&1 \
+    || fail cluster-up "unable to switch to kube context '$KUBE_CONTEXT'"
 else
   echo "==> Using ready profile cluster $CLUSTER_NAME in namespace $PRODUCT_NS"
+  # Parallel runs share one kubeconfig. use-context writes it under a lock and
+  # fails when another run holds the lock, so profile runs never switch: every
+  # call carries --context / --kube-context / KUBE_CONTEXT. Read-only check here.
+  kubectl config get-contexts -o name "$KUBE_CONTEXT" >/dev/null 2>&1 \
+    || fail cluster-up "unknown kube context '$KUBE_CONTEXT'"
 fi
-
-# Pin all subsequent kubectl/helm operations to the scenario cluster context.
-kubectl config use-context "$KUBE_CONTEXT" >/dev/null 2>&1 \
-  || fail cluster-up "unable to switch to kube context '$KUBE_CONTEXT'"
 
 # Re-write versions.json now that cluster is up (k8s_server version available)
 write_versions_json || true

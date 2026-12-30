@@ -2,7 +2,10 @@
 id: gateway-api-envoy-gateway-cert-manager-tls
 name: "Envoy Gateway + cert-manager TLS"
 description: "Installs cert-manager and envoy-gateway, issues a TLS certificate, creates Gateway with HTTPS listener using cert-manager Secret, and verifies HTTPS serving with expected cert."
-labels: {customer: any, profile: gateway-api-tls}
+labels:
+  customer: any
+  profile: gateway-api-tls
+  unsupported_under_profile: "the Certificate fixture, the sample-gw Gateway and the SAN check name the namespace sample and cannot follow the profile namespace"
 cluster:
   provider: kind
   helm_timeout: 10m

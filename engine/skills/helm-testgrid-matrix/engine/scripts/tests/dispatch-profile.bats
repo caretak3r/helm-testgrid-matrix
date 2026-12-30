@@ -414,3 +414,21 @@ YAML
   grep -q 'sample.sample.svc' "$RUN"/scenario-tls-mounted-projected-*/result.yaml
   [ ! -s "$LOG" ]
 }
+
+@test "profile dispatch: the namespace-literal gateway example scenarios are SKIP under a profile" {
+  local src="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios/gateway-api"
+  rm "$SCENARIOS/first.yaml"
+  cp "$src"/gateway-api-envoy-gateway-cert-manager-tls.yaml \
+    "$src"/gateway-api-istio-gateway-api-multi-listener.yaml \
+    "$src"/gateway-api-backend-tls-policy.yaml \
+    "$src"/gateway-api-istio-gateway-api-backend-tls-policy.yaml "$SCENARIOS/"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 0 and .fail == 0 and .skip == 4' "$RUN/result.yaml"
+  yq -e '[.scenarios[].status] | all_c(. == "SKIP")' "$RUN/result.yaml"
+  for id in gateway-api-envoy-gateway-cert-manager-tls gateway-api-istio-gateway-api-multi-listener \
+    gateway-api-backend-tls-policy gateway-api-istio-gateway-api-backend-tls-policy; do
+    grep -q 'cannot follow the profile namespace\|sample/sample' "$RUN"/scenario-"$id"-*/result.yaml
+  done
+  [ ! -s "$LOG" ]
+}

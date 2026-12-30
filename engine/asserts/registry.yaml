@@ -27,6 +27,7 @@ dns-config: L1
 helm-status-deployed: L1
 host-network: L1
 hpa-present: L1
+hpa-vpa-conflict: L1
 imagepullsecrets-present: L1
 init-containers: L1
 labels-present: L1

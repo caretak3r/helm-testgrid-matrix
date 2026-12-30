@@ -330,8 +330,7 @@ EOF
     [ "$status" -eq 0 ]
     [ "$(jq -c '.signals' <<<"$output")" = '["autoscaling"]' ]
   done
-  # No primer fits autoscaling yet, so the plan has none.
-  [ "$(jq -c '.integrations' <<<"$output")" = '[]' ]
+  [ "$(jq -c '[.integrations[].primer]' <<<"$output")" = '["autoscaling/keda","autoscaling/vpa"]' ]
 }
 
 @test "autoscaling values without an autoscaler template do not trigger autoscaling" {

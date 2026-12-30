@@ -1,0 +1,85 @@
+---
+id: autoscaling-vpa-hpa-conflict-guard
+name: "Vertical Pod Autoscaler — HPA Conflict Guard"
+description: >-
+  Installs metrics-server and the Vertical Pod Autoscaler, then installs a product chart that
+  ships a Recreate VPA limited to memory and an HPA on cpu for the same Deployment. The
+  hpa-vpa-conflict assert reads both objects from the cluster and proves they share no cpu or
+  memory target. It FAILs with both object names and the shared resource when the VPA also
+  controls cpu, because the VPA changes the request that the HPA scales against.
+labels: {customer: any, profile: autoscaling}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: helm
+      chart: metrics-server/metrics-server
+      version: 3.13.1
+      release: metrics-server
+      namespace: kube-system
+      repo:
+        name: metrics-server
+        url: "https://kubernetes-sigs.github.io/metrics-server/"
+      values:
+        args:
+          - --kubelet-insecure-tls
+        resources:
+          requests:
+            cpu: "25m"
+            memory: "48Mi"
+      wait: pods-ready
+      wait_timeout: 5m
+    - kind: helm
+      chart: fairwinds-stable/vpa
+      version: 5.2.3
+      release: vpa
+      namespace: vpa
+      repo:
+        name: fairwinds-stable
+        url: "https://charts.fairwinds.com/stable"
+      values:
+        recommender:
+          extraArgs:
+            v: "2"
+            recommender-interval: 15s
+            pod-recommendation-min-cpu-millicores: 15
+            pod-recommendation-min-memory-mb: 32
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "128Mi"
+        updater:
+          extraArgs:
+            updater-interval: 15s
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "64Mi"
+        admissionController:
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "64Mi"
+      wait: pods-ready
+      wait_timeout: 5m
+  helm_timeout: 5m
+product:
+  chart: integration-charts/vpa
+  release: sample
+  namespace: sample
+  values: chart-test/fixtures/autoscaling/vpa-hpa-values.yaml
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: hpa-vpa-conflict
+    namespace: sample
+    require_hpa: true
+tags: [autoscaling, live]
+mechanisms: ['addon:vpa', 'assert:hpa-vpa-conflict']
+category: autoscaling
+integration: vpa
+tier: live

@@ -474,7 +474,11 @@ the Deployment. Keep the health check path and port aligned with the app.
    The [NEG controller](https://github.com/kubernetes/ingress-gce/blob/master/pkg/neg/readiness/reflector.go)
    can also set this gate on timeout or [without a health check](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/standalone-neg).
    The script requires reason `LoadBalancerNegReady` and the Service NEG name
-   in the condition message. It fails if the controller omits that evidence.
+   in the condition message. For a Pod on a node in a non-default subnet, the
+   controller sets the gate without a NEG name (message `Pod belongs to a node
+   in non-default subnet.`). The script accepts only that message as the
+   exception. That case has no health evidence. Any other message that omits
+   the NEG name fails.
 4. For live verification, compare backend health with Pod IPs and ports in
    each zone. From the VPC, send `GET /` to the internal address. Check
    for HTTP 200 and the expected application response body.

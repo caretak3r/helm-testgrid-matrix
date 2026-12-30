@@ -21,6 +21,9 @@ fi
 
 # A True gate can also mean timeout or no health check. Require positive
 # feedback for this NEG, since LoadBalancerNegReady alone can mean no NEG.
+# One reason-only case is accepted: for a Pod on a node in a non-default
+# subnet the controller sets the gate True without naming a NEG (ingress-gce
+# pkg/neg/readiness/reflector.go:249-250). Match only that exact message.
 if ! "${kctl[@]}" pods -l "app=$RELEASE" -o json | jq -e --arg neg "$neg" '
   "cloud.google.com/load-balancer-neg-ready" as $gate |
   .items | type == "array" and length > 0 and all(.[];
@@ -28,7 +31,8 @@ if ! "${kctl[@]}" pods -l "app=$RELEASE" -o json | jq -e --arg neg "$neg" '
     any(.status.conditions[]?; .type == "Ready" and .status == "True") and
     any(.status.conditions[]?; .type == $gate and .status == "True" and
       .reason == "LoadBalancerNegReady" and
-      any((.message // "") | scan("[a-zA-Z0-9_-]+"); . == $neg)))
+      (any((.message // "") | scan("[a-zA-Z0-9_-]+"); . == $neg) or
+       (.message // "" | startswith("Pod belongs to a node in non-default subnet.")))))
 ' >/dev/null; then
   echo "FAIL: expected Ready Pods with health feedback for NEG $neg" >&2
   exit 1

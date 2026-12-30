@@ -186,7 +186,17 @@ EOF
   run bash "$ENGINE/asserts/smoke-script.sh" "$scenario" "$idx"
   [ "$status" -eq 0 ]
   [[ "$output" == *"ASSERTION_DEPTH: L1"* ]]
+  # Non-default subnet: ingress-gce reflector.go:249-250 sets True without a NEG name.
+  jq '.pods.items[0].status.conditions[1].message = "Pod belongs to a node in non-default subnet. Marking condition \"cloud.google.com/load-balancer-neg-ready\" to True."' \
+    "$STATE" > "$STATE.subnet"
+  run env STATE="$STATE.subnet" bash "$ENGINE/asserts/smoke-script.sh" "$scenario" "$idx"
+  [ "$status" -eq 0 ]
   for mutation in '.gateway.status.conditions[0].status = "False"' '.gateway.status.addresses = []' \
+    '.pods.items[0].status.conditions[1].message = "Pod belongs to a node in non-default subnet. Marking condition \"x\" to True." | .pods.items[0].status.conditions[1].status = "False"' \
+    '.pods.items[0].status.conditions[1].message = "Pod belongs to a node in non-default subnet. Marking condition \"x\" to True." | .pods.items[0].status.conditions[1].reason = "LoadBalancerNegTimeout"' \
+    '.pods.items[0].status.conditions[1].message = "Pod belongs to a node in non-default subnet. Marking condition \"x\" to True." | del(.pods.items[0].status.conditions[1])' \
+    '.pods.items[0].status.conditions[1].message = "Waiting for pod to become healthy in at least one of the NEG(s): [sample-neg-x]"' \
+    '.pods.items[0].status.conditions[1].message = "Pod is not in a node in non-default subnet."' \
     '.service.metadata.annotations = {}' '.service.metadata.annotations["cloud.google.com/neg-status"] = "invalid"' \
     '.service.metadata.annotations["cloud.google.com/neg-status"] |= (fromjson | .network_endpoint_groups = {"81":"sample-neg"} | tojson)' \
     '.pods.items = []' '.pods.items[0].spec.readinessGates = []' '.pods.items[0].status.conditions[0].status = "False"' \

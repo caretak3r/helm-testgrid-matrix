@@ -1,0 +1,50 @@
+---
+id: pdb-graceful-drain
+name: "Capability: PDB blocks eviction and preStop drains traffic"
+description: >-
+  Preinstalls a two-replica workload with a PodDisruptionBudget (minAvailable 1)
+  and a preStop sleep, next to the sample release. The sample chart has no
+  budget or lifecycle hook of its own. graceful-drain rolling-restarts the
+  workload under load through its Service and proves no request fails and every
+  old Pod stays Terminating for the preStop drain. pdb-disruption then evicts
+  one Pod while two requests stream through it and proves the next eviction
+  breaches the budget. The restart goes first so both replicas are Ready when
+  the budget is read. Use an isolated cluster: both asserts evict or restart Pods.
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: raw_manifest
+      path: chart-test/fixtures/disruption/drain-workload.yaml
+      namespace: sample
+product:
+  chart: ./chart
+  release: sample
+  namespace: sample
+  set:
+    image.repository: "public.ecr.aws/nginx/nginx"
+    image.tag: "1.29-alpine"
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+  - type: graceful-drain
+    namespace: sample
+    deployment: drain-web
+    service: drain-web
+    port: 8080
+    path: /stream
+    min_terminating_seconds: 8
+  - type: pdb-disruption
+    namespace: sample
+    pdb: drain-web
+    port: 8080
+    path: /stream
+tags: [capability, disruption]
+mechanisms: ['assert:graceful-drain', 'assert:pdb-disruption']
+category: capability
+capability: pdb-graceful-drain
+tier: live

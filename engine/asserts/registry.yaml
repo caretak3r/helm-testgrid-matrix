@@ -50,6 +50,7 @@ service-reachable: L2
 
 # --- L3: behavioral / traffic / enforcement ---
 gateway-routes-traffic: L3
+graceful-drain: L3
 grpc-routes-traffic: L3
 ingress-routes-traffic: L3
 mesh-mtls-enforced: L3

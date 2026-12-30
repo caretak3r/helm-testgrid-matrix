@@ -4,12 +4,20 @@
 #           prometheus_namespace: monitoring, prometheus_service: kps-prometheus}
 # Proves a ServiceMonitor works end to end. First its selector must match a Service
 # (labels, and the namespaces from namespaceSelector) and each endpoint `port` name
-# must exist on a matched Service. Then Prometheus must list active targets in the
-# scrape pool serviceMonitor/<namespace>/<servicemonitor>/ and every one must be
-# health "up". A selector that matches nothing, a wrong port name, and a
-# ServiceMonitor that Prometheus does not select each fail with their own message.
+# must exist on a matched Service. Then the Prometheus resource behind prometheus_service
+# (the Service selector label operator.prometheus.io/name) must select the ServiceMonitor
+# through serviceMonitorSelector and serviceMonitorNamespaceSelector; this is read from
+# Kubernetes, so an unselected ServiceMonitor fails at once. Then Prometheus must list active
+# targets in the scrape pool serviceMonitor/<namespace>/<servicemonitor>/ and every one must
+# be health "up". Prometheus keeps the targets of an older ServiceMonitor spec until the
+# operator config reload lands (60 to 110 s), so a target counts only when its pool index,
+# Service, port (name or targetPort), path and scheme equal the CURRENT spec; the assert
+# waits for that, up to timeout, and never passes on an older target. A selector that
+# matches nothing, a wrong port name, and a ServiceMonitor that Prometheus does not select
+# each fail with their own message.
 # Optional: prometheus_port (default 9090), min_targets (default 1),
-# timeout (default 300, seconds to wait for Prometheus to discover and scrape).
+# timeout (default 300, seconds to wait for Prometheus to reload and scrape). An edit that
+# leaves no Service or no running pod for the endpoint fails after the full timeout.
 set -euo pipefail
 
 fail() {
@@ -44,14 +52,18 @@ smj=$("${kube[@]}" -n "$ns" get servicemonitors.monitoring.coreos.com "$sm" -o j
   fail "cannot read ServiceMonitor $ns/$sm: ${smj:0:200}"
 
 # Same matching the operator does: matchLabels and matchExpressions as one selector.
-selector=$(jq -r '.spec.selector // {} | [
+# Reads a label selector object on stdin, prints the `kubectl -l` string.
+label_selector() {
+  jq -r '. // {} | [
     (.matchLabels // {} | to_entries[] | "\(.key)=\(.value)"),
     (.matchExpressions // [] | .[] |
       if .operator == "In" then "\(.key) in (\(.values | join(",")))"
       elif .operator == "NotIn" then "\(.key) notin (\(.values | join(",")))"
       elif .operator == "Exists" then .key
       else "!\(.key)" end)
-  ] | join(",")' <<< "$smj")
+  ] | join(",")'
+}
+selector=$(jq -c '.spec.selector' <<< "$smj" | label_selector)
 
 # Services that match the selector in one scope; scope is `-n <ns>` or `--all-namespaces`.
 services_in() {
@@ -83,7 +95,52 @@ while IFS='|' read -r pname tport; do
     fail "ServiceMonitor $ns/$sm endpoint port '$pname' is not a port name on any matched Service ($(jq -r '[.[].metadata.name] | join(",")' <<< "$matched"))"
 done < <(jq -r '.spec.endpoints[] | "\(.port // "")|\(.targetPort // "")"' <<< "$smj")
 
-# Prometheus discovers the target after its next service-discovery refresh and scrape.
+# The Prometheus resource must select this ServiceMonitor now. Kubernetes answers at
+# once, before the operator has reloaded Prometheus.
+psvcj=$("${kube[@]}" -n "$pns" get services "$psvc" -o json 2>&1) ||
+  fail "cannot read Service $pns/$psvc: ${psvcj:0:200}"
+prom=$(jq -r '.spec.selector["operator.prometheus.io/name"] // empty' <<< "$psvcj")
+[[ -n $prom ]] || fail "Service $pns/$psvc has no operator.prometheus.io/name selector, so no Prometheus resource is known for it"
+promj=$("${kube[@]}" -n "$pns" get prometheuses.monitoring.coreos.com "$prom" -o json 2>&1) ||
+  fail "cannot read Prometheus $pns/$prom: ${promj:0:200}"
+psel=$(jq -c '.spec.serviceMonitorSelector // empty' <<< "$promj")
+[[ -n $psel ]] || fail "Prometheus $pns/$prom has no serviceMonitorSelector, so it selects no ServiceMonitor"
+psel=$(label_selector <<< "$psel")
+selected=$("${kube[@]}" -n "$ns" get servicemonitors.monitoring.coreos.com ${psel:+-l "$psel"} -o name 2>&1) ||
+  fail "cannot list ServiceMonitors in $ns: ${selected:0:200}"
+grep -qx "servicemonitor.monitoring.coreos.com/$sm" <<< "$selected" ||
+  fail "Prometheus $pns/$prom does not select ServiceMonitor $ns/$sm: its serviceMonitorSelector '${psel:-<empty>}' does not match the object labels"
+nssel=$(jq -c '.spec.serviceMonitorNamespaceSelector // empty' <<< "$promj")
+if [[ -z $nssel ]]; then
+  [[ $ns == "$pns" ]] ||
+    fail "Prometheus $pns/$prom has no serviceMonitorNamespaceSelector, so it reads ServiceMonitors only in $pns, not in $ns"
+else
+  nssel=$(label_selector <<< "$nssel")
+  nsout=$("${kube[@]}" get namespaces ${nssel:+-l "$nssel"} -o name 2>&1) ||
+    fail "cannot list namespaces: ${nsout:0:200}"
+  grep -qx "namespace/$ns" <<< "$nsout" ||
+    fail "Prometheus $pns/$prom does not select namespace $ns: its serviceMonitorNamespaceSelector '$nssel' does not match the namespace labels"
+fi
+
+# A target counts only when it matches the CURRENT spec (see the header). `.current` marks
+# it; `.idx` is the endpoint index of its pool.
+read -r -d '' current_targets <<'JQ' || true
+  ($sm.spec.endpoints // []) as $eps
+  | ($m | map("\(.metadata.namespace // $ns)/\(.metadata.name)")) as $svcs
+  | [.[] | (.scrapePool | ltrimstr($p) | try tonumber catch -1) as $i
+      | .discoveredLabels as $d | $eps[$i] as $e
+      | .idx = $i
+      | .current = ($i >= 0 and $e != null
+          and ("\($d.__meta_kubernetes_namespace)/\($d.__meta_kubernetes_service_name)" | IN($svcs[]))
+          and (if $e.port then $d.__meta_kubernetes_endpoint_port_name == $e.port
+               elif ($e.targetPort | type) == "number" then $d.__meta_kubernetes_pod_container_port_number == ($e.targetPort | tostring)
+               else $d.__meta_kubernetes_pod_container_port_name == $e.targetPort end)
+          and $d.__metrics_path__ == ($e.path // "/metrics")
+          and $d.__scheme__ == ($e.scheme // "http"))]
+JQ
+
+# Prometheus discovers the target after its operator config reload, a service-discovery
+# refresh and a scrape.
 pool="serviceMonitor/$ns/$sm/"
 deadline=$((SECONDS + timeout_s))
 while :; do
@@ -93,15 +150,24 @@ while :; do
     targets=
   fi
   if [[ -n $targets ]]; then
-    mine=$(jq -c --arg p "$pool" '[.data.activeTargets[] | select(.scrapePool | startswith($p))]' <<< "$targets") || mine='[]'
+    mine=$(jq -c --arg p "$pool" --arg ns "$ns" --argjson sm "$smj" --argjson m "$matched" \
+      "[.data.activeTargets[] | select(.scrapePool | startswith(\$p))] | $current_targets" <<< "$targets") || mine='[]'
     up=$(jq '[.[] | select(.health == "up")] | length' <<< "$mine")
     total=$(jq 'length' <<< "$mine")
-    (( up >= min_targets && up == total )) && break
+    stale=$(jq '[.[] | select(.current | not)] | length' <<< "$mine")
+    covered=$(jq '[.[] | select(.current) | .idx] | unique | length' <<< "$mine")
+    (( stale == 0 && covered == nep && up >= min_targets && up == total )) && break
   fi
   if (( SECONDS >= deadline )); then
     [[ -n $targets ]] || fail "Prometheus API on $pns/$psvc:$pport is unreachable: ${reply:0:300}"
     if (( total == 0 )); then
-      fail "Prometheus lists no active target for ServiceMonitor $ns/$sm: its serviceMonitorSelector does not select the object, or the namespace is excluded (selector matched $nmatch Service)"
+      fail "Prometheus lists no active target for ServiceMonitor $ns/$sm after ${timeout_s}s: no running pod has the endpoint port or targetPort, or Prometheus has not reloaded yet (Prometheus resource selects the object; selector matched $nmatch Service)"
+    fi
+    if (( stale > 0 )); then
+      fail "Prometheus still lists $stale of $total targets of ServiceMonitor $ns/$sm that do not match its current spec after ${timeout_s}s (config reload pending, or no running pod has the endpoint port): $(jq -r '[.[] | select(.current | not) | "\(.scrapePool) \(.scrapeUrl)"] | join("; ")' <<< "$mine")"
+    fi
+    if (( covered < nep )); then
+      fail "ServiceMonitor $ns/$sm has $nep endpoints but Prometheus lists targets for $covered of them"
     fi
     fail "ServiceMonitor $ns/$sm has $up of $total targets up (need $min_targets and none down): $(jq -r '[.[] | select(.health != "up") | "\(.scrapeUrl) \(.health) \(.lastError)"] | join("; ")' <<< "$mine")"
   fi

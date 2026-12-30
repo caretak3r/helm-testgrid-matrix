@@ -190,6 +190,17 @@ check_failure() {
   [ ! -e "$D/signals" ]
 }
 
+# The stub proxy sleeps 60 s: only the cleanup kill ends it, and the final `wait` blocks on it.
+@test "the kubectl proxy is stopped when the assert ends" {
+  start=$SECONDS
+  run bash "$ASSERTS/otlp-export.sh" "$D/scenario.yaml" 1
+  (( SECONDS - start < 30 ))
+  [ "$status" -eq 0 ]
+  pid=$(head -n 1 "$D/pids")
+  run kill -0 "$pid"
+  [ "$status" -ne 0 ]
+}
+
 @test "a kubectl proxy that exits fails" {
   check_failure no_proxy "kubectl proxy exited"
 }

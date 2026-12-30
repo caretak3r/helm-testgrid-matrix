@@ -38,6 +38,7 @@ nginx_http_requests_total 12
 nginx_connections_active{pod="web-1"} 2'
 case ${CASE:-} in
   http500) code=500; body='upstream error' ;;
+  http404) code=404 ;;
   html) ctype='text/html' ;;
   openmetrics) ctype='application/openmetrics-text; version=1.0.0'
     body='# TYPE nginx_up gauge
@@ -127,6 +128,10 @@ check_failure() {
 
 @test "HTTP 500 fails and names the code" {
   check_failure http500 "returned HTTP 500"
+}
+
+@test "HTTP 404 with a valid metrics body still fails" {
+  check_failure http404 "returned HTTP 404"
 }
 
 @test "a Content-Type that is not Prometheus text fails" {

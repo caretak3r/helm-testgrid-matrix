@@ -265,8 +265,12 @@ exposes `/metrics` through a Service and ships a ServiceMonitor.
 - `servicemonitor-scraped` reads the ServiceMonitor and proves its selector
   (`matchLabels` and `matchExpressions`, in the `namespaceSelector` namespaces)
   matches a Service, and that each endpoint `port` name exists on that Service.
-  It then polls `/api/v1/targets` until every target in scrape pool
-  `serviceMonitor/<ns>/<name>/` is `up`. It fails with a different message for
+  It then waits until Prometheus has loaded a config after the last change of
+  the ServiceMonitor spec (`/api/v1/status/runtimeinfo`, `lastConfigTime`), and
+  polls `/api/v1/targets` until every target in scrape pool
+  `serviceMonitor/<ns>/<name>/` matches the current spec and is `up`. An edit
+  that changes no generated config never causes a reload, so it fails after
+  the timeout. It fails with a different message for
   a selector that matches nothing, a wrong port name, and a ServiceMonitor that
   Prometheus does not select (no target in the pool).
 

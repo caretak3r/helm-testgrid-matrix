@@ -10,11 +10,25 @@
 # Kubernetes, so an unselected ServiceMonitor fails at once. Then Prometheus must list active
 # targets in the scrape pool serviceMonitor/<namespace>/<servicemonitor>/ and every one must
 # be health "up". Prometheus keeps the targets of an older ServiceMonitor spec until the
-# operator config reload lands (60 to 110 s), so a target counts only when its pool index,
-# Service, port (name or targetPort), path and scheme equal the CURRENT spec; the assert
-# waits for that, up to timeout, and never passes on an older target. A selector that
-# matches nothing, a wrong port name, and a ServiceMonitor that Prometheus does not select
-# each fail with their own message.
+# operator config reload lands (60 to 110 s). Two gates close that window:
+#  1. Prometheus must have loaded a config AFTER the spec of the ServiceMonitor last
+#     changed: /api/v1/status/runtimeinfo reloadConfigSuccess is true and lastConfigTime is
+#     in a later whole second than the newest managedFields time of an entry that owns spec
+#     fields (both give whole seconds, so that load started after the edit). This covers
+#     every endpoint field (relabelings, metricRelabelings, params, interval, auth, tls ...)
+#     without modelling them.
+#  2. A target counts only when its pool index, Service, port (name or targetPort), path and
+#     scheme equal the CURRENT spec; each endpoint needs a target.
+# The assert waits for both, up to timeout. A selector that matches nothing, a wrong port
+# name, and a ServiceMonitor that Prometheus does not select each fail with their own message.
+# Limits of gate 1 (the first three can still give a PASS; the last fails closed):
+#  - An unrelated Prometheus reload in the sub-second to few-second gap between the edit and
+#    the operator rewrite of its config Secret loads the OLD config after the edit time.
+#  - The API server and Prometheus clocks must agree to about 1 s.
+#  - Only the Prometheus replica behind prometheus_service is asked; a second replica can lag.
+#  - An edit that does not change the generated config (the operator writes no new config, so
+#    Prometheus does not reload), or a metadata-only edit by the manager that last wrote spec
+#    fields, waits for a reload that never comes and fails after timeout.
 # Optional: prometheus_port (default 9090), min_targets (default 1),
 # timeout (default 300, seconds to wait for Prometheus to reload and scrape). An edit that
 # leaves no Service or no running pod for the endpoint fails after the full timeout.
@@ -48,8 +62,26 @@ timeout_s=$(jq -er '.timeout // 300' <<< "$config")
 [[ $min_targets =~ ^[1-9][0-9]*$ && $timeout_s =~ ^[1-9][0-9]*$ ]] || fail "min_targets and timeout must be positive integers"
 kube=(kubectl --context "$KUBE_CONTEXT" --request-timeout=15s)
 
-smj=$("${kube[@]}" -n "$ns" get servicemonitors.monitoring.coreos.com "$sm" -o json 2>&1) ||
+smj=$("${kube[@]}" -n "$ns" get servicemonitors.monitoring.coreos.com "$sm" --show-managed-fields -o json 2>&1) ||
   fail "cannot read ServiceMonitor $ns/$sm: ${smj:0:200}"
+
+# RFC 3339 text (Z or an offset, optional fraction) to whole epoch seconds, for jq. The
+# fraction is dropped: a double cannot keep nanoseconds, and both sides are compared by second.
+read -r -d '' epoch_def <<'JQ' || true
+def epoch:
+  capture("^(?<t>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\\.[0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-9]{2})$") as $c
+  | ($c.t + "Z" | fromdateiso8601)
+    - (if $c.z == "Z" then 0
+       else (($c.z[1:3] | tonumber) * 3600 + ($c.z[4:6] | tonumber) * 60) * (if $c.z[0:1] == "-" then -1 else 1 end) end);
+JQ
+# Time of the newest write by a manager that owns spec fields (the status write of the
+# operator owns only f:status, so it does not count).
+spec_time=$(jq -r "$epoch_def"'
+  [.metadata.managedFields // [] | .[]
+   | select((.fieldsV1 // {} | has("f:spec")) and .time)
+   | .time | epoch] | max // empty' <<< "$smj") ||
+  fail "cannot read managedFields of ServiceMonitor $ns/$sm"
+[[ -n $spec_time ]] || fail "cannot tell when the spec of ServiceMonitor $ns/$sm last changed: no managedFields entry owns spec fields"
 
 # Same matching the operator does: matchLabels and matchExpressions as one selector.
 # Reads a label selector object on stdin, prints the `kubectl -l` string.
@@ -149,6 +181,14 @@ while :; do
   else
     targets=
   fi
+  # Gate 1: a config load after the last spec change. Any failure to read or parse is "not yet".
+  fresh=false
+  config_time='unknown'
+  if rt=$("${kube[@]}" get --raw "/api/v1/namespaces/$pns/services/$psvc:$pport/proxy/api/v1/status/runtimeinfo" 2>&1); then
+    config_time=$(jq -r '"\(.data.lastConfigTime) (reloadConfigSuccess=\(.data.reloadConfigSuccess))"' <<< "$rt" 2>/dev/null) || config_time='unreadable'
+    fresh=$(jq -r --argjson t "$spec_time" "$epoch_def"'
+      (.data.reloadConfigSuccess == true) and ((.data.lastConfigTime | epoch) > $t)' <<< "$rt" 2>/dev/null) || fresh=false
+  fi
   if [[ -n $targets ]]; then
     mine=$(jq -c --arg p "$pool" --arg ns "$ns" --argjson sm "$smj" --argjson m "$matched" \
       "[.data.activeTargets[] | select(.scrapePool | startswith(\$p))] | $current_targets" <<< "$targets") || mine='[]'
@@ -156,10 +196,12 @@ while :; do
     total=$(jq 'length' <<< "$mine")
     stale=$(jq '[.[] | select(.current | not)] | length' <<< "$mine")
     covered=$(jq '[.[] | select(.current) | .idx] | unique | length' <<< "$mine")
-    (( stale == 0 && covered == nep && up >= min_targets && up == total )) && break
+    [[ $fresh == true ]] && (( stale == 0 && covered == nep && up >= min_targets && up == total )) && break
   fi
   if (( SECONDS >= deadline )); then
     [[ -n $targets ]] || fail "Prometheus API on $pns/$psvc:$pport is unreachable: ${reply:0:300}"
+    [[ $fresh == true ]] ||
+      fail "Prometheus $pns/$psvc has not loaded a config since the spec of ServiceMonitor $ns/$sm last changed (epoch $spec_time) after ${timeout_s}s: last config load $config_time; the operator reload is pending or the edit changed no generated config"
     if (( total == 0 )); then
       fail "Prometheus lists no active target for ServiceMonitor $ns/$sm after ${timeout_s}s: no running pod has the endpoint port or targetPort, or Prometheus has not reloaded yet (Prometheus resource selects the object; selector matched $nmatch Service)"
     fi

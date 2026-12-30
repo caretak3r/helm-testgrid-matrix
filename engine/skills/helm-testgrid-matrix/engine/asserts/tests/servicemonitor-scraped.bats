@@ -3,7 +3,9 @@
 # only answers the selector `app=web`, the Prometheus resource that selects
 # ServiceMonitors with `release=kps`, and the Prometheus targets API. CASE picks the
 # failure to inject. A target counts only when it matches the current ServiceMonitor
-# spec, so `tgt` builds targets with the discovered labels Prometheus gives.
+# spec, so `tgt` builds targets with the discovered labels Prometheus gives. The stub adds a
+# managedFields entry (time in $D/mf_time) to the ServiceMonitor, and Prometheus answers
+# runtimeinfo from $D/runtime.json: its lastConfigTime must be after the spec change.
 setup() {
   ASSERTS="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   export D="$BATS_TEST_TMPDIR" KUBE_CONTEXT=kind-isolated NAMESPACE=test
@@ -33,6 +35,8 @@ YAML
   echo '{"spec":{"serviceMonitorSelector":{"matchLabels":{"release":"kps"}},"serviceMonitorNamespaceSelector":{}}}' > "$D/prom.json"
   echo 'servicemonitor.monitoring.coreos.com/web' > "$D/selected"
   echo 'namespace/test' > "$D/nslist"
+  echo 2026-01-01T00:00:00Z > "$D/mf_time"
+  set_runtime 2026-01-01T00:05:00Z
   set_targets "$(tgt serviceMonitor/test/web/0 up)" "$(tgt serviceMonitor/monitoring/kps-operator/0 down '{"__meta_kubernetes_namespace":"monitoring"}')"
 
   cat > "$D/kubectl" <<'STUB'
@@ -42,9 +46,11 @@ echo "$*" >> "$D/log"
 [[ "$1 $2 $3" == "--context kind-isolated --request-timeout=15s" ]] || exit 10
 shift 3
 case "$*" in
-  '-n test get servicemonitors.monitoring.coreos.com web -o json')
+  '-n test get servicemonitors.monitoring.coreos.com web --show-managed-fields -o json')
     [[ ${CASE:-} != no_sm ]] || { echo 'Error from server (NotFound)' >&2; exit 1; }
-    cat "$D/sm.json" ;;
+    jq -c --arg t "$(cat "$D/mf_time")" '.metadata.managedFields //= [
+      {manager:"kubectl-patch",operation:"Update",time:$t,fieldsType:"FieldsV1",fieldsV1:{"f:spec":{}}},
+      {manager:"prometheus-operator",operation:"Update",subresource:"status",time:"2030-01-01T00:00:00Z",fieldsType:"FieldsV1",fieldsV1:{"f:status":{}}}]' "$D/sm.json" ;;
   'get services -n test -l app=web -o json' | 'get services --all-namespaces -l app=web -o json') cat "$D/svc.json" ;;
   'get services -n other -l app=web -o json') echo '{"items":[{"metadata":{"name":"other-web","namespace":"other"},"spec":{"ports":[{"name":"metrics"}]}}]}' ;;
   'get services '*) echo '{"items":[]}' ;;
@@ -57,6 +63,10 @@ case "$*" in
     # With a `later` file, the targets change on the third call: Prometheus reloads.
     n=$(( $(cat "$D/polls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/polls"
     if [[ -f $D/later ]] && (( n >= 3 )); then cat "$D/later"; else cat "$D/targets.json"; fi ;;
+  'get --raw /api/v1/namespaces/monitoring/services/kps-prometheus:9090/proxy/api/v1/status/runtimeinfo')
+    [[ ${CASE:-} != no_runtime ]] || exit 1
+    # With a `runtime_later` file, the config load time changes from the third poll on.
+    if [[ -f $D/runtime_later ]] && (( $(cat "$D/polls") >= 3 )); then cat "$D/runtime_later"; else cat "$D/runtime.json"; fi ;;
   *) exit 20 ;;
 esac
 STUB
@@ -65,8 +75,9 @@ STUB
   chmod +x "$D/sleep"
 }
 
+# A persistent failure must end at the assert deadline; a script that loops forever is killed here.
 check_failure() {
-  CASE="$1" run bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  CASE="$1" run timeout 30 bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
   [ "$status" -ne 0 ]
   [[ "$output" == *"ASSERTION_RESULT: FAIL"* && "$output" != *"ASSERTION_RESULT: PASS"* ]]
   [[ "$output" == *"$2"* ]]
@@ -82,6 +93,10 @@ tgt() {
 }
 # set_targets <target-json>...
 set_targets() { printf '{"data":{"activeTargets":[%s]}}' "$(IFS=,; echo "$*")" > "$D/targets.json"; }
+# set_runtime <lastConfigTime> [reloadConfigSuccess, default true] [file, default runtime.json]
+set_runtime() {
+  jq -nc --arg t "$1" --argjson ok "${2:-true}" '{status:"success",data:{reloadConfigSuccess:$ok,lastConfigTime:$t}}' > "$D/${3:-runtime.json}"
+}
 
 @test "servicemonitor-scraped is executable, carries DEPTH L3 and is registered at L3" {
   [ -x "$ASSERTS/servicemonitor-scraped.sh" ]
@@ -310,4 +325,113 @@ set_targets() { printf '{"data":{"activeTargets":[%s]}}' "$(IFS=,; echo "$*")" >
 @test "a namespace outside the product namespace is refused" {
   sed -i.bak 's/^    namespace: test$/    namespace: other/' "$D/scenario.yaml"
   check_failure ok "invalid namespace, name or port"
+}
+
+# Prometheus keeps scraping the old target until it loads a config made after the edit, and a
+# target can match the current spec on every compared field while a field that is not
+# compared (relabelings, params, interval ...) changed. So the config load time is a gate.
+@test "a config loaded before the spec of the ServiceMonitor last changed fails although the target matches" {
+  set_runtime 2025-12-31T23:59:59Z
+  check_failure ok "Prometheus monitoring/kps-prometheus has not loaded a config since the spec of ServiceMonitor test/web last changed"
+  [[ "$output" == *"last config load 2025-12-31T23:59:59Z (reloadConfigSuccess=true)"* ]]
+}
+
+@test "a config loaded in the same second as the spec change fails and one second later passes" {
+  set_runtime 2026-01-01T00:00:00Z
+  check_failure ok "has not loaded a config since the spec"
+  set_runtime 2026-01-01T00:00:01Z
+  run bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+}
+
+@test "a fractional load time is compared by its whole second" {
+  set_runtime 2026-01-01T00:00:00.999999999Z
+  check_failure ok "has not loaded a config since the spec"
+  set_runtime 2026-01-01T00:00:01.000000001Z
+  run bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+}
+
+@test "a load time with a UTC offset is converted before the comparison" {
+  set_runtime 2026-01-01T05:30:00+05:30
+  check_failure ok "has not loaded a config since the spec"
+  set_runtime 2026-01-01T05:30:01+05:30
+  run bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+  set_runtime 2025-12-31T23:00:00-01:00
+  check_failure ok "has not loaded a config since the spec"
+  set_runtime 2025-12-31T23:00:01-01:00
+  run bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+}
+
+@test "a failed last reload fails although its time is after the spec change" {
+  set_runtime 2026-01-01T00:05:00Z false
+  check_failure ok "last config load 2026-01-01T00:05:00Z (reloadConfigSuccess=false)"
+}
+
+@test "a runtimeinfo reply that is not JSON, has no load time or no success flag fails" {
+  echo 'not json' > "$D/runtime.json"
+  check_failure ok "has not loaded a config since the spec"
+  [[ "$output" == *"last config load unreadable"* ]]
+  echo '{"data":{"reloadConfigSuccess":true}}' > "$D/runtime.json"
+  check_failure ok "has not loaded a config since the spec"
+  echo '{"data":{"lastConfigTime":"2026-01-01T00:05:00Z"}}' > "$D/runtime.json"
+  check_failure ok "has not loaded a config since the spec"
+  echo '{"data":{"reloadConfigSuccess":true,"lastConfigTime":"yesterday"}}' > "$D/runtime.json"
+  check_failure ok "has not loaded a config since the spec"
+}
+
+@test "a runtimeinfo call that fails does not pass" {
+  check_failure no_runtime "has not loaded a config since the spec"
+  [[ "$output" == *"last config load unknown"* ]]
+}
+
+@test "a config load that lands on a later poll lets the assert pass" {
+  sed -i.bak 's/    timeout: 1/    timeout: 30/' "$D/scenario.yaml"
+  set_runtime 2025-12-31T00:00:00Z
+  set_runtime 2026-01-01T00:05:00Z true runtime_later
+  run timeout 30 bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+  (( $(cat "$D/polls") >= 3 ))
+}
+
+# managedFields: the newest entry that owns spec fields counts; the status subresource and
+# an entry that owns only metadata do not.
+mf() { jq -nc --arg t "$1" --arg f "$2" --arg s "${3:-}" '{manager:"m",operation:"Update",time:$t,fieldsType:"FieldsV1",fieldsV1:{($f):{}}} + (if $s == "" then {} else {subresource:$s} end)'; }
+sm_with_managed_fields() {
+  jq -c --argjson mf "[$(IFS=,; echo "$*")]" '.metadata.managedFields = $mf' "$D/sm.json" > "$D/sm.tmp" && mv "$D/sm.tmp" "$D/sm.json"
+}
+
+@test "the newest managedFields entry that owns spec fields is the spec change time" {
+  sm_with_managed_fields "$(mf 2026-01-01T00:00:00Z f:spec)" "$(mf 2026-01-01T00:10:00Z f:spec)"
+  check_failure ok "has not loaded a config since the spec"
+  sm_with_managed_fields "$(mf 2026-01-01T00:10:00Z f:spec)" "$(mf 2026-01-01T00:00:00Z f:spec)"
+  check_failure ok "has not loaded a config since the spec"
+}
+
+@test "a label edit and the operator status write do not move the spec change time" {
+  sm_with_managed_fields "$(mf 2026-01-01T00:00:00Z f:spec)" "$(mf 2026-01-02T00:00:00Z f:metadata)" \
+    "$(mf 2026-01-03T00:00:00Z f:status status)"
+  run bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+}
+
+@test "a ServiceMonitor with no managedFields entry that owns spec fields fails" {
+  sm_with_managed_fields "$(mf 2026-01-01T00:00:00Z f:metadata)"
+  check_failure ok "cannot tell when the spec of ServiceMonitor test/web last changed"
+}
+
+@test "the ServiceMonitor is read with its managedFields" {
+  run bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+  grep -q -- 'web --show-managed-fields -o json' "$D/log"
+  grep -q -- 'proxy/api/v1/status/runtimeinfo' "$D/log"
+}
+
+# A pool index past the spec has no endpoint to compare. With no discovered container port
+# name it would equal the null targetPort of the missing endpoint and look current.
+@test "an up target in a pool past the last endpoint with no container port name is stale" {
+  set_targets "$(tgt serviceMonitor/test/web/1 up '{"__meta_kubernetes_pod_container_port_name":null}')"
+  check_failure ok "still lists 1 of 1 targets of ServiceMonitor test/web that do not match its current spec"
 }

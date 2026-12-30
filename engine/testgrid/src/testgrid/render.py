@@ -13,6 +13,7 @@ import re
 import shlex
 import shutil
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -1378,6 +1379,58 @@ def support_matrix_run_counts(
     return counts
 
 
+@dataclass(frozen=True)
+class Coverage:
+    supported: int
+    declared: int
+
+    @property
+    def label(self) -> str:
+        if not self.declared:
+            return "n/a"
+        return f"{self.supported}/{self.declared} ({self.supported / self.declared:.0%})"
+
+
+@dataclass(frozen=True)
+class VersionCoverage:
+    label: str
+    run_count: int
+    coverage: Coverage
+
+
+UNKNOWN_K8S = "unknown"
+
+
+def k8s_label(run: Run) -> str:
+    """The run's Kubernetes version as `vX.Y.Z`; `unknown` when run-meta has none.
+
+    A run that spans several versions keeps its comma-joined text as one label.
+    """
+    version = run.k8s_version.strip()
+    if not version:
+        return UNKNOWN_K8S
+    return f"v{version}" if version[0].isdigit() else version
+
+
+def capability_coverage(entries: list[SupportMatrixEntry], statuses: Mapping[str, str]) -> Coverage:
+    """Count supported capabilities over declared ones.
+
+    A capability is a catalog ``category/integration`` pair. Every catalog
+    entry declares it, including authored-only ones, which never count as
+    verified. It is supported when its latest scenario results hold a PASS and
+    no FAIL or PARTIAL. SKIP, UNTESTED, INCONCLUSIVE, INTERRUPTED, UNKNOWN and
+    any other status are declared but not supported, and do not cancel a PASS.
+    A capability that was judged IMPOSSIBLE at authoring has no scenario, so
+    it is not declared. Scenario ``unsupported_intents`` do not change a verdict.
+    """
+    verdicts: dict[tuple[str, str], set[str]] = {}
+    for e in entries:
+        status = "AUTHORED" if e.is_authored_only else statuses.get(e.scenario_id, "UNTESTED")
+        verdicts.setdefault((e.category, e.integration_key), set()).add(status)
+    supported = sum("PASS" in v and not v & {"FAIL", "PARTIAL"} for v in verdicts.values())
+    return Coverage(supported, len(verdicts))
+
+
 @dataclass
 class MatrixView:
     """The same latest verdicts and catalog denominator for Home and Matrix."""
@@ -1385,6 +1438,8 @@ class MatrixView:
     rows: list[tuple[SupportMatrixEntry, str]]
     statuses: Counter[str]
     run_count: int
+    coverage: Coverage = Coverage(0, 0)
+    by_version: list[VersionCoverage] = field(default_factory=list)
 
     @property
     def pass_rate_pct(self) -> float:
@@ -1394,6 +1449,16 @@ class MatrixView:
 def matrix_view(matrix: dict[str, list[SupportMatrixEntry]], runs: list[Run]) -> MatrixView:
     entries = [entry for group in matrix.values() for entry in group]
     reported = {scenario.id for run in runs for scenario in run.scenarios}
+    by_label: dict[str, list[Run]] = {}
+    for run in runs:
+        by_label.setdefault(k8s_label(run), []).append(run)
+
+    # Digit runs are capped so a huge number in run-meta cannot overflow int() and crash the build.
+    def newest_first_key(v: str) -> tuple[bool, bool, list[int], str]:
+        digits = re.findall(r"\d{1,9}", v)
+        return (v == UNKNOWN_K8S, not digits, [-int(n) for n in digits], v)
+
+    newest_first = sorted(by_label, key=newest_first_key)
     rows = [
         (
             entry,
@@ -1404,7 +1469,18 @@ def matrix_view(matrix: dict[str, list[SupportMatrixEntry]], runs: list[Run]) ->
         for entry in entries
     ]
     return MatrixView(
-        rows, Counter(status for _, status in rows), support_matrix_run_counts(entries)["run"]
+        rows,
+        Counter(status for _, status in rows),
+        support_matrix_run_counts(entries)["run"],
+        capability_coverage(entries, latest_scenario_statuses(runs)),
+        [
+            VersionCoverage(
+                label,
+                len(by_label[label]),
+                capability_coverage(entries, latest_scenario_statuses(by_label[label])),
+            )
+            for label in newest_first
+        ],
     )
 
 
@@ -1437,6 +1513,7 @@ def render_matrix_page(matrix: MatrixView | None, runs: list[Run], out_dir: Path
         history.append(
             {
                 "id": run_id,
+                "k8s": k8s_label(run),
                 "time": stamp,
                 "results": results,
                 "linked": (out_dir / run_id / "index.html").is_file(),

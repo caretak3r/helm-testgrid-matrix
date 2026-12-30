@@ -51,6 +51,7 @@
 {% macro catalog_summary(matrix, show_all_counts=true) %}
   <div class="support-matrix-summary">
     <strong>{{ "%.1f"|format(matrix.pass_rate_pct) }}% passing ({{ matrix.statuses.PASS }} of {{ matrix.rows|length }})</strong>
+    <span class="sm-coverage" title="Capabilities (category/integration) with a PASS and no FAIL, over capabilities declared in the catalog. Each scenario counts its latest result across all Kubernetes versions shown.">Capability coverage <strong>{{ matrix.coverage.label }}</strong></span>
     <span>{{ matrix.run_count }} of {{ matrix.rows|length }} run</span>
     {% if show_all_counts %}
     {{ count_badges(matrix.statuses) }}

@@ -202,8 +202,8 @@ Kubernetes v1.31.0 for both configurations.
 
 ### Generate matrix scenarios
 
-Run `helm-testgrid-matrix generate matrix` from the project. Select a strategy
-explicitly.
+Run `helm-testgrid-matrix generate matrix` from the project. If you omit
+`strategy`, the command uses `pairwise`.
 
 - `full` combines every capability with every configuration for each version.
   The example produces six scenarios after exclusions.
@@ -211,9 +211,11 @@ explicitly.
   second with the second, and so on. Supply equal list lengths. The command
   repeats these pairs for each version and applies the same exclusions.
   With this strategy the example produces three scenarios.
-- `pairwise` is the schema default. Multi-pack generation is pending.
-  Omitting the strategy or selecting `pairwise` gives exit 2 and preserves
-  the previous output.
+- `pairwise` is the default. It writes a small set of scenarios in which
+  every pair of values from any two axes occurs at least once. The command
+  chooses rows with a fixed greedy rule. It uses no random numbers. A pair
+  that only excluded combinations can reach is not required. This strategy
+  writes fewer scenarios than `full` when each axis has three or more values.
 
 Each file in `chart-test/scenarios/generated/` has one `cluster.k8s_version`,
 two pack references, the `matrix` tag and a `generated_by` record. The
@@ -221,8 +223,9 @@ command uses the project name for both release and namespace, or `sample`
 if the name is absent. The runner rejects unresolved pack references before
 cluster setup. Generation alone does not test the chart.
 
-The same inputs produce identical files. Regeneration removes obsolete
-files only when their names and contents match the generated checksum.
+The same inputs produce identical files for every strategy. The stamp has no
+date or time. Regeneration removes obsolete files only when their names and
+contents match the generated checksum.
 Keep manual edits in a separate scenario with its own ID and file name.
 The command stops before publication if it finds a modified stamped file
 or a hand-written file at a target path.

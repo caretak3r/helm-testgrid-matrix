@@ -342,7 +342,7 @@ def generate_matrix_cmd(
         None, "--project-dir", metavar="DIR", help="Consumer project root (default: auto-detected)."
     ),
 ) -> None:
-    """Expand chart-test/matrix.yaml into full or curated scenarios without running them."""
+    """Expand chart-test/matrix.yaml into pairwise, full or curated scenarios (no run)."""
     from helm_testgrid_matrix.commands.generate_matrix_cmd import generate_matrix
 
     generate_matrix(project_dir)

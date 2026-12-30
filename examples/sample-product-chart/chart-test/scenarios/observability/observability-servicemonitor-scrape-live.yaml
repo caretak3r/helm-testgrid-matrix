@@ -9,7 +9,10 @@ description: >-
   scrapes the product Service the way Prometheus does and checks the text format and the metric
   names. servicemonitor-scraped checks that the ServiceMonitor selector matches the Service
   and its port name, and that Prometheus lists the target as up.
-labels: {customer: any, profile: observability}
+labels:
+  customer: any
+  profile: observability
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release monitoring/kps, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

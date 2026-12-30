@@ -7,7 +7,10 @@ description: >-
   hpa-vpa-conflict assert reads both objects from the cluster and proves they share no cpu or
   memory target. It FAILs with both object names and the shared resource when the VPA also
   controls cpu, because the VPA changes the request that the HPA scales against.
-labels: {customer: any, profile: autoscaling}
+labels:
+  customer: any
+  profile: autoscaling
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release kube-system/metrics-server and vpa/vpa, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

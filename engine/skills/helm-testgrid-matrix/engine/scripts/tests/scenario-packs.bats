@@ -179,10 +179,14 @@ EOF2
     run bash "$SCRIPTS/$script.sh" "$SCEN"
     [ "$status" -eq 1 ]
     [[ "$output" == *"asserts[0].path not found: $WANT/chart-test/gone.sh"* ]]
+    # The error is the last output: no later stage runs after the stop.
+    [[ "${lines[-1]}" == "ERROR: asserts[0].path not found: "* ]]
+    [[ "$output" != *"==> Scenario"* && "$output" != *"No cluster will be created"* ]]
   done
   # An existing first file does not hide a missing second one.
   touch "$WANT/chart-test/gone.sh" 2>/dev/null || { mkdir -p "$WANT/chart-test"; touch "$WANT/chart-test/gone.sh"; }
   run bash "$SCRIPTS/apply-scenario.sh" "$SCEN"
   [ "$status" -eq 1 ]
   [[ "$output" == *"asserts[1].violating_fixture not found: $WANT/gone.yaml"* ]]
+  [[ "${lines[-1]}" == "ERROR: asserts[1].violating_fixture not found: "* ]]
 }

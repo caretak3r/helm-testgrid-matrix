@@ -38,7 +38,8 @@ EOF
 case "$*" in
   *"get -f -"* )
     echo "read $*" >> "$CALLS"
-    [ -z "$READ_SLEEP" ] || exec sleep "$READ_SLEEP"
+    # A child that outlives its parent, like a kubectl credential plugin.
+    [ -z "$READ_SLEEP" ] || { sleep "$READ_SLEEP" & echo "$$ $!" > "$CALLS.pids"; wait; exit 1; }
     cat > "$CALLS.stdin"
     cat "$LIVE"
     exit "${READ_RC:-0}" ;;
@@ -182,6 +183,19 @@ EOF
   [ $((SECONDS - start)) -lt 15 ]
   [ "$(yq -o=json -I0 '.' "$DRIFT")" = '{"status":"unavailable","reason":"live-read-timeout"}' ]
   grep -q -- '--request-timeout=1s' "$CALLS"
+}
+
+@test "a live read over the time limit leaves no kubectl or background job running" {
+  export READ_SLEEP=30 CTS_RENDER_DRIFT_TIMEOUT=1
+  run_drift
+  local pid i alive
+  for i in $(seq 20); do
+    alive=
+    for pid in $(cat "$CALLS.pids"); do ! kill -0 "$pid" 2>/dev/null || alive=1; done
+    [ -n "$alive" ] || break
+    sleep 0.1
+  done
+  [ -z "$alive" ]
 }
 
 @test "a bad time limit falls back to the 120 second default" {

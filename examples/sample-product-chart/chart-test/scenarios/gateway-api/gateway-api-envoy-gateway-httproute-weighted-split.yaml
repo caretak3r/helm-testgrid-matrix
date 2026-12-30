@@ -2,7 +2,10 @@
 id: gateway-api-envoy-gateway-httproute-weighted-split
 name: "Envoy Gateway HTTPRoute weighted backendRefs"
 description: "Envoy Gateway with an 80/20 weighted HTTPRoute; counts 1000 requests per backend and checks that weight 0 gets no traffic."
-labels: {customer: any, profile: gateway-api}
+labels:
+  customer: any
+  profile: gateway-api
+  unsupported_under_profile: "the profile gate rejects raw_manifest standard-install.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   helm_timeout: 10m

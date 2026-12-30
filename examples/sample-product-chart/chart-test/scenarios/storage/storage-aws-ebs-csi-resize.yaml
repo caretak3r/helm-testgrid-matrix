@@ -12,6 +12,7 @@ labels:
   customer: any
   profile: eks
   helm-testgrid-matrix/target-k8s-version: eks-1.30
+  unsupported_under_profile: "the profile gate rejects raw_manifest storageclass.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: eks
   k8s_version: "1.30"

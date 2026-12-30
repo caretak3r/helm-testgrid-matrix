@@ -6,7 +6,10 @@ description: >-
   sample ServiceAccount, then exercises the engine-level rbac-effective L3
   behavioral assert to verify granted permissions return "yes" and out-of-scope
   (denied) permissions return "no", proving the grant is bounded.
-labels: {customer: enterprise, profile: compliance}
+labels:
+  customer: enterprise
+  profile: compliance
+  unsupported_under_profile: "the profile gate rejects raw_manifest rbac-reader-role.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

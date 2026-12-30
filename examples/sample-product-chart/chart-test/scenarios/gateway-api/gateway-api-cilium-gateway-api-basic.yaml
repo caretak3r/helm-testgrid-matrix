@@ -12,7 +12,10 @@ description: >-
   (3) the Gateway is Programmed with an address and the HTTPRoute is Accepted and ResolvedRefs,
   (4) an in-cluster HTTP request to the Gateway address for the route host/path returns the
   product's exact status and body, and (5) a request with a non-matching host returns 404.
-labels: {customer: any, profile: gateway-api}
+labels:
+  customer: any
+  profile: gateway-api
+  unsupported_under_profile: "the profile gate rejects raw_manifest cilium-gateway-api-ip-pool.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   config: chart-test/fixtures/cni/kind-cilium.yaml

@@ -7,6 +7,8 @@ integration: envoy-gateway
 tier: live
 tags: [nightly]
 mechanisms: ["addon:envoy-gateway", "gateway-api:envoy"]
+labels:
+  unsupported_under_profile: "the profile gate rejects raw_manifest experimental-install.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

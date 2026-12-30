@@ -2,7 +2,10 @@
 id: certificates-cert-manager-wildcard
 name: "cert-manager wildcard certificate"
 description: "Installs cert-manager with a self-signed ClusterIssuer, issues a wildcard Certificate with SAN DNS:*.test.local + test.local, and verifies both SANs are present."
-labels: {customer: any, profile: tls}
+labels:
+  customer: any
+  profile: tls
+  unsupported_under_profile: "the profile gate rejects raw_manifest selfsigned-clusterissuer.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

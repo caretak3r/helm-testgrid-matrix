@@ -8,7 +8,10 @@ description: >-
   external-dns.alpha.kubernetes.io/hostname=web.htm.test. The probe proves the annotation is on
   the live Service, that an in-cluster DNS query to the BIND fixture returns exactly the Service
   ClusterIP within a bounded wait, and that external-dns wrote its TXT ownership record.
-labels: {customer: any, profile: dns}
+labels:
+  customer: any
+  profile: dns
+  unsupported_under_profile: "the profile gate rejects raw_manifest external-dns-bind.yaml (namespace dns-fixture) and 1 more; product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

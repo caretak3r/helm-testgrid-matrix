@@ -10,7 +10,10 @@ description: >-
   that carries the Gateway's infrastructure labels, (5) an HTTP request for the route host/path
   through the NGF data plane returns the product's exact status and body (including the header the
   HTTPRoute filter injects), and (6) a request with a non-matching host returns 404.
-labels: {customer: any, profile: gateway-api}
+labels:
+  customer: any
+  profile: gateway-api
+  unsupported_under_profile: "the profile gate rejects raw_manifest standard-install.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

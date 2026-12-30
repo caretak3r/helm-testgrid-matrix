@@ -5,7 +5,10 @@ description: >-
   Installs OPA Gatekeeper, creates k8scontainerlimits ConstraintTemplate + Constraint requiring
   CPU and memory limits on all containers. Verifies Deployment without limits denied, compliant
   Deployment accepted.
-labels: {customer: any, profile: policy}
+labels:
+  customer: any
+  profile: policy
+  unsupported_under_profile: "the profile gate rejects raw_manifest k8scontainerlimits-template.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

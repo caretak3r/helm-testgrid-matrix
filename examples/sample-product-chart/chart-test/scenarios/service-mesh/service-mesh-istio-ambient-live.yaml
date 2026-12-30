@@ -10,7 +10,10 @@ description: >-
   the product Service returns HTTP 200 and creates a target-bound mutual_tls ztunnel connection
   metric. Emits a PASS artifact bundle with the pod and namespace manifests, ztunnel config_dump,
   before/after metrics, applied-overrides recording inject: false, and versions.json.
-labels: {customer: any, profile: mesh}
+labels:
+  customer: any
+  profile: mesh
+  unsupported_under_profile: "the profile gate rejects raw_manifest istio-ambient-namespace.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

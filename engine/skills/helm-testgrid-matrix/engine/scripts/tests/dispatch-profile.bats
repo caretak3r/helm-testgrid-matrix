@@ -456,3 +456,18 @@ YAML
   done
   [ ! -s "$LOG" ]
 }
+
+@test "profile dispatch: no example scenario that the profile preinstall gate rejects lacks unsupported_under_profile" {
+  local root="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios"
+  # The gate (lib/profile-scenario.sh) rejects a raw_manifest preinstall whose namespace is not
+  # the product namespace. The runner remaps the product namespace first, so compare against it.
+  local -a files
+  mapfile -t files < <(find "$root" -name '*.yaml')
+  run yq -r '
+    .product.namespace as $p
+    | select([(.cluster.preinstall // [])[] | select((.kind // "helm") == "raw_manifest" and (.namespace // "") != $p)] | length > 0)
+    | select((.labels.unsupported_under_profile // "") == "")
+    | .id' "${files[@]}"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { echo "unlabelled, rejected by the profile gate:"; echo "$output"; false; }
+}

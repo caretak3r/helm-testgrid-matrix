@@ -5,7 +5,10 @@ description: >-
   Installs MetalLB, configures an IPAddressPool + L2Advertisement whose CIDR is inside the kind
   Docker bridge subnet, deploys the product chart with service.type=LoadBalancer, and verifies
   that MetalLB assigns an external IP from the pool and the LB endpoint serves HTTP 200.
-labels: {customer: any, profile: loadbalancer}
+labels:
+  customer: any
+  profile: loadbalancer
+  unsupported_under_profile: "the profile gate rejects raw_manifest metallb-ip-pool.yaml (namespace metallb); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

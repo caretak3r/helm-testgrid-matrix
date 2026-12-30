@@ -1,0 +1,22 @@
+# Provider manifest — the single source of truth for provider lifecycle.
+# lifecycle: local         — engine can create/delete clusters and derive a context
+# lifecycle: authored-only — scenarios are authored but never executed by this engine
+# Consumers: scripts/lib/providers.sh (bash), testgrid collect.py (python),
+# and the drift test engine/testgrid/tests/test_provider_manifest_drift.py,
+# which pins this file == scenario.schema.json enum == flags.py SUPPORTED_BACKENDS.
+providers:
+  kind:
+    lifecycle: local
+    context_prefix: "kind-"
+  minikube:
+    lifecycle: local
+    context_prefix: ""
+  k3d:
+    lifecycle: local
+    context_prefix: "k3d-"
+  gke:
+    lifecycle: authored-only
+  eks:
+    lifecycle: authored-only
+  aks:
+    lifecycle: authored-only

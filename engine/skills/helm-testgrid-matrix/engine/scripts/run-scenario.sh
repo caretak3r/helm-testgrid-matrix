@@ -90,6 +90,7 @@ _interrupted=0
 
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
+. "$SCRIPT_DIR/lib/providers.sh"
 . "$SCRIPT_DIR/lib/redact-secrets.sh"
 . "$SCRIPT_DIR/lib/render-drift.sh"
 . "$SCRIPT_DIR/lib/scenario-packs.sh"
@@ -230,26 +231,19 @@ done
 export CTS_CNI CTS_CNI_VERSION CTS_CNI_VALUES CTS_CNI_KPR CTS_CNI_PRE_MANIFESTS
 
 scenario_context() {
-  case "$PROVIDER" in
-    kind) echo "kind-${CLUSTER_NAME}" ;;
-    minikube) echo "${CLUSTER_NAME}" ;;
-    k3d) echo "k3d-${CLUSTER_NAME}" ;;
-    *) echo "" ;;
-  esac
+  provider_context "$PROVIDER" "$CLUSTER_NAME"
 }
 
 # ---- Cloud-native authored-only guard (VAL-CLOUDX-008) ----
 # Cloud-native scenarios (gke, eks, aks) are authored only — they must NOT
 # trigger any cluster operations, cloud CLI calls, or kubectl --context.
 # Exit 0 from the MAIN script (not a subshell) with a skip message.
-case "$PROVIDER" in
-  gke|eks|aks)
-    echo "==> Cloud-native provider '$PROVIDER' — authored only; skipping cluster operations." >&2
-    echo "    This repo does not run cloud-native scenarios. Apply the scenario to your own" >&2
-    echo "    $PROVIDER cluster following the primer instructions." >&2
-    exit 0
-    ;;
-esac
+if provider_is_cloud "$PROVIDER"; then
+  echo "==> Cloud-native provider '$PROVIDER' — authored only; skipping cluster operations." >&2
+  echo "    This repo does not run cloud-native scenarios. Apply the scenario to your own" >&2
+  echo "    $PROVIDER cluster following the primer instructions." >&2
+  exit 0
+fi
 
 KUBE_CONTEXT="${KUBE_CONTEXT:-$(scenario_context)}"
 export KUBE_CONTEXT

@@ -30,7 +30,7 @@
       "required": ["provider"],
       "additionalProperties": false,
       "properties": {
-        "provider":     { "enum": ["kind", "minikube", "k3d", "eks", "gke", "aks", "vcluster"] },
+        "provider":     { "enum": ["kind", "minikube", "k3d", "eks", "gke", "aks"] },
         "k8s_version":  { "type": "string" },
         "config":       { "type": "string", "description": "Path to provider-specific config (e.g. kind --config yaml). Relative to project root." },
         "preinstall":   {

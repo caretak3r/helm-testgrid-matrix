@@ -24,7 +24,13 @@ from typing import Any
 import yaml
 
 # Cloud-platform scenarios that were authored but never run locally.
-CLOUD_PROVIDERS = frozenset({"gke", "eks", "aks"})
+# A missing manifest is a packaging bug: let it fail loudly.
+_PROVIDERS_MANIFEST = Path(__file__).parents[3] / "defaults" / "providers.yaml"
+with _PROVIDERS_MANIFEST.open() as _fh:
+    _providers: dict[str, Any] = yaml.safe_load(_fh)["providers"]
+CLOUD_PROVIDERS = frozenset(
+    name for name, spec in _providers.items() if spec.get("lifecycle") == "authored-only"
+)
 
 STATUS_RANK = {
     "FAIL": 0,

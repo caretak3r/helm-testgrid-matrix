@@ -267,10 +267,15 @@ exposes `/metrics` through a Service and ships a ServiceMonitor.
   matches a Service, and that each endpoint `port` name exists on that Service.
   It then waits until Prometheus has loaded a config after the last change of
   the ServiceMonitor spec (`/api/v1/status/runtimeinfo`, `lastConfigTime`), and
+  that the running config (`/api/v1/status/config`) holds the scrape jobs of
+  the operator Secret `prometheus-<name>` (written after that change), then
   polls `/api/v1/targets` until every target in scrape pool
   `serviceMonitor/<ns>/<name>/` matches the current spec and is `up`. An edit
   that changes no generated config never causes a reload, so it fails after
-  the timeout. It fails with a different message for
+  the timeout; so does edit-then-restore within about 40 s. The Secret check
+  sees changed and added fields, not a removed optional field (`params`,
+  `honorLabels`): an unrelated reload before the operator rewrites the Secret
+  can let such a removal pass. It fails with a different message for
   a selector that matches nothing, a wrong port name, and a ServiceMonitor that
   Prometheus does not select (no target in the pool).
 

@@ -5,7 +5,9 @@
 # failure to inject. A target counts only when it matches the current ServiceMonitor
 # spec, so `tgt` builds targets with the discovered labels Prometheus gives. The stub adds a
 # managedFields entry (time in $D/mf_time) to the ServiceMonitor, and Prometheus answers
-# runtimeinfo from $D/runtime.json: its lastConfigTime must be after the spec change.
+# runtimeinfo from $D/runtime.json: its lastConfigTime must be after the spec change. The
+# operator Secret (written at $D/sec_time) holds $D/gen.json as YAML (a bare `replacement: 0` is a
+# number); the running config is $D/run.json.
 setup() {
   ASSERTS="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   export D="$BATS_TEST_TMPDIR" KUBE_CONTEXT=kind-isolated NAMESPACE=test
@@ -37,6 +39,9 @@ YAML
   echo 'namespace/test' > "$D/nslist"
   echo 2026-01-01T00:00:00Z > "$D/mf_time"
   set_runtime 2026-01-01T00:05:00Z
+  echo 2026-01-01T00:02:00Z > "$D/sec_time"
+  set_cfg gen '[{"action":"keep","source_labels":["a"],"regex":"(web);true"},{"action":"replace","regex":"$(SHARD);|.+;.+","replacement":"$(SHARD)"}]'
+  set_cfg run '[{"action":"keep","source_labels":["a"],"regex":"(web);true"},{"action":"replace","regex":"0;|.+;.+","replacement":"0"}]'
   set_targets "$(tgt serviceMonitor/test/web/0 up)" "$(tgt serviceMonitor/monitoring/kps-operator/0 down '{"__meta_kubernetes_namespace":"monitoring"}')"
 
   cat > "$D/kubectl" <<'STUB'
@@ -67,6 +72,15 @@ case "$*" in
     [[ ${CASE:-} != no_runtime ]] || exit 1
     # With a `runtime_later` file, the config load time changes from the third poll on.
     if [[ -f $D/runtime_later ]] && (( $(cat "$D/polls") >= 3 )); then cat "$D/runtime_later"; else cat "$D/runtime.json"; fi ;;
+  '-n monitoring get secret prometheus-kps --show-managed-fields -o json')
+    [[ ${CASE:-} != no_secret ]] || { echo 'Error from server (NotFound)' >&2; exit 1; }
+    jq -nc --arg t "$(cat "$D/sec_time")" --arg g "$(yq -o=yaml -P . "$D/gen.json" | gzip -c | base64 | tr -d '\n')" \
+      '{metadata:{managedFields:[{manager:"PrometheusOperator",operation:"Update",time:$t}]},data:{"prometheus.yaml.gz":$g}}' ;;
+  'get --raw /api/v1/namespaces/monitoring/services/kps-prometheus:9090/proxy/api/v1/status/config')
+    [[ ${CASE:-} != no_config ]] || exit 1
+    # With a `run_later` file, the running config changes from the third poll on.
+    f=$D/run.json; if [[ -f $D/run_later ]] && (( $(cat "$D/polls") >= 3 )); then f=$D/run_later; fi
+    jq -Rsc '{status:"success",data:{yaml:.}}' "$f" ;;
   *) exit 20 ;;
 esac
 STUB
@@ -96,6 +110,17 @@ set_targets() { printf '{"data":{"activeTargets":[%s]}}' "$(IFS=,; echo "$*")" >
 # set_runtime <lastConfigTime> [reloadConfigSuccess, default true] [file, default runtime.json]
 set_runtime() {
   jq -nc --arg t "$1" --argjson ok "${2:-true}" '{status:"success",data:{reloadConfigSuccess:$ok,lastConfigTime:$t}}' > "$D/${3:-runtime.json}"
+}
+
+# set_cfg gen|run|<file> <relabel_configs JSON>: the scrape jobs of the ServiceMonitor `web`, one job of
+# `web2` (another ServiceMonitor that starts the same) and, as the running config, the defaults Prometheus adds.
+set_cfg() {
+  local file=$1.json; [[ $1 == gen || $1 == run ]] || file=$1
+  jq -nc --argjson r "$2" --argjson run "$([[ $1 == gen ]] && echo false || echo true)" '
+    def d: if $run then map(. + {separator:";"}) else . end;
+    {scrape_configs:[{job_name:"serviceMonitor/test/web/0",scrape_interval:"30s",relabel_configs:($r | d)}
+      + (if $run then {follow_redirects:true} else {honor_labels:false} end),
+      {job_name:"serviceMonitor/test/web2/0",relabel_configs:[]}]}' > "$D/$file"
 }
 
 @test "servicemonitor-scraped is executable, carries DEPTH L3 and is registered at L3" {
@@ -427,6 +452,66 @@ sm_with_managed_fields() {
   [ "$status" -eq 0 ]
   grep -q -- 'web --show-managed-fields -o json' "$D/log"
   grep -q -- 'proxy/api/v1/status/runtimeinfo' "$D/log"
+}
+
+# Gate 2: the running config holds the scrape jobs of the Secret the operator wrote.
+@test "a running config that lacks a relabeling of the Secret fails" {
+  set_cfg gen '[{"action":"keep","source_labels":["a"],"regex":"(web);true"},{"action":"drop","regex":".*"}]'
+  set_cfg run '[{"action":"keep","source_labels":["a"],"regex":"(web);true"}]'
+  check_failure ok "runs a config whose scrape jobs for ServiceMonitor test/web differ from the Secret prometheus-kps"
+}
+
+@test "a running config with a relabeling more than the Secret fails" {
+  set_cfg run '[{"action":"keep","source_labels":["a"],"regex":"(web);true"},{"action":"replace","regex":"0;|.+;.+","replacement":"0"},{"action":"drop","regex":".*"}]'
+  check_failure ok "differ from the Secret prometheus-kps"
+}
+
+@test "a running value that differs from the Secret fails" {
+  set_cfg run '[{"action":"keep","source_labels":["a"],"regex":"(web);false"}]'
+  check_failure ok "differ from the Secret prometheus-kps"
+}
+
+@test "a running config without the job of the ServiceMonitor fails" {
+  echo '{"scrape_configs":[{"job_name":"serviceMonitor/test/web2/0"}]}' > "$D/run.json"
+  check_failure ok "differ from the Secret prometheus-kps"
+}
+
+@test "a Secret without a job of the ServiceMonitor fails" {
+  echo '{"scrape_configs":[{"job_name":"serviceMonitor/test/web2/0"}]}' > "$D/gen.json"
+  check_failure ok "differ from the Secret prometheus-kps"
+}
+
+@test "an unrelated reload of the old config after the edit does not pass until the new config loads" {
+  sed -i.bak 's/    timeout: 1/    timeout: 30/' "$D/scenario.yaml"
+  set_cfg gen '[{"action":"drop","regex":".*"}]'
+  set_cfg run '[{"action":"keep","source_labels":["a"]}]'
+  set_cfg run_later '[{"action":"drop","regex":".*"}]'
+  run timeout 30 bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+  (( $(cat "$D/polls") >= 3 ))
+}
+
+@test "a Secret written before the last spec change fails" {
+  echo 2025-12-31T23:59:59Z > "$D/sec_time"
+  check_failure ok "differ from the Secret prometheus-kps the operator wrote (or the Secret is older than the last spec change, epoch"
+}
+
+@test "a Secret written in the second of the spec change passes" {
+  echo 2026-01-01T00:00:00Z > "$D/sec_time"
+  run bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+}
+
+@test "Prometheus defaults, a shard placeholder and an unrelated job do not fail" {
+  run bash "$ASSERTS/servicemonitor-scraped.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 0 ]
+  grep -q -- 'proxy/api/v1/status/config' "$D/log"
+  grep -q -- 'get secret prometheus-kps' "$D/log"
+}
+
+@test "an unreadable Secret or running config does not pass" {
+  check_failure no_secret "differ from the Secret prometheus-kps"
+  check_failure no_config "differ from the Secret prometheus-kps"
 }
 
 # A pool index past the spec has no endpoint to compare. With no discovered container port

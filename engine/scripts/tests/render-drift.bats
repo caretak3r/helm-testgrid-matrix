@@ -2,6 +2,7 @@
 # Use the real runner with a recorded Helm render and a stub API response.
 
 setup() {
+  bats_require_minimum_version 1.5.0
   local bin="$BATS_TEST_TMPDIR/bin" scripts="$BATS_TEST_TMPDIR/scripts" tool
   export PROJECT_DIR="$BATS_TEST_TMPDIR/product" REPORTS_DIR="$BATS_TEST_TMPDIR/reports"
   export PATH="$bin:$PATH" CALLS="$BATS_TEST_TMPDIR/calls" KUBE_CONTEXT=kind-drift
@@ -42,6 +43,7 @@ case "$*" in
     [ -z "$READ_SLEEP" ] || { sleep "$READ_SLEEP" & echo "$$ $!" > "$CALLS.pids"; wait; exit 1; }
     cat > "$CALLS.stdin"
     cat "$LIVE"
+    [ -z "$READ_ERR" ] || echo "$READ_ERR" >&2
     exit "${READ_RC:-0}" ;;
 esac
 EOF
@@ -196,6 +198,40 @@ EOF
     sleep 0.1
   done
   [ -z "$alive" ]
+}
+
+# The runner hides the helper's stderr, so call the helper directly, as the
+# runner does: with pipefail and as a pipeline stage. kubectl_ctx runs a
+# command after kubectl. So kubectl stays a child process on every bash, and
+# bash 3.2 (macOS /bin/bash) prints "Terminated" for it.
+live_read_stderr() {
+  cat > "$BATS_TEST_TMPDIR/direct.sh" <<EOF
+set -o pipefail
+. "$BATS_TEST_DIRNAME/../lib/render-drift.sh"
+kubectl_ctx() { local rc; kubectl --context x "\$@"; rc=\$?; return \$rc; }
+echo '{}' | _drift_live_read "\$1"
+EOF
+  run --separate-stderr "$1" "$BATS_TEST_TMPDIR/direct.sh" "$2"
+}
+
+@test "a live read killed at the deadline prints no job message on stderr" {
+  export READ_SLEEP=30
+  local sh
+  for sh in /bin/bash "$BASH"; do
+    live_read_stderr "$sh" 1
+    [ "$status" -eq 124 ]
+    [ -z "$stderr" ]
+  done
+}
+
+@test "a live read that kubectl fails keeps the kubectl error on stderr" {
+  export READ_RC=3 READ_ERR="kubectl boom"
+  local sh
+  for sh in /bin/bash "$BASH"; do
+    live_read_stderr "$sh" 5
+    [ "$status" -eq 3 ]
+    [ "$stderr" = "kubectl boom" ]
+  done
 }
 
 @test "a bad time limit falls back to the 120 second default" {

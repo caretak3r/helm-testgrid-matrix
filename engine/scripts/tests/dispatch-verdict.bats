@@ -83,6 +83,7 @@ _setup_fake_scripts() {
     [ -e "$f" ] || continue
     ln -sf "$f" "$FAKE_SCRIPTS/lib/$(basename "$f")"
   done
+  ln -sfn "$ENGINE_DIR/defaults" "$WORK_DIR/defaults"
 
   cat > "$FAKE_SCRIPTS/cluster-down.sh" <<'EOF'
 #!/usr/bin/env bash

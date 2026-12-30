@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-CLOUD_PROVIDERS = frozenset({"gke", "eks", "aks"})
+from testgrid.collect import CLOUD_PROVIDERS
 
 # run-scenario.sh names run dirs scenario-<id>-<YYYYmmdd-HHMMSS>[-<n>]
 _RUN_SUFFIX = re.compile(r"^(\d{8}-\d{6})(?:-(\d+))?$")

@@ -42,6 +42,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
 . "$SCRIPT_DIR/lib/kind-network.sh"
+. "$SCRIPT_DIR/lib/providers.sh"
+
+case "$(provider_lifecycle "$PROVIDER")" in
+  authored-only)
+    echo "==> Cloud-native provider '$PROVIDER' — authored only; skipping cluster teardown (no local cluster to remove)." >&2
+    exit 0 ;;
+  local) : ;;
+  *)
+    echo "ERROR: unknown PROVIDER='$PROVIDER' (supported: kind, minikube, k3d)" >&2
+    exit 1 ;;
+esac
 
 case "$PROVIDER" in
   kind)
@@ -85,15 +96,5 @@ case "$PROVIDER" in
     else
       echo "==> No k3d cluster named '$CLUSTER_NAME' to delete"
     fi
-    ;;
-
-  gke|eks|aks)
-    echo "==> Cloud-native provider '$PROVIDER' — authored only; skipping cluster teardown (no local cluster to remove)." >&2
-    exit 0
-    ;;
-
-  *)
-    echo "ERROR: unknown PROVIDER='$PROVIDER' (supported: kind, minikube, k3d)" >&2
-    exit 1
     ;;
 esac

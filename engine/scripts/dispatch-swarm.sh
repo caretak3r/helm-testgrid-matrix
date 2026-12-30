@@ -128,6 +128,7 @@ TEMPLATE="$ENGINE_DIR/templates/agent-brief.md.tmpl"
 
 # Source the shared prefix guard — exits 1 if CLUSTER_NAME doesn't match ^helm-testgrid-matrix-[a-z0-9-]+$
 . "$SCRIPT_DIR/lib/prefix-check.sh"
+. "$SCRIPT_DIR/lib/providers.sh"
 . "$SCRIPT_DIR/lib/result-emit.sh"
 . "$SCRIPT_DIR/lib/project-config.sh"
 . "$SCRIPT_DIR/lib/scenario-packs.sh"
@@ -210,7 +211,7 @@ elif [ "$SUITE" = "all" ]; then
       continue
     fi
     # Also skip cloud-provider scenarios (gke/eks/aks) unless opted in
-    if echo "$_prov" | grep -qE 'gke|eks|aks' && [ "$_CLOUD_INCLUDE" != "1" ]; then
+    if provider_is_cloud "$_prov" && [ "$_CLOUD_INCLUDE" != "1" ]; then
       continue
     fi
     MATCHED+=("$f")
@@ -256,7 +257,6 @@ fi
 # Cloud-native scenarios (gke, eks, aks) are authored only — they must NOT
 # trigger any cluster operations, cloud CLI calls, or kubectl --context.
 # Filter them out unless CTS_INCLUDE_CLOUD_NATIVE=1 is set.
-CLOUD_PROVIDERS='gke|eks|aks'
 _LOCAL_ONLY=()
 _CLOUD_SKIPPED=()
 _CLOUD_INCLUDE="${CTS_INCLUDE_CLOUD_NATIVE:-0}"
@@ -264,7 +264,7 @@ declare -A _pack_gaps=()
 
 for f in "${MATCHED[@]}"; do
   _prov=$(yq '.cluster.provider // "kind"' "$f")
-  if echo "$_prov" | grep -qE "$CLOUD_PROVIDERS"; then
+  if provider_is_cloud "$_prov"; then
     if [ "$_CLOUD_INCLUDE" = "1" ]; then
       _LOCAL_ONLY+=("$f")
       echo "  (authored-only) $f" >&2
@@ -653,22 +653,20 @@ if [ "$_EXECUTE_RUN" -eq 1 ]; then
     _RUN_IDX=$((_RUN_IDX + 1))
     _sid=$(yq '.id' "$f")
     _sprov=$(yq '.cluster.provider' "$f")
-    case "$_sprov" in
-      gke|eks|aks)
-        echo "==> [$_RUN_IDX/$COUNT] $_sid: provider '$_sprov' is authored-only — recording AUTHORED, not executing."
-        # Per-scenario evidence where aggregate.sh scans, so it sees AUTHORED
-        # rather than UNTESTED. fail_msg is the free-text field aggregate and
-        # collect.py read as the row's note.
-        _auth_dir="$RUN_DIR/scenario-${_sid}-$(date -u +%Y%m%d-%H%M%S)"
-        mkdir -p "$_auth_dir"
-        result_write_authored "$_auth_dir/result.yaml" "$_sid" "$_sprov"
-        _scen_status="AUTHORED"
-        _RUN_SKIP=$((_RUN_SKIP + 1))
-        _SCENARIO_RESULTS+=("${_sid}=AUTHORED")
-        _write_run_result_yaml
-        continue
-        ;;
-    esac
+    if provider_is_cloud "$_sprov"; then
+      echo "==> [$_RUN_IDX/$COUNT] $_sid: provider '$_sprov' is authored-only — recording AUTHORED, not executing."
+      # Per-scenario evidence where aggregate.sh scans, so it sees AUTHORED
+      # rather than UNTESTED. fail_msg is the free-text field aggregate and
+      # collect.py read as the row's note.
+      _auth_dir="$RUN_DIR/scenario-${_sid}-$(date -u +%Y%m%d-%H%M%S)"
+      mkdir -p "$_auth_dir"
+      result_write_authored "$_auth_dir/result.yaml" "$_sid" "$_sprov"
+      _scen_status="AUTHORED"
+      _RUN_SKIP=$((_RUN_SKIP + 1))
+      _SCENARIO_RESULTS+=("${_sid}=AUTHORED")
+      _write_run_result_yaml
+      continue
+    fi
     # A fixture that cannot follow the profile namespace declares it in labels.
     # Record a SKIP with that reason before any profile cluster starts.
     _profile_gap=""

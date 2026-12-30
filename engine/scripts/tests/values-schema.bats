@@ -14,6 +14,7 @@ setup() {
   cp -f "$BATS_TEST_DIRNAME/../run-scenario.sh" "$RUNNER"
   ln -s "$BATS_TEST_DIRNAME/../lib" "$scripts/lib"
   ln -s "$BATS_TEST_DIRNAME/../../asserts" "$BATS_TEST_TMPDIR/asserts"
+  ln -s "$BATS_TEST_DIRNAME/../../defaults" "$BATS_TEST_TMPDIR/defaults"
   cat > "$bin/record" <<'EOF'
 #!/bin/sh
 echo "${0##*/} $*" >> "$CALLS"

@@ -105,6 +105,10 @@ install_chart() {
                --set-file "identity.issuer.tls.crtPEM=$work/issuer.crt"
                --set-file "identity.issuer.tls.keyPEM=$work/issuer.pem") ;;
   esac
+  # Private repo list and index cache: a stale entry in the host's repo list
+  # makes Helm 4 fail with "no cached repo found". $work is removed on exit.
+  mkdir -p "$work/helm/cache"
+  HELM_REPOSITORY_CONFIG=$work/helm/repositories.yaml HELM_REPOSITORY_CACHE=$work/helm/cache \
   helm upgrade --install "$release" "${chart[$release]}" --repo "${repo[$release]}" \
     --version "${version[$release]}" --kube-context "$context" \
     --namespace "${namespace[$release]}" --create-namespace --wait --wait-for-jobs --timeout 5m "${values[@]}"

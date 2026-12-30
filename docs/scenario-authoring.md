@@ -141,8 +141,9 @@ install of a small chart can show dozens of added paths. A render that was made
 without a cluster can differ from the live objects when the chart uses `lookup`
 or `.Capabilities`. The runner always writes the report. The report never
 changes the scenario verdict. The whole live read stops after 120 seconds.
-Set `CTS_RENDER_DRIFT_TIMEOUT` to a whole number of seconds to change this
-limit. A zero or non-numeric value gives the default. When the limit ends the
+Set `CTS_RENDER_DRIFT_TIMEOUT` to a whole number from 1 to 999999 to change
+this limit. Any other value gives 120. This includes zero, negative numbers,
+decimals, numbers with a leading zero, and text. When the limit ends the
 read, the report shows `unavailable` with the reason `live-read-timeout`. Each
 request also stops after 10 seconds.
 

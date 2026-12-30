@@ -63,26 +63,30 @@ _render_diff() {
 # request per object, so --request-timeout alone gives no total limit. Run
 # kubectl_ctx in the background and stop it at the deadline; return 124 then.
 # The background job is a subshell around kubectl, so kill its child first.
+# kubectl writes stderr to a file: bash then cannot print "Terminated" for the
+# killed job. The file reaches stderr again unless the deadline killed kubectl.
 _drift_live_read() {
-  local limit=$1 per=10 out pid rc
+  local limit=$1 per=10 out err pid rc
   local deadline=$((SECONDS + limit + 1)) # SECONDS has 1 s steps: stop after limit to limit+1 s
   ((limit < per)) && per=$limit
   out=$(mktemp) || return 1
-  kubectl_ctx get -f - -o json --ignore-not-found "--request-timeout=${per}s" <&0 > "$out" &
+  err=$(mktemp) || { rm -f "$out"; return 1; }
+  kubectl_ctx get -f - -o json --ignore-not-found "--request-timeout=${per}s" <&0 > "$out" 2> "$err" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     if ((SECONDS >= deadline)); then
       pkill -P "$pid" 2>/dev/null || true
       kill "$pid" 2>/dev/null || true
-      wait "$pid" 2>/dev/null || true
-      rm -f "$out"
+      { wait "$pid" || true; } 2>/dev/null
+      rm -f "$out" "$err"
       return 124
     fi
     sleep 0.1
   done
   wait "$pid" && rc=0 || rc=$?
+  cat "$err" >&2
   ((rc == 0)) && cat "$out"
-  rm -f "$out"
+  rm -f "$out" "$err"
   return "$rc"
 }
 

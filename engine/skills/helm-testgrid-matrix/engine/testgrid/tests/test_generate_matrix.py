@@ -155,6 +155,42 @@ def test_pairwise_output_is_byte_identical_across_runs_and_projects(tmp_path: Pa
     assert trees[0] == {p.name: p.read_bytes() for p in (tmp_path / "one" / OUTPUT).iterdir()}
 
 
+def indexes(rows: list[dict]) -> list[tuple[int, int, int]]:
+    return sorted(
+        (VERSIONS.index(v), CAPS.index(c), CONFIGS.index(f)) for v, c, f in coordinates(rows)
+    )
+
+
+def test_pairwise_selects_these_exact_combinations(tmp_path: Path) -> None:
+    # Pins the greedy tie-break (first row in declaration order) through the CLI.
+    declare(tmp_path, strategy="pairwise")
+    assert indexes(generate(tmp_path)) == [
+        (0, 0, 0), (0, 1, 1), (0, 2, 2), (1, 0, 1), (1, 1, 0),
+        (1, 1, 2), (1, 2, 1), (2, 0, 2), (2, 1, 1), (2, 2, 0),
+    ]  # fmt: skip
+
+
+def test_pairwise_honours_exclude_end_to_end(tmp_path: Path) -> None:
+    exclude = [
+        {"k8s_version": "1.30", "capabilities": CAPS[2:]},
+        {"configurations": CONFIGS[1:], "capabilities": CAPS[:1]},
+    ]
+    declare(tmp_path, strategy="pairwise", exclude=exclude)
+    points = coordinates(generate(tmp_path))
+    banned = {
+        (v, c, f)
+        for v, c, f in product(VERSIONS, CAPS, CONFIGS)
+        if (v == "1.30" and c == CAPS[2]) or (c == CAPS[0] and f in CONFIGS[1:])
+    }
+    assert points.isdisjoint(banned)
+    # Every pair that an allowed combination can reach is still covered.
+    assert all_pairs(points) == all_pairs(set(product(VERSIONS, CAPS, CONFIGS)) - banned)
+    assert indexes(generate(tmp_path)) == [
+        (0, 0, 0), (0, 1, 1), (0, 2, 2), (1, 0, 0), (1, 1, 0), (1, 1, 1),
+        (1, 1, 2), (2, 0, 0), (2, 1, 2), (2, 2, 0), (2, 2, 1),
+    ]  # fmt: skip
+
+
 def test_pairwise_never_replaces_a_hand_written_scenario(tmp_path: Path) -> None:
     declare(tmp_path, strategy="pairwise")
     generate(tmp_path)

@@ -216,6 +216,9 @@ Run `helm-testgrid-matrix generate matrix` from the project. If you omit
   chooses rows with a fixed greedy rule. It uses no random numbers. A pair
   that only excluded combinations can reach is not required. This strategy
   writes fewer scenarios than `full` when each axis has three or more values.
+  The rows depend on the order of each axis and of its values in
+  `matrix.yaml`. If you reorder a list, the command can select other
+  combinations and write other files.
 
 Each file in `chart-test/scenarios/generated/` has one `cluster.k8s_version`,
 two pack references, the `matrix` tag and a `generated_by` record. The

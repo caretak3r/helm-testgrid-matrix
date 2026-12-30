@@ -145,6 +145,46 @@ def test_version_text_without_digits_sorts_after_real_versions_and_before_unknow
     assert re.findall(r'data-k8s-version="([^"]*)"', html) == ["v1.30.0", "latest", "unknown"]
 
 
+def test_unknown_stays_last_when_a_digitless_label_sorts_after_it(tmp_path: Path) -> None:
+    catalog = _catalog(tmp_path, {"net/alpha-1": ""})
+    runs = [
+        _run("run-a", "", "2026-06-01T00:00:00Z", {"alpha-1": "PASS"}),
+        _run("run-b", "vnext", "2026-06-02T00:00:00Z", {"alpha-1": "PASS"}),
+    ]
+    html = render_support_matrix(catalog, None, runs, tmp_path).read_text()
+    assert re.findall(r'data-k8s-version="([^"]*)"', html) == ["vnext", "unknown"]
+
+
+def test_versions_compare_each_number_whole(tmp_path: Path) -> None:
+    catalog = _catalog(tmp_path, {"net/alpha-1": ""})
+    versions = ["1.9", "1.30", "1.99", "1.100", "1.99999999", "1.123456789"]
+    runs = [
+        _run(f"run-{n}", v, f"2026-06-0{n + 1}T00:00:00Z", {"alpha-1": "PASS"})
+        for n, v in enumerate(versions)
+    ]
+    html = render_support_matrix(catalog, None, runs, tmp_path).read_text()
+    # Newest first: a longer number wins over a shorter one, so v1.30 precedes v1.9.
+    assert re.findall(r'data-k8s-version="([^"]*)"', html) == [
+        "v1.123456789",
+        "v1.99999999",
+        "v1.100",
+        "v1.99",
+        "v1.30",
+        "v1.9",
+    ]
+
+
+def test_score_tooltip_names_what_is_counted(tmp_path: Path) -> None:
+    catalog = _catalog(tmp_path, {"net/alpha-1": ""})
+    run = _run("run-1", "v1.30.0", "2026-06-01T00:00:00Z", {"alpha-1": "PASS"})
+    html = render_support_matrix(catalog, None, [run], tmp_path).read_text()
+    assert (
+        'title="Capabilities (category/integration) with a PASS and no FAIL, over capabilities '
+        "declared in the catalog. Each scenario counts its latest result across all Kubernetes "
+        'versions shown."'
+    ) in html
+
+
 def test_version_text_from_run_meta_is_escaped(tmp_path: Path) -> None:
     catalog = _catalog(tmp_path, {"net/alpha-1": ""})
     hostile = '<script>alert("k8s")</script>'

@@ -8,7 +8,10 @@ description: >-
   chart's Ingress template uses selectorLabels (just app: <release>) instead of the full common
   labels (which include app.kubernetes.io/name), so the chart's Ingress fails the required-labels
   constraint — an honest gap (red cell); do NOT over-engineer the chart.
-labels: {customer: any, profile: policy}
+labels:
+  customer: any
+  profile: policy
+  unsupported_under_profile: "the profile gate rejects raw_manifest k8srequiredlabels-template.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

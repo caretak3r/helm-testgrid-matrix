@@ -7,6 +7,8 @@ description: >-
   recovery with the name on the certificate.
 category: gateway-api
 integration: nginx-gateway-fabric
+labels:
+  unsupported_under_profile: "the assertion requires NAMESPACE/RELEASE to be sample/sample and the BackendTLSPolicy hostname and certificates name sample.sample.svc.cluster.local"
 tier: live
 tags: [nightly]
 mechanisms: ["addon:nginx-gateway-fabric", "gateway-api:nginx", "addon:cert-manager"]

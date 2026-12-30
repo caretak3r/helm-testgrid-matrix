@@ -35,11 +35,13 @@ if [[ $cmd == "kubectl --context "* || $cmd == "helm --kube-context "* ]]; then
   [[ $2 == "kind-$CLUSTER_NAME" && $KUBE_CONTEXT == "$2" && $HELM_KUBECONTEXT == "$2" ]]
 fi
 if [[ -n ${FAIL_AT:-} && $cmd == *"$FAIL_AT"* ]]; then exit 9; fi
+if [[ ${HELM_ALL_DEPLOYED:-} == 1 && $cmd == "helm "*" status "* ]]; then echo '{"info":{"status":"deployed"}}'; exit 0; fi
 case "$cmd" in
   "kind create cluster "*) echo "$CLUSTER_NAME" > "$LOG.cluster" ;;
   "kind delete cluster "*) [[ "${!#}" == "$(cat "$LOG.cluster")" ]] && : > "$LOG.cluster" ;;
   "kind get clusters") cat "$LOG.cluster" ;;
   "kubectl config current-context") echo original ;;
+  "kubectl config view "*) printf 'apiVersion: v1\nkind: Config\n' ;;
   "kubectl "*"get crd -o name") echo customresourcedefinition.apiextensions.k8s.io/ingressroutes.traefik.io ;;
   "kubectl "*"get crd "*) exit 1 ;;
   "kubectl "*"get ns "*) grep -Fxq "${!#}" "$LOG.ns" ;;
@@ -103,6 +105,51 @@ dispatch() {
   [ ! -s "$LOG" ]
 }
 
+@test "profile dispatch: run-meta k8s_version is the profile cluster version, not the scenario's" {
+  dispatch --profile core
+  [ "$status" -eq 0 ]
+  [ "$(yq '.k8s_version' "$RUN/run-meta.yaml")" = "$(yq '.kubernetes.kind' "$BATS_TEST_DIRNAME/../../defaults/versions.yaml")" ]
+  printf 'kubernetes:\n  kind: v1.29.4\n' > "$PROJECT_DIR/chart-test/versions.yaml"
+  rm -rf "$REPORTS_DIR"
+  dispatch --profile core
+  [ "$status" -eq 0 ]
+  [ "$(yq '.k8s_version' "$RUN/run-meta.yaml")" = v1.29.4 ]
+}
+
+@test "profile dispatch: an invalid profile kubernetes.kind version exits 2 before writing anything" {
+  printf 'kubernetes:\n  kind: latest\n' > "$PROJECT_DIR/chart-test/versions.yaml"
+  dispatch --profile core
+  [ "$status" -eq 2 ]
+  [[ "$output" == *INFRA_ERROR* ]]
+  [ ! -e "$RUN" ]
+  [ ! -e "$REPORTS_DIR" ]
+}
+
+@test "profile dispatch: a kubernetes.kind version without a patch is rejected" {
+  printf 'kubernetes:\n  kind: v1.31\n' > "$PROJECT_DIR/chart-test/versions.yaml"
+  dispatch --profile core
+  [ "$status" -eq 2 ]
+  [ ! -e "$RUN" ]
+}
+
+@test "profile dispatch: a null kubernetes.kind is rejected and a missing key keeps the engine default" {
+  printf 'kubernetes:\n  kind: ~\n' > "$PROJECT_DIR/chart-test/versions.yaml"
+  dispatch --profile core
+  [ "$status" -eq 2 ]
+  [ ! -e "$RUN" ]
+  printf 'kubernetes:\n  other: v9.9.9\n' > "$PROJECT_DIR/chart-test/versions.yaml"
+  dispatch --profile core
+  [ "$status" -eq 0 ]
+  [ "$(yq '.k8s_version' "$RUN/run-meta.yaml")" = "$(yq '.kubernetes.kind' "$BATS_TEST_DIRNAME/../../defaults/versions.yaml")" ]
+}
+
+@test "non-profile dispatch: run-meta k8s_version stays the scenario's" {
+  dispatch
+  [ "$status" -eq 0 ]
+  [ "$(yq '.k8s_version' "$RUN/run-meta.yaml")" = v1.36.1 ]
+  ! yq -e 'has("cluster_profile")' "$RUN/run-meta.yaml"
+}
+
 @test "profile dispatch: one admitted cluster, distinct namespaces, scoped assertions and synchronous cleanup" {
   scenario second
   scenario third gke
@@ -159,6 +206,82 @@ YAML
   grep -Fx "fixture $ns" "$LOG"
   [ "$(yq -N '.metadata.namespace' "$PROJECT_DIR/fixture.yaml")" = $'sample\nnull' ]
   [ "$(yq -N '.metadata.namespace' "$RUN"/scenario-first-*/artifacts/fixtures/fixture.yaml)" = "$ns"$'\n'"$ns" ]
+}
+
+@test "profile dispatch: cluster-local hosts and fixture SANs follow the profile namespace" {
+  cat > "$PROJECT_DIR/chart-test/asserts/hosts.sh" <<'PROBE'
+#!/usr/bin/env bash
+set -eu
+yq -e '
+  .asserts[1].tls_host == "sample." + strenv(NAMESPACE) + ".svc" and
+  .asserts[1].gateway_host == "grpc-backend." + strenv(NAMESPACE) + ".svc.cluster.local" and
+  .asserts[2].tls_host == "sample.test.local" and .asserts[2].gateway_host == "sample.other.svc" and
+  .asserts[3].gateway_host == "sample.sample.example.com"
+' "$1"
+PROBE
+  chmod +x "$PROJECT_DIR/chart-test/asserts/hosts.sh"
+  cat > "$PROJECT_DIR/leaf.yaml" <<'YAML'
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: sample-tls, namespace: sample}
+spec:
+  commonName: "sample.sample.svc"
+  dnsNames: ["sample.sample.svc", "sample.sample.svc.cluster.local", "sample.test.local", "sample.sample.svc-x", "sample.other.svc"]
+YAML
+  yq -i '
+    .cluster.preinstall = [{"kind":"raw_manifest","path":"leaf.yaml","namespace":"sample"}] |
+    .asserts += [
+      {"type":"hosts","namespace":"sample","tls_host":"sample.sample.svc","gateway_host":"grpc-backend.sample.svc.cluster.local"},
+      {"type":"hosts","namespace":"sample","tls_host":"sample.test.local","gateway_host":"sample.other.svc"},
+      {"type":"hosts","namespace":"sample","gateway_host":"sample.sample.example.com"}
+    ]' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 1 and .fail == 0' "$RUN/result.yaml"
+  ns=$(awk '/^probe / {print $2}' "$LOG")
+  [ "$(yq -o=json -I0 '.spec.dnsNames' "$RUN"/scenario-first-*/artifacts/fixtures/leaf.yaml)" = \
+    "[\"sample.$ns.svc\",\"sample.$ns.svc.cluster.local\",\"sample.test.local\",\"sample.sample.svc-x\",\"sample.other.svc\"]" ]
+  [ "$(yq '.spec.commonName' "$RUN"/scenario-first-*/artifacts/fixtures/leaf.yaml)" = "sample.$ns.svc" ]
+  [ "$(yq '.spec.commonName' "$PROJECT_DIR/leaf.yaml")" = sample.sample.svc ]
+}
+
+@test "profile dispatch: every example scenario with a namespace host agrees with its SAN under a profile" {
+  local src="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart" id file ns
+  local ids=(certificates-cert-manager-self-signed-ca tls-cert-manager-self-signed
+    gateway-api-istio-gateway-api-basic gateway-api-envoy-gateway-tlsroute
+    gateway-api-envoy-gateway-grpcroute gateway-api-envoy-gateway-httproute)
+  rm -rf "$PROJECT_DIR"
+  mkdir -p "$PROJECT_DIR"
+  cp -R "$src/chart" "$src/chart-test" "$PROJECT_DIR/"
+  echo 'project: {name: local}' > "$PROJECT_DIR/helm-testgrid-matrix.yaml"
+  for id in "${ids[@]}"; do
+    file=$(grep -rlx "id: $id" "$PROJECT_DIR/chart-test/scenarios")
+    mv "$file" "$BATS_TEST_TMPDIR/keep-$id.yaml"
+  done
+  rm -rf "$PROJECT_DIR/chart-test/scenarios"
+  mkdir -p "$PROJECT_DIR/chart-test/scenarios"
+  for id in "${ids[@]}"; do mv "$BATS_TEST_TMPDIR/keep-$id.yaml" "$PROJECT_DIR/chart-test/scenarios/$id.yaml"; done
+  # A declared gap is a SKIP with no remap; this test checks the remap itself.
+  for file in "$PROJECT_DIR"/chart-test/scenarios/*.yaml; do yq -i 'del(.labels.unsupported_under_profile)' "$file"; done
+  HELM_ALL_DEPLOYED=1 dispatch --profile vanilla --run
+  for id in "${ids[@]}"; do
+    file=$(ls "$RUN"/scenario-"$id"-*/profile-scenario.yaml)
+    ns=$(yq '.product.namespace' "$file")
+    [[ $ns == htm-* ]]
+    # Every host the asserts name that began with the source namespace now names the profile namespace.
+    for host in $(yq -r '.asserts[] | (.tls_host, .gateway_host) | select(. != null)' "$file"); do
+      [[ $host != *.sample.svc* ]]
+      [[ $host != *.svc* || $host == *".$ns.svc"* ]]
+    done
+  done
+  # The certificate the product serves is issued for the host its assert verifies.
+  local leaf host
+  leaf=$(ls "$RUN"/scenario-tls-cert-manager-self-signed-*/artifacts/fixtures/*leaf-certificate.yaml)
+  ns=$(yq '.product.namespace' "$RUN"/scenario-tls-cert-manager-self-signed-*/profile-scenario.yaml)
+  host=$(yq '.asserts[] | select(.type == "tls-cert-valid") | .tls_host' "$RUN"/scenario-tls-cert-manager-self-signed-*/profile-scenario.yaml)
+  [ "$host" = "sample.$ns.svc" ]
+  yq -e '.spec.dnsNames | contains(["'"$host"'"])' "$leaf"
+  [ "$(yq '.spec.commonName' "$leaf")" = "$host" ]
 }
 
 @test "profile dispatch: failed product install cleans its namespace and preserves the next scenario" {
@@ -253,4 +376,98 @@ YAML
   [ "$status" -eq 2 ]
   [[ "$output" == *kind* ]]
   [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: a scenario that declares unsupported_under_profile is a SKIP with its reason and starts no cluster" {
+  yq -i '.labels.unsupported_under_profile = "static certificate: fixed SAN"' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 0 and .fail == 0 and .skip == 1 and .scenarios[0].status == "SKIP"' "$RUN/result.yaml"
+  yq -e '.status == "SKIP" and (.asserts | length) == 0 and .fail_msg == "unsupported under a profile: static certificate: fixed SAN"' \
+    "$RUN"/scenario-first-*/result.yaml
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: a declared SKIP does not stop the next scenario from running" {
+  scenario second
+  yq -i '.labels.unsupported_under_profile = "static certificate: fixed SAN"' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 1 and .skip == 1 and .scenarios[0].status == "SKIP" and .scenarios[1].status == "PASS"' "$RUN/result.yaml"
+  [ "$(grep -c '^probe ' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^kind create cluster ' "$LOG")" -eq 1 ]
+}
+
+@test "plain dispatch: the unsupported_under_profile label does not skip the scenario" {
+  yq -i '.labels.unsupported_under_profile = "static certificate: fixed SAN"' "$SCENARIOS/first.yaml"
+  dispatch --run
+  yq -e '.skip == 0 and .scenarios[0].status != "SKIP"' "$RUN/result.yaml"
+  [ "$(grep -c '^kind create cluster ' "$LOG")" -eq 1 ]
+}
+
+@test "profile dispatch: the static-certificate example scenarios are SKIP under a profile" {
+  local src="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios/certificates"
+  rm "$SCENARIOS/first.yaml"
+  cp "$src/tls-manual-secret.yaml" "$src/tls-mounted-projected.yaml" "$SCENARIOS/"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 0 and .fail == 0 and .skip == 2 and .scenarios[0].status == "SKIP" and .scenarios[1].status == "SKIP"' "$RUN/result.yaml"
+  grep -q 'sample.sample.svc' "$RUN"/scenario-tls-manual-secret-*/result.yaml
+  grep -q 'sample.sample.svc' "$RUN"/scenario-tls-mounted-projected-*/result.yaml
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: the namespace-literal gateway example scenarios are SKIP under a profile" {
+  local src="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios/gateway-api"
+  rm "$SCENARIOS/first.yaml"
+  cp "$src"/gateway-api-envoy-gateway-cert-manager-tls.yaml \
+    "$src"/gateway-api-istio-gateway-api-multi-listener.yaml \
+    "$src"/gateway-api-backend-tls-policy.yaml \
+    "$src"/gateway-api-istio-gateway-api-backend-tls-policy.yaml "$SCENARIOS/"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 0 and .fail == 0 and .skip == 4' "$RUN/result.yaml"
+  yq -e '[.scenarios[].status] | all_c(. == "SKIP")' "$RUN/result.yaml"
+  for id in gateway-api-envoy-gateway-cert-manager-tls gateway-api-istio-gateway-api-multi-listener \
+    gateway-api-backend-tls-policy gateway-api-istio-gateway-api-backend-tls-policy; do
+    grep -q 'cannot follow the profile namespace\|sample/sample' "$RUN"/scenario-"$id"-*/result.yaml
+  done
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: the scenarios whose preinstall the profile gate rejects are SKIP under a profile" {
+  local root="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios"
+  local -a ids=(
+    gateway-api-istio-gateway-api-basic gateway-api-istio-ingress
+    gateway-api-envoy-gateway-httproute gateway-api-envoy-gateway-grpcroute
+    gateway-api-envoy-gateway-security-policy-attach
+    gateway-api-contour-gateway-api-basic gateway-api-contour-gateway-api-response-header-modifier
+    gateway-api-contour-gateway-api-route-precedence gateway-api-reference-grant)
+  rm "$SCENARIOS/first.yaml"
+  for id in "${ids[@]}"; do cp "$root/gateway-api/$id.yaml" "$SCENARIOS/"; done
+  cp "$root/service-mesh/service-mesh-linkerd-live.yaml" "$SCENARIOS/"
+  ids+=(service-mesh-linkerd-live)
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  yq -e '.pass == 0 and .fail == 0 and .skip == 10' "$RUN/result.yaml"
+  yq -e '[.scenarios[].status] | all_c(. == "SKIP")' "$RUN/result.yaml"
+  for id in "${ids[@]}"; do
+    grep -q 'the profile gate rejects' "$RUN"/scenario-"$id"-*/result.yaml
+  done
+  [ ! -s "$LOG" ]
+}
+
+@test "profile dispatch: no example scenario that the profile preinstall gate rejects lacks unsupported_under_profile" {
+  local root="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios"
+  # The gate (lib/profile-scenario.sh) rejects a raw_manifest preinstall whose namespace is not
+  # the product namespace. The runner remaps the product namespace first, so compare against it.
+  local -a files
+  mapfile -t files < <(find "$root" -name '*.yaml')
+  run yq -r '
+    .product.namespace as $p
+    | select([(.cluster.preinstall // [])[] | select((.kind // "helm") == "raw_manifest" and (.namespace // "") != $p)] | length > 0)
+    | select((.labels.unsupported_under_profile // "") == "")
+    | .id' "${files[@]}"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { echo "unlabelled, rejected by the profile gate:"; echo "$output"; false; }
 }

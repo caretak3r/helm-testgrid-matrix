@@ -39,8 +39,9 @@ EOF
 case "$*" in
   *"get -f -"* )
     echo "read $*" >> "$CALLS"
-    # A child that outlives its parent, like a kubectl credential plugin.
-    [ -z "$READ_SLEEP" ] || { sleep "$READ_SLEEP" & echo "$$ $!" > "$CALLS.pids"; wait; exit 1; }
+    # A child that outlives its parent, like a kubectl credential plugin. When
+    # that child dies, kubectl still hangs: only a kill of kubectl itself ends it.
+    [ -z "$READ_SLEEP" ] || { sleep "$READ_SLEEP" & echo "$$ $!" > "$CALLS.pids"; wait; exec sleep "$READ_SLEEP"; }
     cat > "$CALLS.stdin"
     cat "$LIVE"
     [ -z "$READ_ERR" ] || echo "$READ_ERR" >&2
@@ -203,25 +204,76 @@ EOF
 # The runner hides the helper's stderr, so call the helper directly, as the
 # runner does: with pipefail and as a pipeline stage. kubectl_ctx runs a
 # command after kubectl. So kubectl stays a child process on every bash, and
-# bash 3.2 (macOS /bin/bash) prints "Terminated" for it.
-live_read_stderr() {
+# bash 3.2 (macOS /bin/bash) prints "Terminated" for it. The script prints the
+# INT trap that is left after the call.
+write_direct_script() {
   cat > "$BATS_TEST_TMPDIR/direct.sh" <<EOF
 set -o pipefail
 . "$BATS_TEST_DIRNAME/../lib/render-drift.sh"
 kubectl_ctx() { local rc; kubectl --context x "\$@"; rc=\$?; return \$rc; }
-echo '{}' | _drift_live_read "\$1"
+echo '{}' | { _drift_live_read "\$1"; rc=\$?; trap -p INT; exit \$rc; }
 EOF
-  run --separate-stderr "$1" "$BATS_TEST_TMPDIR/direct.sh" "$2"
+}
+
+# $3 is a directory to put first in PATH.
+live_read_stderr() {
+  write_direct_script
+  PATH="${3:+$3:}$PATH" run --separate-stderr "$1" "$BATS_TEST_TMPDIR/direct.sh" "$2"
+}
+
+# The job that a deadline kills is the shell around kubectl, and its message goes
+# to stderr only if the shell reports it before the kill arrives. A pkill that
+# returns late makes that race certain.
+slow_pkill_dir() {
+  mkdir "$BATS_TEST_TMPDIR/slow"
+  printf '#!/bin/sh\n%s "$@"; rc=$?; sleep 0.5; exit $rc\n' "$(command -v pkill)" > "$BATS_TEST_TMPDIR/slow/pkill"
+  chmod +x "$BATS_TEST_TMPDIR/slow/pkill"
+  echo "$BATS_TEST_TMPDIR/slow"
 }
 
 @test "a live read killed at the deadline prints no job message on stderr" {
   export READ_SLEEP=30
+  local sh dir slow
+  slow=$(slow_pkill_dir)
+  for sh in /bin/bash "$BASH"; do
+    for dir in "" "$slow"; do
+      live_read_stderr "$sh" 1 "$dir"
+      [ "$status" -eq 124 ]
+      [ -z "$stderr" ]
+    done
+  done
+}
+
+@test "a live read leaves no INT trap behind, after success and after the deadline" {
   local sh
   for sh in /bin/bash "$BASH"; do
-    live_read_stderr "$sh" 1
+    live_read_stderr "$sh" 5
+    [ "$status" -eq 0 ]
+    [[ $output != *trap* ]]
+    READ_SLEEP=30 live_read_stderr "$sh" 1
     [ "$status" -eq 124 ]
-    [ -z "$stderr" ]
+    [[ $output != *trap* ]]
   done
+}
+
+@test "an interrupted live read removes its kubectl output and error files" {
+  export READ_SLEEP=30
+  local made="$BATS_TEST_TMPDIR/made" stub="$BATS_TEST_TMPDIR/mktemp-dir"
+  mkdir "$made" "$stub"
+  # BSD mktemp ignores TMPDIR, so name the directory in a template.
+  printf '#!/bin/sh\nexec %s "%s/tmp.XXXXXX"\n' "$(command -v mktemp)" "$made" > "$stub/mktemp"
+  chmod +x "$stub/mktemp"
+  write_direct_script
+  # Own process group, so one signal reaches the helper as Ctrl-C does.
+  PATH="$stub:$PATH" perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV' bash "$BATS_TEST_TMPDIR/direct.sh" 30 > /dev/null 2>&1 3>&- &
+  local pid=$! i
+  for i in $(seq 50); do [ -s "$CALLS.pids" ] && break; sleep 0.1; done
+  [ -s "$CALLS.pids" ]
+  [ "$(ls "$made" | wc -l)" -eq 2 ]
+  kill -INT -- "-$pid"
+  wait "$pid" || true
+  kill $(cat "$CALLS.pids") 2> /dev/null || true
+  [ -z "$(ls -A "$made")" ]
 }
 
 @test "a live read that kubectl fails keeps the kubectl error on stderr" {

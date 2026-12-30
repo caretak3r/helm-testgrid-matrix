@@ -45,6 +45,15 @@
         <strong>Legend</strong>
         {{ count_badges(matrix.statuses, legend_statuses) }}
       </div>
+      {% if matrix.by_version %}
+      <ul class="sm-versions" aria-label="Capability coverage by Kubernetes version">
+        <li><strong>Kubernetes</strong></li>
+        {% for item in matrix.by_version %}
+        <li data-k8s-version="{{ item.label }}">{{ item.label }} <strong>{{ item.coverage.label }}</strong>
+          <span class="hint">{{ item.run_count }} run{{ "s" if item.run_count != 1 }}</span></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
       {% if history %}
       <p class="hint sm-notes">
         Latest and the legend counts use each scenario’s most recent report.
@@ -72,6 +81,7 @@
             {% if column.linked %}<a href="{{ column.id|urlencode }}/index.html" aria-label="Run {{ column.id }}">{% endif %}
             {{ run_time(column.time, stacked=true) if column.time else column.id }}
             {% if column.linked %}</a>{% endif %}
+            <small class="sm-k8s">{{ column.k8s }}</small>
           </th>
           {% endfor %}
         </tr>

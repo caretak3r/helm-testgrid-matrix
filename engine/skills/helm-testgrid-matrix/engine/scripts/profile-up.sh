@@ -63,7 +63,7 @@ if [[ -n ${PROJECT_DIR:-} && -f $PROJECT_DIR/chart-test/versions.yaml ]]; then
 fi
 # shellcheck disable=SC2016 # $item is a yq variable
 versions=$(yq eval-all -o=json '. as $item ireduce ({}; . * $item)' "${files[@]}")
-K8S_VERSION=$(jq -er '.kubernetes.kind | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))' <<<"$versions")
+K8S_VERSION=$(cts_profile_k8s_version "${PROJECT_DIR:-}")
 CTS_CNI=$(jq -er '.cni' <<<"$plan")
 mode=$(jq -r '.istio_mode // ""' <<<"$plan")
 enabled=$(jq -r '.enabled_addons[]' <<<"$plan")

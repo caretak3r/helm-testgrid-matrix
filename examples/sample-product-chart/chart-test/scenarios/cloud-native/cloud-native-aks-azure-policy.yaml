@@ -9,6 +9,7 @@ labels:
   customer: any
   profile: aks
   helm-testgrid-matrix/target-k8s-version: aks-1.30
+  unsupported_under_profile: "the profile gate rejects raw_manifest azure-policy-constraint.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: aks
   k8s_version: "1.30"

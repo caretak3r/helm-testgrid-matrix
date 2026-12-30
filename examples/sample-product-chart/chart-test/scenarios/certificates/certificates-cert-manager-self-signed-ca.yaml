@@ -2,7 +2,10 @@
 id: certificates-cert-manager-self-signed-ca
 name: "cert-manager self-signed CA issuer"
 description: "Installs cert-manager, creates a self-signed ClusterIssuer, issues a Certificate for the product Service FQDN, and verifies HTTPS serving with --cacert."
-labels: {customer: any, profile: tls}
+labels:
+  customer: any
+  profile: tls
+  unsupported_under_profile: "the profile gate rejects raw_manifest selfsigned-clusterissuer.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

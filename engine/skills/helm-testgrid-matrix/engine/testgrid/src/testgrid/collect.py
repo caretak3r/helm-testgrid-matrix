@@ -140,6 +140,8 @@ class Run:
     suite: str = ""
     cluster_provider: str = ""
     k8s_version: str = ""
+    cluster_profile: str = ""
+    enabled_addons: list[str] = field(default_factory=list)
     scenarios: list[Scenario] = field(default_factory=list)
 
     @property
@@ -226,6 +228,15 @@ def _meta_text(value: object) -> str:
     if isinstance(value, list):
         return ", ".join(str(x) for x in value)
     return str(value or "")
+
+
+def _meta_profile(value: object) -> str:
+    """The profile name a run recorded; empty for runs without one."""
+    return value if isinstance(value, str) else ""
+
+
+def _meta_addons(value: object) -> list[str]:
+    return [a for a in value if isinstance(a, str)] if isinstance(value, list) else []
 
 
 def _normalize_status(raw: object, context: str) -> str:
@@ -591,6 +602,8 @@ def collect_run(reports_dir: Path, run_id: str) -> Run:
         suite=str(meta.get("suite", "") or ""),
         cluster_provider=_meta_text(meta.get("cluster_provider")),
         k8s_version=_meta_text(meta.get("k8s_version")),
+        cluster_profile=_meta_profile(meta.get("cluster_profile")),
+        enabled_addons=_meta_addons(meta.get("enabled_addons")),
         scenarios=scenarios,
     )
 

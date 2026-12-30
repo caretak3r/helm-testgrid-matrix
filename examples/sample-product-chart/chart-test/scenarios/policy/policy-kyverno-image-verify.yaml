@@ -5,7 +5,10 @@ description: >-
   Installs Kyverno, creates a ClusterPolicy that only allows images from public.ecr.aws/* or
   nginx* registries. Verifies a Pod referencing docker.io/library/redis:7-alpine is denied (stderr
   names rule), while a Pod with an approved image is accepted. Webhook failure mode: Fail.
-labels: {customer: any, profile: policy}
+labels:
+  customer: any
+  profile: policy
+  unsupported_under_profile: "the profile gate rejects raw_manifest kyverno-image-verify-allowlist.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

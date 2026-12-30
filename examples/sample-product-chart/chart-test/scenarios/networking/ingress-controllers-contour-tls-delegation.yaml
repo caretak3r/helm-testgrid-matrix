@@ -2,7 +2,10 @@
 id: ingress-controllers-contour-tls-delegation
 name: "Contour TLS delegation"
 description: "Installs Contour, deploys TLS Secret in tls-secrets NS, grants cross-namespace access via TLSCertificateDelegation, creates HTTPProxy with delegated Secret, verifies HTTPS 200."
-labels: {customer: any, profile: ingress}
+labels:
+  customer: any
+  profile: ingress
+  unsupported_under_profile: "the profile gate rejects raw_manifest contour-tls-delegation-ns.yaml (no namespace) and 1 more; product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1

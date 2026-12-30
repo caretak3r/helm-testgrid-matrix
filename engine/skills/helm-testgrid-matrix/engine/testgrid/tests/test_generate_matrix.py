@@ -105,7 +105,6 @@ def test_curated_expands_matching_positions_on_every_version(tmp_path: Path) -> 
 @pytest.mark.parametrize(
     ("change", "diagnostic"),
     [
-        ({"strategy": "pairwise"}, "pairwise"),
         ({"strategy": "curated", "axes": {**AXES, "configurations": CONFIGS[1:]}}, "equal"),
         ({"exclude": [{"capabilities": ["unknown/pack"]}]}, "exclude"),
         ({"axes": {**AXES, "configurations": ["../escape"]}}, "configurations"),
@@ -120,15 +119,50 @@ def test_rejects_invalid_inputs_before_writing(
     assert not (tmp_path / OUTPUT).exists()
 
 
-def test_default_pairwise_does_not_replace_previous_generation(tmp_path: Path) -> None:
+def all_pairs(points: set[tuple[str, ...]]) -> set[tuple[int, str, int, str]]:
+    return {(i, p[i], j, p[j]) for p in points for i in range(len(p)) for j in range(i + 1, len(p))}
+
+
+def test_omitted_strategy_is_pairwise_and_covers_every_pair(tmp_path: Path) -> None:
     declare(tmp_path, strategy="curated")
-    previous = generate(tmp_path)
+    assert len(generate(tmp_path)) == 9
     (tmp_path / "chart-test/matrix.yaml").write_text(yaml.safe_dump({"axes": AXES}))
+    rows = generate(tmp_path)
+    points = coordinates(rows)
+    assert 9 <= len(rows) < 27
+    assert all_pairs(points) == all_pairs(set(product(VERSIONS, CAPS, CONFIGS)))
+    assert all(row["tags"] == ["matrix"] and "nightly" not in row["tags"] for row in rows)
+    schema = Path(__file__).resolve().parents[2] / "templates/scenario.schema.json"
+    validator = jsonschema.Draft202012Validator(json.loads(schema.read_text()))
+    for row in rows:
+        validator.validate(row)
+
+
+def test_pairwise_output_is_byte_identical_across_runs_and_projects(tmp_path: Path) -> None:
+    trees = []
+    for name in ("one", "two"):
+        project = tmp_path / name
+        project.mkdir()
+        declare(
+            project,
+            strategy="pairwise",
+            exclude=[{"k8s_version": "1.30", "capabilities": CAPS[2:]}],
+        )
+        generate(project)
+        trees.append({p.name: p.read_bytes() for p in (project / OUTPUT).iterdir()})
+    assert trees[0] == trees[1]
+    generate(tmp_path / "one")
+    assert trees[0] == {p.name: p.read_bytes() for p in (tmp_path / "one" / OUTPUT).iterdir()}
+
+
+def test_pairwise_never_replaces_a_hand_written_scenario(tmp_path: Path) -> None:
+    declare(tmp_path, strategy="pairwise")
+    generate(tmp_path)
+    target = sorted((tmp_path / OUTPUT).glob("*.yaml"))[0]
+    target.write_text("id: mine\n")
     result = runner.invoke(app, ["generate", "matrix", "--project-dir", str(tmp_path)])
-    assert result.exit_code == 2 and "pairwise" in result.stderr
-    assert previous == [
-        yaml.safe_load(p.read_bytes()) for p in sorted((tmp_path / OUTPUT).glob("*.yaml"))
-    ]
+    assert result.exit_code == 2 and "manual or edited" in result.stderr
+    assert target.read_text() == "id: mine\n"
 
 
 def test_project_discovery_and_primary_v2_paths(

@@ -81,8 +81,8 @@ gap instead of inventing an integration recipe.
   `reviewed values map` otherwise. A person deletes that comment line after the
   review.
 - `chart-test/matrix.yaml` (optional) expands with
-  `helm-testgrid-matrix generate matrix` (`full`, `curated`; `pairwise` is
-  rejected). Schema: `engine/templates/matrix.schema.json`.
+  `helm-testgrid-matrix generate matrix` (`pairwise` default, `full`,
+  `curated`). Schema: `engine/templates/matrix.schema.json`.
 
 ## Phase overview
 

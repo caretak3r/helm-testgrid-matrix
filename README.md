@@ -228,8 +228,8 @@ intent `unsupported`, the runner records SKIP with the reason. See
 
 The **matrix** `chart-test/matrix.yaml` is optional.
 `helm-testgrid-matrix generate matrix` expands it into scenario files in
-`chart-test/scenarios/generated/`. The strategies `full` and `curated` work.
-The command rejects `pairwise`. See
+`chart-test/scenarios/generated/`. The strategies are `pairwise` (default),
+`full`, and `curated`. See
 [Matrix declaration](docs/project-config.md#matrix-declaration).
 
 ## Assertions
@@ -543,7 +543,7 @@ truth for which scenarios exist and which integrations they exercise.
 | `list integrations` | Discover available integration primers |
 | `list variants` | Discover available scenarios |
 | `generate pick` | Non-interactive scenario selector (`--category`, `--integration`) |
-| `generate matrix` | Expand `chart-test/matrix.yaml` into scenarios with the `full` or `curated` strategy. Flag: `--project-dir` |
+| `generate matrix` | Expand `chart-test/matrix.yaml` into scenarios with the `pairwise` (default), `full`, or `curated` strategy. Flag: `--project-dir` |
 | `generate author` | LLM-driven scenario authoring (requires `CTS_LLM_CMD`) |
 | `generate explore` | Iterative LLM exploration loop |
 | `fix <rec-id>` | Apply LLM-driven fix to a recommendation (read prompt → invoke LLM → apply change → re-run scenario → update status → rebuild dashboard) |

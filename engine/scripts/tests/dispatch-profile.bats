@@ -41,6 +41,7 @@ case "$cmd" in
   "kind delete cluster "*) [[ "${!#}" == "$(cat "$LOG.cluster")" ]] && : > "$LOG.cluster" ;;
   "kind get clusters") cat "$LOG.cluster" ;;
   "kubectl config current-context") echo original ;;
+  "kubectl config view "*) printf 'apiVersion: v1\nkind: Config\n' ;;
   "kubectl "*"get crd -o name") echo customresourcedefinition.apiextensions.k8s.io/ingressroutes.traefik.io ;;
   "kubectl "*"get crd "*) exit 1 ;;
   "kubectl "*"get ns "*) grep -Fxq "${!#}" "$LOG.ns" ;;

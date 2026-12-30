@@ -67,6 +67,7 @@ ASSERTS_DIR="$ENGINE_DIR/asserts"
 
 restore_original_context() {
   if [[ -n "$EXPANDED_SCENARIO" ]]; then rm -f "$EXPANDED_SCENARIO"; fi
+  if [[ -n ${CTS_RUN_KUBECONFIG:-} ]]; then rm -f "$CTS_RUN_KUBECONFIG"; fi
   if [ -n "${ORIGINAL_KUBE_CONTEXT:-}" ]; then
     current="$(kubectl config current-context 2>/dev/null || echo "")"
     if [ "$current" != "$ORIGINAL_KUBE_CONTEXT" ]; then
@@ -1049,7 +1050,13 @@ render_product_chart() {
 render_product_chart
 
 # Both context capture and the initial server version probe need kubectl.
-ORIGINAL_KUBE_CONTEXT="$(kubectl config current-context 2>/dev/null || echo "")"
+# A profile run never switches the context, so it has none to restore.
+ORIGINAL_KUBE_CONTEXT=""
+# Default runs add nothing to the environment of repo and consumer children.
+CTS_CHILD_ENV=()
+if [[ -z ${CTS_PROFILE_NAMESPACE:-} ]]; then
+  ORIGINAL_KUBE_CONTEXT="$(kubectl config current-context 2>/dev/null || echo "")"
+fi
 trap 'restore_original_context' EXIT
 trap 'cleanup_on_signal' INT TERM
 write_versions_json || true
@@ -1059,13 +1066,29 @@ if [[ -z ${CTS_PROFILE_NAMESPACE:-} ]]; then
   # Defer context restore to run-scenario.sh for the entire workflow.
   CTS_NO_CONTEXT_RESTORE=1 bash "$SCRIPT_DIR/cluster-up.sh" 2>&1 | tee "$LOG_DIR/cluster-up.log" \
     || fail cluster-up "see $LOG_DIR/cluster-up.log"
+  # Pin all subsequent kubectl/helm operations to the scenario cluster context.
+  kubectl config use-context "$KUBE_CONTEXT" >/dev/null 2>&1 \
+    || fail cluster-up "unable to switch to kube context '$KUBE_CONTEXT'"
 else
   echo "==> Using ready profile cluster $CLUSTER_NAME in namespace $PRODUCT_NS"
+  # Parallel runs share one kubeconfig. use-context writes it under a lock and
+  # fails when another run holds the lock, so profile runs never switch: every
+  # call carries --context / --kube-context / KUBE_CONTEXT. Read-only check here.
+  kubectl config get-contexts -o name "$KUBE_CONTEXT" >/dev/null 2>&1 \
+    || fail cluster-up "unknown kube context '$KUBE_CONTEXT'"
+  # The user's kubeconfig keeps its own current-context, so a bare kubectl or
+  # helm in consumer code (asserts, preinstall) would hit that cluster. Those
+  # children get a private copy with only this run's context, which is current.
+  # The copy is a read of the shared file: no write lock. mktemp makes it 0600.
+  # It lives under TMPDIR, not the report dir: artifacts are published and the
+  # file holds cluster credentials.
+  CTS_RUN_KUBECONFIG="$(mktemp "${TMPDIR:-/tmp}/htm-kubeconfig.XXXXXX")"
+  chmod 600 "$CTS_RUN_KUBECONFIG"
+  kubectl config view --minify --flatten --context "$KUBE_CONTEXT" > "$CTS_RUN_KUBECONFIG" 2>/dev/null \
+    && [[ -s $CTS_RUN_KUBECONFIG ]] \
+    || fail cluster-up "unable to write a private kubeconfig for kube context '$KUBE_CONTEXT'"
+  CTS_CHILD_ENV=(env "KUBECONFIG=$CTS_RUN_KUBECONFIG")
 fi
-
-# Pin all subsequent kubectl/helm operations to the scenario cluster context.
-kubectl config use-context "$KUBE_CONTEXT" >/dev/null 2>&1 \
-  || fail cluster-up "unable to switch to kube context '$KUBE_CONTEXT'"
 
 # Re-write versions.json now that cluster is up (k8s_server version available)
 write_versions_json || true
@@ -1086,7 +1109,7 @@ if [[ -n ${CTS_PROFILE_NAMESPACE:-} ]]; then
   profile_preinstalls
 fi
 echo "==> Apply scenario preinstall"
-PROJECT_DIR="$PROJECT_DIR" bash "$SCRIPT_DIR/apply-scenario.sh" --preinstall-only "$SCENARIO" 2>&1 \
+PROJECT_DIR="$PROJECT_DIR" ${CTS_CHILD_ENV[@]+"${CTS_CHILD_ENV[@]}"} bash "$SCRIPT_DIR/apply-scenario.sh" --preinstall-only "$SCENARIO" 2>&1 \
   | tee "$LOG_DIR/preinstall.log" \
   || fail preinstall "see $LOG_DIR/preinstall.log"
 
@@ -1221,7 +1244,7 @@ run_assertions() {
     export SCENARIO
 
     set +e
-    PROJECT_DIR="$PROJECT_DIR" bash "$resolved" "$SCENARIO" "$i" \
+    PROJECT_DIR="$PROJECT_DIR" ${CTS_CHILD_ENV[@]+"${CTS_CHILD_ENV[@]}"} bash "$resolved" "$SCENARIO" "$i" \
          > "$alog" 2>&1
     _assert_ec=$?
     set -e

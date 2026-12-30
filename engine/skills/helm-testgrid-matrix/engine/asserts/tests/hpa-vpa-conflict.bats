@@ -154,3 +154,45 @@ check() { run bash "$ASSERTS/hpa-vpa-conflict.sh" "$D/scenario.yaml" "${1:-0}"; 
   [ "$status" -eq 1 ]
   [[ $output == *"invalid assertion index"* ]]
 }
+
+@test "an HPA on a StatefulSet with the same name as the VPA Deployment does not conflict" {
+  vpa '{"updatePolicy":{"updateMode":"Recreate"}}'
+  hpa '[{"type":"Resource","resource":{"name":"cpu","target":{"type":"Utilization","averageUtilization":80}}}]'
+  jq '.items[0].spec.scaleTargetRef.kind = "StatefulSet"' "$D/hpas" > "$D/h2" && mv "$D/h2" "$D/hpas"
+  check
+  [ "$status" -eq 0 ]
+}
+
+@test "InPlaceOrRecreate conflicts with a cpu HPA" {
+  vpa '{"updatePolicy":{"updateMode":"InPlaceOrRecreate"}}'
+  check
+  [ "$status" -eq 1 ]
+  [[ $output == *"(updateMode InPlaceOrRecreate)"* ]]
+}
+
+@test "every conflicting VPA and HPA pair is reported, not only the first" {
+  jq -n '{items:[
+    {metadata:{name:"a"},spec:{updatePolicy:{updateMode:"Recreate"},targetRef:{kind:"Deployment",name:"a"}}},
+    {metadata:{name:"b"},spec:{updatePolicy:{updateMode:"Initial"},targetRef:{kind:"Deployment",name:"b"}}}]}' > "$D/vpas"
+  jq -n '{items:[
+    {metadata:{name:"ha"},spec:{scaleTargetRef:{kind:"Deployment",name:"a"},metrics:[{type:"Resource",resource:{name:"cpu"}}]}},
+    {metadata:{name:"hb"},spec:{scaleTargetRef:{kind:"Deployment",name:"b"},metrics:[{type:"Resource",resource:{name:"memory"}}]}}]}' > "$D/hpas"
+  check
+  [ "$status" -eq 1 ]
+  [[ $output == *"VerticalPodAutoscaler a (updateMode Recreate) and HorizontalPodAutoscaler ha both act on cpu of Deployment/a"* ]]
+  [[ $output == *"VerticalPodAutoscaler b (updateMode Initial) and HorizontalPodAutoscaler hb both act on memory of Deployment/b"* ]]
+}
+
+@test "one acting container policy is enough when another container policy is Off" {
+  vpa '{"updatePolicy":{"updateMode":"Recreate"},"resourcePolicy":{"containerPolicies":[{"containerName":"sidecar","mode":"Off"},{"containerName":"app","controlledResources":["cpu"]}]}}'
+  check
+  [ "$status" -eq 1 ]
+  [[ $output == *"both act on cpu of"* ]]
+}
+
+@test "a container policy that names no controlledResources controls cpu and memory" {
+  vpa '{"updatePolicy":{"updateMode":"Recreate"},"resourcePolicy":{"containerPolicies":[{"containerName":"*","minAllowed":{"cpu":"10m"}}]}}'
+  check
+  [ "$status" -eq 1 ]
+  [[ $output == *"both act on cpu of"* ]]
+}

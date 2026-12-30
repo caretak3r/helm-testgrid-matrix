@@ -1,4 +1,6 @@
-# No spec.replicas: KEDA owns the replica count, so a Helm upgrade must not reset it.
+# Starts at zero replicas with the metric at 0, so KEDA never has to scale it down while
+# `helm install --wait` watches the Deployment (a generation bump in that window failed the install).
+# KEDA owns the count above zero; a Helm upgrade resets it to zero until the next poll.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,6 +10,7 @@ metadata:
     app.kubernetes.io/instance: {{ .Release.Name }}
     app.kubernetes.io/component: worker
 spec:
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}

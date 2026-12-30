@@ -38,7 +38,7 @@ TIMINGS="${EVIDENCE_DIR}/timings.txt"
 so_json() { kctl get scaledobject "${SO}" -o json; }
 cond() { so_json | jq -r --arg t "$1" '[.status.conditions[]? | select(.type == $t) | .status][0] // "missing"'; }
 spec_replicas() { kctl get deploy "${WORKER}" -o jsonpath='{.spec.replicas}'; }
-ready_replicas() { kctl get deploy "${WORKER}" -o jsonpath='{.status.readyReplicas}' | sed 's/^$/0/'; }
+ready_replicas() { local r; r=$(kctl get deploy "${WORKER}" -o jsonpath='{.status.readyReplicas}') || return; echo "${r:-0}"; }
 worker_pods() { kctl get pods -l "app.kubernetes.io/instance=${RELEASE},app.kubernetes.io/component=worker" --no-headers 2>/dev/null | wc -l | tr -d ' '; }
 set_metric() { kctl exec "deploy/${SOURCE}" -- sh -c "printf '{\"value\":%s}\n' '$1' > ${METRIC_FILE}" || fail "cannot write the metric value $1"; }
 read_metric() { kctl exec "deploy/${SOURCE}" -- cat "${METRIC_FILE}" | jq -r '.value'; }

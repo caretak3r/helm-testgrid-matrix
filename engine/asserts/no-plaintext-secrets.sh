@@ -3,7 +3,7 @@
 # Assert: no-plaintext-secrets — the product values, the extra fixture files and
 # the rendered chart carry no plaintext secret. A secret that a Secret Store
 # integration (ESO, Secrets Store CSI) delivers must never sit in the chart.
-# Static: it runs `helm template`; it needs no cluster.
+# Static: it runs `helm template`; it needs no cluster, so KUBE_CONTEXT is unused.
 #
 # Example:
 #   {type: no-plaintext-secrets, files: [chart-test/fixtures/x.yaml],

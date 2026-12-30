@@ -73,11 +73,18 @@ fi
 sleep "${SLOW:-0.3}"
 [[ ! -e "$D/restarted" ]] || case "${CASE:-}" in
   five_xx) echo 503; exit 0 ;;
+  flood) seq 1 20000 | sed 's/.*/503/'; exit 0 ;;
   cut) echo 200; exit 18 ;;
 esac
 echo 200
 STUB
-  chmod +x "$D/kubectl" "$D/curl"
+  # BSD wc pads counts with spaces; mimic it.
+  cat > "$D/wc" <<'STUB'
+#!/usr/bin/env bash
+out=$(PATH=${PATH#*:} wc "$@")
+printf '%8s\n' "$out"
+STUB
+  chmod +x "$D/kubectl" "$D/curl" "$D/wc"
 }
 
 teardown() {
@@ -162,6 +169,19 @@ no_restart() {
 
 @test "graceful-drain rejects a 503 during the restart" {
   check_failure five_xx 'requests failed during the rolling restart'
+}
+
+@test "graceful-drain prints an unpadded failure count even when wc pads" {
+  CASE=five_xx run bash "$ASSERTS/graceful-drain.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ FAIL:\ [0-9]+\ of\ [0-9]+\ requests\ failed ]]
+}
+
+@test "graceful-drain reports a huge failure list and exits 1, not 141" {
+  CASE=flood run bash "$ASSERTS/graceful-drain.sh" "$D/scenario.yaml" 1
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ FAIL:\ [0-9]+\ of\ [0-9]+\ requests\ failed ]]
+  [[ "$output" == *"ASSERTION_RESULT: FAIL"* ]]
 }
 
 @test "graceful-drain rejects a cut response that still reported HTTP 200" {

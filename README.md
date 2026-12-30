@@ -298,7 +298,7 @@ you claim that a platform capability works.
 - `gateway-routes-traffic` — a Gateway API route serves traffic through the data plane
 - `grpc-routes-traffic`, `tcp-routes-traffic` and `tls-passthrough-routes-traffic` check the corresponding Gateway protocols
 - `pdb-disruption` evicts one pod and checks disruption budget enforcement on an isolated cluster
-- `graceful-drain` rolling-restarts one Deployment under load through its Service and checks zero failed requests and that each old pod stays Terminating for its preStop drain, on an isolated cluster
+- `graceful-drain` rolling-restarts one Deployment under load through its Service and checks zero failed requests and that each old pod stays Terminating for its preStop drain, on an isolated cluster (limit: a pod that ignores SIGTERM and keeps serving until SIGKILL also passes)
 - `policy-denies-violation` — the admission policy actually denies a violating object and admits a compliant one
 - `rbac-effective` — `kubectl auth can-i` confirms permissions are granted **and** bounded (an out-of-scope action returns "no")
 - `scheduled-on-target` — pods actually land on the targeted node

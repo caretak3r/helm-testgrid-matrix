@@ -45,3 +45,11 @@ teardown() {
   [ "$(sed -n 1p "$SHIM/uv.log")" = "$head --scenarios $SHIM/scenarios" ]
   [ "$(sed -n 2p "$SHIM/uv.log")" = "$head --run run-x --scenarios $SHIM/scenarios" ]
 }
+
+@test "make dashboard passes the explicit scenarios dir of PROJECT" {
+  command -v make >/dev/null 2>&1 || skip "make required"
+  run make -n -C "$SCRIPT_DIR/../.." dashboard PROJECT=/proj
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'SCENARIOS_DIR="/proj/chart-test/scenarios"'* ]]
+  [[ "$output" == *"build-dashboard.sh"* ]]
+}

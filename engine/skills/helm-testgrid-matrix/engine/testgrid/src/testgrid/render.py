@@ -1452,10 +1452,13 @@ def matrix_view(matrix: dict[str, list[SupportMatrixEntry]], runs: list[Run]) ->
     by_label: dict[str, list[Run]] = {}
     for run in runs:
         by_label.setdefault(k8s_label(run), []).append(run)
-    newest_first = sorted(
-        by_label,
-        key=lambda v: (v == UNKNOWN_K8S, [-int(n) for n in re.findall(r"\d+", v)], v),
-    )
+
+    # Digit runs are capped so a huge number in run-meta cannot overflow int() and crash the build.
+    def newest_first_key(v: str) -> tuple[bool, bool, list[int], str]:
+        digits = re.findall(r"\d{1,9}", v)
+        return (v == UNKNOWN_K8S, not digits, [-int(n) for n in digits], v)
+
+    newest_first = sorted(by_label, key=newest_first_key)
     rows = [
         (
             entry,

@@ -122,6 +122,29 @@ def test_run_without_a_version_gets_an_explicit_unknown_column_and_row(tmp_path:
     assert 'data-k8s-version="unknown">unknown <strong>1/1 (100%)</strong>' in html
 
 
+def test_huge_version_number_does_not_crash_the_build(tmp_path: Path) -> None:
+    catalog = _catalog(tmp_path, {"net/alpha-1": ""})
+    runs = [
+        _run("run-a", "9" * 4400, "2026-06-01T00:00:00Z", {"alpha-1": "PASS"}),
+        _run("run-b", "1.30.0", "2026-06-02T00:00:00Z", {"alpha-1": "PASS"}),
+    ]
+    html = render_support_matrix(catalog, None, runs, tmp_path).read_text()
+    assert len(re.findall(r'data-k8s-version="', html)) == 2
+
+
+def test_version_text_without_digits_sorts_after_real_versions_and_before_unknown(
+    tmp_path: Path,
+) -> None:
+    catalog = _catalog(tmp_path, {"net/alpha-1": ""})
+    runs = [
+        _run("run-a", "", "2026-06-01T00:00:00Z", {"alpha-1": "PASS"}),
+        _run("run-b", "latest", "2026-06-02T00:00:00Z", {"alpha-1": "PASS"}),
+        _run("run-c", "v1.30.0", "2026-06-03T00:00:00Z", {"alpha-1": "PASS"}),
+    ]
+    html = render_support_matrix(catalog, None, runs, tmp_path).read_text()
+    assert re.findall(r'data-k8s-version="([^"]*)"', html) == ["v1.30.0", "latest", "unknown"]
+
+
 def test_version_text_from_run_meta_is_escaped(tmp_path: Path) -> None:
     catalog = _catalog(tmp_path, {"net/alpha-1": ""})
     hostile = '<script>alert("k8s")</script>'

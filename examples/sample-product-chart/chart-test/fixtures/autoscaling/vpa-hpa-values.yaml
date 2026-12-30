@@ -1,0 +1,17 @@
+# Product values for autoscaling-vpa-hpa-conflict-guard. One sleeping workload
+# with a Recreate VPA that controls memory only and an HPA that scales on cpu.
+# The two never act on the same resource. To see the guard fail, add cpu to
+# controlledResources.
+replicaCount: 1
+workloads:
+  - name: web
+    updateMode: Recreate
+    burn: false
+    controlledResources: [memory]
+hpa:
+  enabled: true
+  workload: web
+  resource: cpu
+  averageUtilization: 80
+  minReplicas: 1
+  maxReplicas: 2

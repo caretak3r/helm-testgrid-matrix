@@ -1,0 +1,12 @@
+apiVersion: v2
+name: queue-worker
+description: >-
+  Worker Deployment that a KEDA ScaledObject scales between zero and a maximum.
+  The trigger reads one number from a small in-cluster metric source, so the
+  scaler needs no external service.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords: [keda, autoscaling]
+annotations:
+  helm-testgrid-matrix/integration: keda

@@ -1,0 +1,59 @@
+---
+id: autoscaling-keda-scale-zero
+name: "KEDA — Scale From Zero and Back to Zero"
+description: >-
+  Installs KEDA 2.21.2, then installs a product chart with a worker Deployment, a ScaledObject
+  (minReplicaCount 0, cooldownPeriod 15 s) and a small in-cluster metric source that the
+  metrics-api trigger reads. It needs no external service. The probe proves the worker sits at
+  zero while the metric is 0, scales from zero to three Ready replicas when the metric is 3 (KEDA
+  owns an HPA for it), and returns to zero replicas and zero pods when the metric is 0 again.
+labels: {customer: any, profile: autoscaling}
+cluster:
+  provider: kind
+  k8s_version: v1.36.1
+  preinstall:
+    - kind: helm
+      chart: kedacore/keda
+      version: 2.21.2
+      release: keda
+      namespace: keda
+      repo:
+        name: kedacore
+        url: "https://kedacore.github.io/charts"
+      values:
+        resources:
+          operator:
+            requests:
+              cpu: "25m"
+              memory: "64Mi"
+          metricServer:
+            requests:
+              cpu: "25m"
+              memory: "64Mi"
+          webhooks:
+            requests:
+              cpu: "25m"
+              memory: "32Mi"
+      wait: pods-ready
+      wait_timeout: 5m
+  helm_timeout: 5m
+product:
+  chart: integration-charts/keda
+  release: sample
+  namespace: sample
+asserts:
+  - type: helm-status-deployed
+    release: sample
+    namespace: sample
+  - type: pods-ready
+    namespace: sample
+    timeout: 5m
+    selector: app.kubernetes.io/component=metric-source
+  - type: smoke-script
+    name: keda-scale-zero
+    path: chart-test/assertions/keda-scale-zero-live.sh
+tags: [autoscaling, live]
+mechanisms: ['addon:keda']
+category: autoscaling
+integration: keda
+tier: live

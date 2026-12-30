@@ -1,0 +1,20 @@
+image:
+  repository: public.ecr.aws/docker/library/busybox
+  tag: "1.37"
+  pullPolicy: IfNotPresent
+
+metricSource:
+  image:
+    repository: public.ecr.aws/nginx/nginx
+    tag: 1.29-alpine
+  # The number the source serves at start. The probe changes it with kubectl exec.
+  initialValue: 0
+
+scaledObject:
+  minReplicaCount: 0
+  maxReplicaCount: 3
+  pollingInterval: 5
+  cooldownPeriod: 15
+  # The worker gets one replica per targetValue unit of metric.
+  targetValue: "1"
+  activationTargetValue: "0"

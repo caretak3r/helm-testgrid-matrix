@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-metric-source
+  labels:
+    app.kubernetes.io/name: queue-worker
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: metric-source
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: metric-source
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: queue-worker
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: metric-source
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: source
+          image: "{{ .Values.metricSource.image.repository }}:{{ .Values.metricSource.image.tag }}"
+          command:
+            - sh
+            - -c
+            - |
+              printf '{"value":%s}\n' {{ .Values.metricSource.initialValue | quote }} > /usr/share/nginx/html/metric.json
+              exec nginx -g 'daemon off;'
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /metric.json
+              port: http
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-metric-source
+  labels:
+    app.kubernetes.io/name: queue-worker
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: metric-source
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

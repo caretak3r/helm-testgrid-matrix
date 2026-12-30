@@ -380,6 +380,14 @@ read-only CNI version pins. If the build cannot load the configuration,
 the page shows the reason and a recovery step. The static dashboard
 cannot save edits. Change the project file and rebuild the dashboard.
 
+**Run profile page** — pick a preset and toggle addons. The page checks the
+selection with the rules in `engine/profiles/*.yaml` (the same files
+`dispatch-swarm.sh --profile` reads) and prints the exact `dispatch-swarm.sh
+--profile … --addons …` command to copy. It does not start a run. The
+manifests declare no pod or memory figures, so the page shows the footprint as
+"not declared". Run History and Run Detail show a profile badge and addon
+badges for runs whose `run-meta.yaml` records `cluster_profile`.
+
 General dashboard features:
 
 - Variant grouping across scenario runs

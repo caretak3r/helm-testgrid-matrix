@@ -17,6 +17,16 @@
   </span>
 {%- endmacro %}
 
+{# Callers wrap this in `if profile`: runs without a profile render no badge. #}
+{% macro profile_badges(profile, addons) -%}
+  <span class="profile-badges" role="group" aria-label="Run profile and addons">
+    <span class="badge-profile">profile: {{ profile }}</span>
+    {% for addon in addons %}
+    <span class="badge-addon" title="addon">{{ addon }}</span>
+    {% endfor %}
+  </span>
+{%- endmacro %}
+
 {% macro result_bar(counts) %}
   {% if counts %}
   <div class="result-bar" aria-hidden="true">

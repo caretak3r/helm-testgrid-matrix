@@ -10,6 +10,7 @@ from testgrid.render import (
     render_getting_started,
     render_home,
     render_index,
+    render_profile,
     render_recommendations,
     render_run,
     render_runs,
@@ -29,6 +30,7 @@ def _dashboard_pages(tmp_path: Path, run: Run) -> list[tuple[Path, str]]:
         (render_support_matrix(scenarios, None, [run], tmp_path), "support-matrix.html"),
         (render_recommendations(tmp_path), "recommendations.html"),
         (render_versions(tmp_path, merged_config={}), "versions.html"),
+        (render_profile(tmp_path), "profile.html"),
         (render_getting_started({}, False, out_dir=tmp_path), "getting-started.html"),
     ]
 
@@ -54,7 +56,7 @@ def test_dashboard_pages_share_navigation_and_breadcrumbs(tmp_path: Path) -> Non
         assert html.count("<header") == html.count("<nav") == html.count("<h1") == 1
         assert html.count('aria-current="page"') == 1
         nav = html.split("<nav", 1)[1].split("</nav>", 1)[0]
-        assert nav.count("<a ") == 6
+        assert nav.count("<a ") == 7
         active = nav.split('aria-current="page"')[0].rsplit("<a ", 1)[1]
         assert f'href="{active_href}"' in active
         trail = html.split('aria-label="Breadcrumb"', 1)[1].split("</ol>", 1)[0]

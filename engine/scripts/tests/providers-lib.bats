@@ -51,3 +51,10 @@ setup() {
   [ "$status" -eq 0 ]
   [ "$output" = "unknown" ]
 }
+
+@test "a missing manifest is reported as missing, not as an unknown provider" {
+  _CTS_PROVIDERS_MANIFEST="$BATS_TEST_TMPDIR/absent.yaml"
+  run bash -c ". '$SCRIPT_DIR/lib/providers.sh'; _CTS_PROVIDERS_MANIFEST='$_CTS_PROVIDERS_MANIFEST'; provider_lifecycle kind"
+  [[ "$output" == *"provider manifest missing or unreadable: $_CTS_PROVIDERS_MANIFEST"* ]]
+  [[ "$output" == *unknown ]]
+}

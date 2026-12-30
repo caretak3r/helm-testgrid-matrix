@@ -4,7 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from helm_testgrid_matrix.commands.verdict import read_result_field, read_result_status, result_dirs
+from helm_testgrid_matrix.commands.verdict import (
+    is_cloud_scenario,
+    read_result_field,
+    read_result_status,
+    result_dirs,
+)
 
 
 def _run(root: Path, name: str, status: str) -> Path:
@@ -55,3 +60,22 @@ def test_unusable_result_never_returns_pass(tmp_path: Path, contents: str) -> No
     newest = _run(tmp_path, "scenario-a-20260101-000001", "PASS")
     (newest / "result.yaml").write_text(contents, encoding="utf-8")
     assert read_result_status(tmp_path, "a") is None
+
+
+@pytest.mark.parametrize(
+    ("provider", "expected"),
+    [
+        ("gke", True),
+        ("eks", True),
+        ("aks", True),
+        ("kind", False),
+        ("k3d", False),
+        ("vcluster", False),
+    ],
+)
+def test_is_cloud_scenario_follows_the_provider_manifest(
+    tmp_path: Path, provider: str, expected: bool
+) -> None:
+    scenario = tmp_path / "s.yaml"
+    scenario.write_text(f"id: s\ncluster:\n  provider: {provider}\n")
+    assert is_cloud_scenario(scenario) is expected

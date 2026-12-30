@@ -17,6 +17,10 @@ _CTS_PROVIDERS_MANIFEST="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/def
 _provider_field() {
   local want="$1" field="$2" line cur="" val
   [ -n "$want" ] || return 1
+  [ -r "$_CTS_PROVIDERS_MANIFEST" ] || {
+    echo "ERROR: provider manifest missing or unreadable: $_CTS_PROVIDERS_MANIFEST" >&2
+    return 2
+  }
   while IFS= read -r line; do
     case "$line" in
       "  "[!\ ]*:) cur="${line#  }"; cur="${cur%:}" ;;

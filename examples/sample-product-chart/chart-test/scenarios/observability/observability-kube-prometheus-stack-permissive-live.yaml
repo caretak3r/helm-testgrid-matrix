@@ -10,7 +10,10 @@ description: >-
   targets are health "up" for the product's own pods, (3) nginx_up is 1, (4) the unlabelled product
   PrometheusRule group is loaded with health "ok". The strict twin that selects nothing is
   observability-kube-prometheus-stack-strict-unlabelled-live.
-labels: {customer: any, profile: observability}
+labels:
+  customer: any
+  profile: observability
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release monitoring/kps, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

@@ -475,12 +475,39 @@ YAML
 # The profile gate (lib/profile-scenario.sh) runs `helm status <release> -n <namespace>` for every helm
 # preinstall outside the product namespace. Only a profile addon deploys a release, so any other
 # release fails the run with "Profile requires a deployed release". The addon release names are the
-# queue_chart calls in lib/profile-addons.sh. Prints "<id>" for each scenario that the gate rejects
-# and that has no unsupported_under_profile label.
+# queue_chart calls in lib/profile-addons.sh.
+
+# Prints "<namespace>/<release>" for each chart that a profile addon deploys. It runs the real
+# queue_addon of ADDONS_LIB for every addon in ADDONS_MATRIX (istio in ambient mode, which queues
+# the most charts), so a computed namespace is resolved and an addon without an installer fails.
+ADDONS_LIB=$BATS_TEST_DIRNAME/../lib/profile-addons.sh
+ADDONS_MATRIX=$BATS_TEST_DIRNAME/../../profiles/addons.yaml
+profile_addon_pairs() {
+  local -a addons
+  mapfile -t addons < <(yq -r '.addons[]' "$ADDONS_MATRIX") || return 1
+  [ "${#addons[@]}" -gt 0 ] || { echo "no addons in $ADDONS_MATRIX" >&2; return 1; }
+  # The pins only need to exist: queue_chart is replaced, so no catalog lookup runs.
+  bash -c '
+    versions="{\"preinstalls\":{\"linkerd\":{},\"linkerd-crds\":{},\"ingress-nginx\":{}}}"
+    releases=() namespaces=() required_crds=() webhooks=()
+    . "$1"; shift
+    queue_chart() { printf "%s/%s\n" "$2" "$1"; }
+    for addon; do queue_addon "$addon" ambient || exit 1; done
+  ' _ "$ADDONS_LIB" "${addons[@]}" || return 1
+  # lib/install-cilium.sh installs cilium in kube-system; queue_addon only checks its CRD.
+  printf 'kube-system/cilium\n'
+}
+
+# Prints "<id>" for each scenario that the gate rejects and that has no unsupported_under_profile label.
+# Only a kind scenario reaches the gate: an eks, aks or gke scenario is authored-only (the runner
+# exits before any preinstall), so it needs no label.
 unlabelled_helm_rejected() {
-  local addons='["cert-manager/cert-manager","ingress-nginx/ingress-nginx","traefik/traefik","kong/kong","contour/contour","envoy-gateway/envoy-gateway","metallb/metallb","gatekeeper/gatekeeper","kyverno/kyverno","istio-system/istio-base","istio-system/istiod","istio-system/istio-cni","istio-system/ztunnel","linkerd/linkerd-crds","linkerd/linkerd-control-plane","kube-system/cilium"]'
+  local pairs addons
+  pairs=$(profile_addon_pairs) || return 1
+  addons=$(jq -R . <<<"$pairs" | jq -sc .)
   yq -o=json -I0 '.' "$@" | jq -r --argjson addons "$addons" '
     .product.namespace as $p
+    | select((.cluster.provider // "kind") == "kind")
     | select([(.cluster.preinstall // [])[]
         | select((.kind // "helm") == "helm" and (.namespace // "") != $p)
         | select(((.namespace // "") + "/" + .release) | IN($addons[]) | not)] | length > 0)
@@ -508,34 +535,68 @@ YAML
     {"kind": "raw_manifest", "path": "x.yaml", "namespace": "other"}]' "$BATS_TEST_TMPDIR/stub.yaml"
   run unlabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
   [ -z "$output" ]
+  # An authored-only cloud scenario never reaches the gate, so its foreign release is not this class.
+  yq -i '.cluster.provider = "eks" | .cluster.preinstall = [{"kind": "helm", "release": "vault", "namespace": "vault"}]' "$BATS_TEST_TMPDIR/stub.yaml"
+  run unlabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  yq -i '.cluster.provider = "kind"' "$BATS_TEST_TMPDIR/stub.yaml"
+  run unlabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [ "$output" = stub ]
 }
 
-@test "profile dispatch: no new example scenario that needs a release no profile addon deploys lacks unsupported_under_profile" {
+@test "profile gate lint: the addon pairs come from profile-addons.sh" {
+  local real_lib=$ADDONS_LIB
+  run profile_addon_pairs
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -qx 'envoy-gateway-system/envoy-gateway'
+  printf '%s\n' "$output" | grep -qx 'metallb-system/metallb'
+  printf '%s\n' "$output" | grep -qx 'gatekeeper-system/gatekeeper'
+  printf '%s\n' "$output" | grep -qx 'istio-system/istiod'
+  printf '%s\n' "$output" | grep -qx 'kube-system/cilium'
+  # A queue_chart added to profile-addons.sh reaches the lint without a change to this file.
+  sed 's|^\( *contour) required_crds+=(httpproxies.projectcontour.io)\) ;;|\1; queue_chart extra-rel extra-ns ;;|' \
+    "$ADDONS_LIB" > "$BATS_TEST_TMPDIR/extra-addons.sh"
+  if cmp -s "$ADDONS_LIB" "$BATS_TEST_TMPDIR/extra-addons.sh"; then false; fi
+  cat > "$BATS_TEST_TMPDIR/stub.yaml" <<'YAML'
+id: stub
+product: {namespace: sample, release: sample}
+cluster:
+  preinstall:
+    - {kind: helm, chart: x/extra, release: extra-rel, namespace: extra-ns}
+YAML
+  run unlabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [ "$output" = stub ]
+  ADDONS_LIB=$BATS_TEST_TMPDIR/extra-addons.sh
+  run unlabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # A namespace change in profile-addons.sh makes the old pair a rejected release.
+  sed 's|ns=metallb-system|ns=metallb|' "$real_lib" > "$BATS_TEST_TMPDIR/ns-addons.sh"
+  if cmp -s "$real_lib" "$BATS_TEST_TMPDIR/ns-addons.sh"; then false; fi
+  ADDONS_LIB=$BATS_TEST_TMPDIR/ns-addons.sh
+  yq -i '.cluster.preinstall = [{"kind": "helm", "release": "metallb", "namespace": "metallb-system"}]' "$BATS_TEST_TMPDIR/stub.yaml"
+  run unlabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [ "$output" = stub ]
+}
+
+@test "profile gate lint: an addon without an installer fails the lint loudly" {
+  printf 'addons: [nonesuch]\n' > "$BATS_TEST_TMPDIR/addons.yaml"
+  ADDONS_MATRIX=$BATS_TEST_TMPDIR/addons.yaml
+  run profile_addon_pairs
+  [ "$status" -ne 0 ]
+  [[ $output == *"No installer for nonesuch"* ]]
+  run unlabelled_helm_rejected "$BATS_TEST_TMPDIR/addons.yaml"
+  [ "$status" -ne 0 ]
+}
+
+@test "profile dispatch: no example scenario that needs a release no profile addon deploys lacks unsupported_under_profile" {
   local root="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios"
-  # Older scenarios that predate this lint. The list may only shrink: label a scenario and remove it here.
-  local -a legacy=(
-    certificates-mounted-tls-certs-csi-secret-store cloud-native-aks-agic
-    cloud-native-eks-ack-s3 cloud-native-eks-alb-ingress customer-b-gatekeeper envoy-gateway
-    ingress-controllers-contour-basic-httpproxy ingress-controllers-contour-rate-limit
-    ingress-controllers-f5-nginx-ingress-live networking-aws-lbc-alb-ingress
-    networking-aws-lbc-nlb-service networking-azure-lb-agic observability-alertmanager-live
-    observability-grafana-dashboard-live observability-kube-prometheus-stack-live
-    observability-kube-prometheus-stack-permissive-live
-    observability-kube-prometheus-stack-strict-unlabelled-live observability-thanos-query-live
-    service-mesh-istio-ingress-gateway-basic service-mesh-istio-ingress-gateway-jwt
-    service-mesh-istio-ingress-gateway-multi-host
-    service-mesh-istio-ingress-gateway-request-authentication
-    service-mesh-linkerd-multi-cluster-preview
-  )
   local -a files
   mapfile -t files < <(find "$root" -name '*.yaml')
   run unlabelled_helm_rejected "${files[@]}"
   [ "$status" -eq 0 ]
-  local new stale
-  new=$(comm -13 <(printf '%s\n' "${legacy[@]}" | sort) <(sort <<< "$output"))
-  stale=$(comm -23 <(printf '%s\n' "${legacy[@]}" | sort) <(sort <<< "$output"))
-  [ -z "$new" ] || { echo "unlabelled, rejected by the profile gate (label it):"; echo "$new"; false; }
-  [ -z "$stale" ] || { echo "labelled or fixed, remove from the legacy list:"; echo "$stale"; false; }
+  [ -z "$output" ] || { echo "unlabelled, rejected by the profile gate (label it):"; echo "$output"; false; }
 }
 
 @test "profile dispatch: the live scenarios that need a release no profile addon deploys are SKIP under a profile" {

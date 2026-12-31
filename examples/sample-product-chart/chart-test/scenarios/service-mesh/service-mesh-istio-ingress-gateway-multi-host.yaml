@@ -6,7 +6,10 @@ description: >-
   VirtualService that routes each host by its own rule: one host to the skywatcher Service and the other to the scope Service. The assert writes a different marker page
   into each backend and verifies that each host returns HTTP 200 with the marker of its own backend through the ingressgateway. This scenario proves gateway
   behaviour only: the product pod has no sidecar and the scenario does not check for one.
-labels: {customer: any, profile: mesh}
+labels:
+  customer: any
+  profile: mesh
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release istio-system/istio-ingressgateway, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

@@ -5,7 +5,10 @@ description: >-
   Installs istio/base + istio/istiod + istio/gateway, deploys the product chart with ingress disabled, creates an Istio Gateway + VirtualService to route external traffic through
   the ingressgateway pod, and verifies HTTP 200 via the gateway with a Host header. This scenario proves gateway behaviour only: the product pod has no sidecar and the
   scenario does not check for one.
-labels: {customer: any, profile: mesh}
+labels:
+  customer: any
+  profile: mesh
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release istio-system/istio-ingressgateway, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

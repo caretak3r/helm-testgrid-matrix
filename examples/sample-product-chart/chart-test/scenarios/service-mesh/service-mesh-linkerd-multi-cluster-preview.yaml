@@ -7,7 +7,10 @@ description: >-
   Link resource targeting a logical target cluster. No real cross-cluster traffic — this variant
   validates that the multicluster extension installs cleanly and that the CRD scaffolding is
   functional.
-labels: {customer: any, profile: mesh}
+labels:
+  customer: any
+  profile: mesh
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release linkerd-multicluster/linkerd-multicluster, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

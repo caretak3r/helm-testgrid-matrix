@@ -5,7 +5,10 @@ description: >-
   Installs istio/base + istio/istiod + istio/gateway, deploys the product chart, creates an Istio Gateway + VirtualService, applies a RequestAuthentication + AuthorizationPolicy
   requiring a valid JWT, and verifies: (a) requests without a Bearer token are rejected with 401/403, (b) requests with a valid JWT signed by the test issuer key from
   fixtures/service-mesh/jwt/ return HTTP 200. This scenario proves gateway behaviour only: the product pod has no sidecar and the scenario does not check for one.
-labels: {customer: any, profile: mesh}
+labels:
+  customer: any
+  profile: mesh
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release istio-system/istio-ingressgateway, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

@@ -9,7 +9,10 @@ description: >-
   with the product Host returns HTTP 200 with the exact upstream body, (3) nginx.org/rewrites
   strips the /shop/ prefix (upstream sees /<token>), while a probe-owned control Ingress without the
   annotation on the same Service sees /shop/<token>, and (4) an unknown Host gets 404.
-labels: {customer: any, profile: ingress}
+labels:
+  customer: any
+  profile: ingress
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release nginx-ingress/nginx-ingress, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

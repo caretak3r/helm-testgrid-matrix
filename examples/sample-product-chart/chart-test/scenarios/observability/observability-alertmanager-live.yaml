@@ -9,7 +9,10 @@ description: >-
   Alertmanager route -> webhook delivery: Prometheus reports the rule firing, Alertmanager lists the
   alert on the product receiver, and the product receiver recorded a firing webhook payload with the
   exact alertname and product label.
-labels: {customer: any, profile: observability}
+labels:
+  customer: any
+  profile: observability
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release monitoring/kps, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

@@ -46,6 +46,15 @@ def test_preinstall_coordinates_come_from_engine_versions(tmp_path: Path) -> Non
     assert pre["repo"]["url"] == "https://traefik.github.io/charts"
 
 
+def test_oci_pin_scaffolds_a_registry_chart_reference_without_repo(tmp_path: Path) -> None:
+    code, _ = _new(tmp_path, "gateway-api/envoy-gateway")
+    assert code == 0
+    pre = _scenario(tmp_path, "gateway-api", "envoy-gateway")["cluster"]["preinstall"][0]  # type: ignore[index]
+    assert pre["chart"] == "oci://docker.io/envoyproxy/gateway-helm"
+    assert pre["version"] == "1.3.0"
+    assert "repo" not in pre
+
+
 def test_placeholders_are_listed(tmp_path: Path) -> None:
     # nginx-ingress has no versions.yaml entry, so its coordinates stay TODO.
     code, out = _new(tmp_path, "ingress-controllers/nginx-ingress")

@@ -213,6 +213,23 @@ YAML
   grep -F 'kind: ClusterPolicy' "$LOG.probes"
 }
 
+@test "profile-up: an oci:// pin installs by registry path without --repo; other pins keep --repo" {
+  boot --addons envoy-gateway,traefik
+  [ "$status" -eq 0 ]
+  version=$(yq '.preinstalls.envoy-gateway.version' "$BATS_TEST_DIRNAME/../../defaults/versions.yaml")
+  grep -Fx "helm upgrade --install envoy-gateway oci://docker.io/envoyproxy/gateway-helm --version $version --kube-context kind-$CLUSTER_NAME --namespace envoy-gateway-system --create-namespace --wait --wait-for-jobs --timeout 5m" "$LOG"
+  grep -F 'helm upgrade --install traefik traefik --repo https://traefik.github.io/charts --version' "$LOG"
+  cat > "$PROJECT_DIR/chart-test/versions.yaml" <<'YAML'
+preinstalls:
+  kyverno: {chart: kyverno-oci, repo: "oci://example.test/charts/", version: "3.3.1"}
+YAML
+  : > "$LOG"
+  boot --addons kyverno
+  [ "$status" -eq 0 ]
+  grep -F 'helm upgrade --install kyverno oci://example.test/charts/kyverno-oci --version 3.3.1 ' "$LOG"
+  [ "$(grep -c -- '--repo' "$LOG")" -eq 0 ]
+}
+
 @test "profile-up: failed creation never installs charts or deletes a pre-existing cluster" {
   EXISTING="$CLUSTER_NAME" boot --profile core
   infra_error kind

@@ -386,3 +386,92 @@ YAML
   run_assert
   [ "$status" -eq 0 ]
 }
+
+@test "a *SecretKey literal fails (jwtSecretKey, adminSecretKey, a number); existing* and a key name beside a reference do not" {
+  cat >> "$D/values.yaml" <<'YAML'
+auth:
+  jwtSecretKey: hunter22
+  adminSecretKey: 12345
+  s3SecretKey: abc
+YAML
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'values:values.yaml auth.jwtSecretKey'* ]]
+  [[ $output == *'values:values.yaml auth.adminSecretKey'* ]]
+  [[ $output == *'values:values.yaml auth.s3SecretKey'* ]]
+  [[ $output != *hunter22* ]]
+  printf 'jwt:\n  jwtSecretKey: jwt-key\n  name: jwt-creds\n  existingSecretKey: hunter22\n' > "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -eq 0 ]
+}
+
+@test "secretKey is a reference beside each of name, remoteRef, existingSecret, secretName, mountPath" {
+  for sib in name remoteRef existingSecret secretName mountPath; do
+    printf 'eso:\n  secretKey: db-pass\n  %s: x\n' "$sib" > "$D/values.yaml"
+    scenario
+    run_assert
+    [ "$status" -eq 0 ] || { echo "$sib: $output"; false; }
+  done
+}
+
+@test "secretKey beside a reference passes only for a key name: identifier, up to 64 characters, no token" {
+  for ok in password ca.crt tls_key-1 AdminPassword abcdefghi0123456789 abcdefghijklmnopqrstuvwx tls-ca-bundle-v2-certificate.crt \
+    "$(printf 'a-%.0s' {1..32})"; do
+    printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$ok" > "$D/values.yaml"
+    scenario
+    run_assert
+    [ "$status" -eq 0 ] || { echo "$ok: $output"; false; }
+  done
+  for bad in wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY abcdefghij0123456789 12345678901234567890 \
+    "dGVzdC1zZWNyZXQ=" "a/b" "wJalr+XUtnFEM" "a b" "$(printf 'a-%.0s' {1..32})b"; do
+    printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$bad" > "$D/values.yaml"
+    scenario
+    run_assert
+    [ "$status" -ne 0 ] || { echo "$bad passed"; false; }
+    [[ $output == *'values:values.yaml eso.secretKey'* ]]
+    [[ $output != *"$bad"* ]]
+  done
+  # A bare number is a number type, not a key name.
+  printf 'eso:\n  secretKey: 7\n  name: x\n' > "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'values:values.yaml eso.secretKey'* ]]
+}
+
+@test "a {{ template }} value is a reference, not a literal" {
+  printf 'auth:\n  password: "{{ .Values.global.pw }}"\n  token: "x {{ .Values.t }}"\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'auth.token'* && $output != *'auth.password'* ]]
+}
+
+@test "a base64 PGP private key block fails" {
+  key=$(printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\nxcA\n' | base64 | tr -d '\n')
+  printf 'tls:\n  key: %s\n' "$key" >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  [[ $output == *'[private-key-block] values:values.yaml tls.key'* ]]
+}
+
+@test "an allow glob star crosses dots: auth.* allows a nested key" {
+  printf 'auth:\n  deep:\n    er:\n      password: x1\n' >> "$D/values.yaml"
+  scenario 'allow: ["auth.*"]'
+  run_assert
+  [ "$status" -eq 0 ]
+  scenario 'allow: ["auth.deep.password"]'
+  run_assert
+  [ "$status" -ne 0 ]
+}
+
+@test "a placeholder must be one <...> span: <a>b<c> and <a>b are literals" {
+  printf 'auth:\n  password: "<a>b<c>"\n  token: "<a>b"\n  apiKey: "<>"\n  secret: "<a<b>"\n' >> "$D/values.yaml"
+  scenario
+  run_assert
+  [ "$status" -ne 0 ]
+  for k in password token apiKey secret; do [[ $output == *"auth.$k"* ]] || { echo "$k"; false; }; done
+}

@@ -21,15 +21,18 @@
 #                      {{ template }} passwords are references, not findings
 #   literal-secret     a key whose last word is password, passwd, passphrase,
 #                      token, secret or credential(s), or that ends in apikey,
-#                      accesskey or privatekey, or is exactly secretKey, with a
-#                      non-empty literal value; also an env entry
+#                      accesskey, privatekey or secretkey (secretKey, jwtSecretKey),
+#                      with a non-empty literal value; also an env entry
 #                      {name: <such a key>, value: <literal>}.
 #                      These name a Secret, not a value, and are no finding:
 #                      keys that start with "existing"; a key of the form
 #                      <password|token|credential|apiKey|...>Secret (passwordSecret:
-#                      my-secret); secretKey next to a name, remoteRef,
-#                      existingSecret, secretName or mountPath key (the key inside
-#                      a Secret); a value like <REPLACE_WITH_X> (a placeholder).
+#                      my-secret); a *secretKey next to a name, remoteRef,
+#                      existingSecret, secretName or mountPath key when its value
+#                      is a key NAME (the key inside a Secret: 1-64 characters of
+#                      A-Z a-z 0-9 . _ -, and not a 20+ character run of letters
+#                      and digits only that holds a digit, which is a token); a value like
+#                      <REPLACE_WITH_X> (a placeholder).
 # `allow` lists finding paths (as printed in FINDING lines). An entry without "*"
 # must match the whole path. "*" matches any run of characters, dots included:
 # `Deployment/shop:*` allows every finding of that object, `auth.*` every key under auth.
@@ -69,13 +72,17 @@ project="${PROJECT_DIR:-$PWD}"
 # jq filter: one JSON document in, {leaves, findings} out. Values never leave jq.
 read -r -d '' FILTER <<'JQ' || true
 def words: gsub("(?<a>[a-z0-9])(?<b>[A-Z])"; "\(.a) \(.b)") | ascii_downcase | [scan("[a-z0-9]+")];
-def sensitive($sib):
+def keyname: type == "string" and length <= 64 and test("^[A-Za-z0-9._-]+$")
+  and ((length >= 20 and test("^[A-Za-z0-9]+$") and test("[0-9]")) | not);
+def sensitive($sib; $v):
   words as $w
   | ($w | length) > 0 and ($w[0] != "existing")
     and ((($w[-1] | IN("password", "passwd", "passphrase", "token", "secret", "credential", "credentials"))
           and (($w[-1] != "secret") or (($w[:-1] | join("")) | test("(password|passwd|passphrase|token|credentials?|apikey|privatekey|accesskey)$") | not)))
       or (($w | length) >= 2 and (($w[-2:] | join("")) | IN("apikey", "privatekey", "accesskey")))
-      or ($w == ["secret", "key"] and (($sib | keys) | any(IN("name", "remoteRef", "existingSecret", "secretName", "mountPath")) | not)));
+      or (($w | length) >= 2 and $w[-2:] == ["secret", "key"]
+          and ((($sib | keys) | any(IN("name", "remoteRef", "existingSecret", "secretName", "mountPath"))
+                and ($v | keyname)) | not)));
 def literal:
   (type == "string" and length > 0 and (startswith("{{") | not) and (test("^<[^<>]+>$") | not)) or type == "number";
 def urlpw: type == "string" and test("[A-Za-z][A-Za-z0-9+.-]*://[^/\\s:@]*:(?![$<{])[^/\\s@]+@");
@@ -86,9 +93,9 @@ def walk_doc($src; $prefix):
   . as $doc
   | ([paths(scalars) | . as $p | ($doc | getpath($p)) as $v
       | select((($p[-1] | type) == "string") and ($v | literal)
-          and ($p[-1] | sensitive(($doc | getpath($p[:-1])) | if type == "object" then . else {} end)))]
+          and ($p[-1] | sensitive(($doc | getpath($p[:-1])) | if type == "object" then . else {} end; $v)))]
       | map({src: $src, path: ($prefix + dot), rule: "literal-secret"})) as $keys
-  | ([.. | objects | select((.name | type) == "string" and (.name | sensitive({})) and (.value | literal))]
+  | ([.. | objects | select((.name | type) == "string" and (. as $o | .name | sensitive({}; $o.value)) and (.value | literal))]
       | map({src: $src, path: ($prefix + "env:" + .name), rule: "literal-secret"})) as $envs
   | ([paths(scalars) | . as $p | select(($doc | getpath($p)) | urlpw)]
       | map({src: $src, path: ($prefix + dot), rule: "url-password"})) as $urls

@@ -12,6 +12,13 @@
 # Version resolution: CTS_CNI_VERSION → merged versions.yaml cni.cilium.version → fallback 1.19.4
 set -euo pipefail
 
+# ---- Helm release of the CNI: the single source ----
+# profile-addons.sh reads this pair (cilium_release_pair), so the profile gate lint
+# derives it from here. CTS_CILIUM_PAIR_ONLY=1 makes a sourcing shell stop after it.
+CILIUM_NAMESPACE=kube-system
+CILIUM_RELEASE=cilium
+[ -z "${CTS_CILIUM_PAIR_ONLY:-}" ] || return 0
+
 # ---- Resolve script/engine dirs ----
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -88,10 +95,10 @@ if [ -z "${CLUSTER_NAME:-}" ]; then
 fi
 
 helm_args=(
-  upgrade --install cilium cilium --repo https://helm.cilium.io
+  upgrade --install "$CILIUM_RELEASE" cilium --repo https://helm.cilium.io
   --kube-context "kind-${CLUSTER_NAME}"
   --version "$CILIUM_VERSION"
-  --namespace kube-system
+  --namespace "$CILIUM_NAMESPACE"
   --set "kubeProxyReplacement=$CILIUM_KPR"
   --set "k8sServiceHost=$SVC_HOST"
   --set k8sServicePort=6443

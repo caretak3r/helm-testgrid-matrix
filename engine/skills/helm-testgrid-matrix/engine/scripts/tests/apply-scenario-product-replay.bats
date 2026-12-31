@@ -14,6 +14,8 @@
 #   - Full replay test: copy artifacts/ to tmpdir, spin up kind cluster,
 #     run apply-scenario.sh, assert helm release deployed, tear down
 
+load own-clusters
+
 setup() {
   TESTS_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   SCRIPTS_DIR="$(cd "$TESTS_DIR/.." && pwd)"
@@ -34,12 +36,7 @@ setup() {
 
 teardown() {
   rm -rf "$WORK_DIR" 2>/dev/null || true
-
-  # Clean up any leftover helm-testgrid-matrix- clusters
-  kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | while read -r c; do
-    kind delete cluster --name "$c" 2>/dev/null || true
-  done
-  minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true
+  delete_own_clusters
 }
 
 _has_modern_bash() {
@@ -166,7 +163,8 @@ _has_modern_bash() {
     skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
   fi
 
-  local cluster="helm-testgrid-matrix-replay1"
+  local cluster
+  cluster="$(own_cluster replay1)"
 
   # 1. Run run-scenario.sh to produce an artifacts/ bundle
   local tmp_reports="$WORK_DIR/reports"
@@ -201,7 +199,8 @@ _has_modern_bash() {
   cp -R "$artifact_dir"/* "$replay_dir/"
 
   # 4. Spin up a fresh kind cluster for replay
-  local replay_cluster="helm-testgrid-matrix-replay2"
+  local replay_cluster
+  replay_cluster="$(own_cluster replay2)"
   run env PROVIDER=kind CLUSTER_NAME="$replay_cluster" \
     K8S_VERSION=v1.30.0 KEEP_CLUSTER=0 \
     $BASH_CMD "$SCRIPTS_DIR/cluster-up.sh"
@@ -209,7 +208,9 @@ _has_modern_bash() {
   [ "$status" -eq 0 ]
 
   # 5. Run apply-scenario.sh against the copied artifacts (no --preinstall-only)
-  run env PROJECT_DIR="$replay_dir" \
+  # KUBE_CONTEXT pins apply-scenario.sh to the replay cluster; without it helm
+  # installs into whatever context the caller has current (maybe a foreign cluster).
+  run env KUBE_CONTEXT="kind-${replay_cluster}" PROJECT_DIR="$replay_dir" \
     $BASH_CMD "$SCRIPTS_DIR/apply-scenario.sh" "$replay_dir/scenario.yaml"
   echo "apply-scenario.sh replay output: $output"
   [ "$status" -eq 0 ]
@@ -248,7 +249,8 @@ _has_modern_bash() {
   fi
 
   # Test that --preinstall-only exits after preinstalls without installing product
-  local cluster="helm-testgrid-matrix-preonly1"
+  local cluster
+  cluster="$(own_cluster preonly1)"
 
   # Spin up a kind cluster
   run env PROVIDER=kind CLUSTER_NAME="$cluster" \
@@ -259,7 +261,7 @@ _has_modern_bash() {
 
   # Run apply-scenario.sh --preinstall-only with minimal scenario
   # (minimal has no preinstall items, so it should exit 0 early)
-  run env PROJECT_DIR="$PROJECT_DIR" \
+  run env KUBE_CONTEXT="kind-${cluster}" PROJECT_DIR="$PROJECT_DIR" \
     $BASH_CMD "$SCRIPTS_DIR/apply-scenario.sh" --preinstall-only "$SCEN_DIR/capability/minimal.yaml"
   echo "apply-scenario.sh --preinstall-only output: $output"
   [ "$status" -eq 0 ]
@@ -292,7 +294,8 @@ _has_modern_bash() {
     skip "CTS_BATS_REAL_CLUSTERS=1 not set: skipping real-cluster test"
   fi
 
-  local cluster="helm-testgrid-matrix-fullapply1"
+  local cluster
+  cluster="$(own_cluster fullapply1)"
 
   # Spin up a kind cluster
   run env PROVIDER=kind CLUSTER_NAME="$cluster" \
@@ -302,7 +305,7 @@ _has_modern_bash() {
   [ "$status" -eq 0 ]
 
   # Run apply-scenario.sh WITHOUT --preinstall-only against minimal scenario
-  run env PROJECT_DIR="$PROJECT_DIR" \
+  run env KUBE_CONTEXT="kind-${cluster}" PROJECT_DIR="$PROJECT_DIR" \
     $BASH_CMD "$SCRIPTS_DIR/apply-scenario.sh" "$SCEN_DIR/capability/minimal.yaml"
   echo "apply-scenario.sh (no flag) output: $output"
   [ "$status" -eq 0 ]
@@ -324,19 +327,4 @@ _has_modern_bash() {
 
   # Tear down cluster
   kind delete cluster --name "$cluster" 2>/dev/null || true
-}
-
-@test "cleanup: no helm-testgrid-matrix- clusters remain after all tests" {
-  local clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
-  if [ -n "$clusters" ]; then
-    echo "Cleaning up leftover clusters: $clusters" >&2
-    echo "$clusters" | while read -r c; do
-      kind delete cluster --name "$c" 2>/dev/null || true
-    done
-  fi
-
-  # Final assertion: no helm-testgrid-matrix- clusters
-  clusters=$(kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' || true)
-  [ -z "$clusters" ]
 }

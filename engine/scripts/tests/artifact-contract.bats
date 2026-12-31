@@ -40,12 +40,6 @@ setup() {
 teardown() {
   rm -rf "$WORK_DIR" 2>/dev/null || true
   rm -f /tmp/cts-marker-$$ 2>/dev/null || true
-
-  # Clean up any leftover helm-testgrid-matrix- clusters from interrupted tests
-  kind get clusters 2>/dev/null | grep '^helm-testgrid-matrix-' | while read -r c; do
-    kind delete cluster --name "$c" 2>/dev/null || true
-  done
-  minikube delete -p helm-testgrid-matrix-bats-mk 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------

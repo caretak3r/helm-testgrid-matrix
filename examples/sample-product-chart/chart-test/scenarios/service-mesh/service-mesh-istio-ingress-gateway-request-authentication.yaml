@@ -6,7 +6,10 @@ description: >-
   the test issuer but does NOT require them (no AuthorizationPolicy). Verifies: (a) requests without a token still pass through (HTTP 200), (b) requests with a valid JWT also
   return 200, and (c) requests with an invalid JWT (wrong issuer) are rejected with 401 by RequestAuthentication validation alone. This scenario proves gateway behaviour only: the
   product pod has no sidecar and the scenario does not check for one.
-labels: {customer: any, profile: mesh}
+labels:
+  customer: any
+  profile: mesh
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release istio-system/istio-ingressgateway, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

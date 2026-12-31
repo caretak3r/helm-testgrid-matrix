@@ -8,7 +8,10 @@ description: >-
   The probe (KPS_SELECTOR_MODE=strict-unlabelled) proves that Prometheus is healthy and scrapes
   its own targets, and that no product target, no product nginx_up series and no product rule
   group appears for the whole absence window.
-labels: {customer: any, profile: observability}
+labels:
+  customer: any
+  profile: observability
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release monitoring/kps, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

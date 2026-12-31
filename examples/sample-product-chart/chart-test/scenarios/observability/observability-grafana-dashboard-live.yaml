@@ -9,7 +9,10 @@ description: >-
   ConfigMap carries the sidecar label and the expected uid, (3) the Grafana HTTP API, authenticated
   with the chart-generated admin Secret (never printed), returns that uid with the expected title
   and folder, (4) the same API rejects an unauthenticated request and returns 404 for an unknown uid.
-labels: {customer: any, profile: observability}
+labels:
+  customer: any
+  profile: observability
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release grafana/grafana, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

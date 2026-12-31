@@ -12,7 +12,10 @@ description: >-
   product_example_com_tier=backend and product_example_com_team=payments,
   and the Prometheus external label cluster=helm-testgrid-matrix, with the
   prometheus_replica label removed by dedup.
-labels: {customer: any, profile: observability}
+labels:
+  customer: any
+  profile: observability
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs deployed releases monitoring/kps and thanos/thanos, and no profile addon installs them"
 cluster:
   provider: kind
   k8s_version: v1.36.1

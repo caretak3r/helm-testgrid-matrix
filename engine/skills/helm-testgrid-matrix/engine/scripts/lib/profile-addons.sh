@@ -21,6 +21,14 @@ queue_chart() {
   releases+=("$release")
 }
 
+# Prints "<namespace>/<release>" of the cilium CNI. install-cilium.sh owns the pair
+# (cluster-up installs cilium; queue_addon only checks its CRD).
+cilium_release_pair() (
+  export CTS_CILIUM_PAIR_ONLY=1
+  . "${BASH_SOURCE[0]%/*}/install-cilium.sh" || exit 1
+  printf '%s/%s\n' "$CILIUM_NAMESPACE" "$CILIUM_RELEASE"
+)
+
 queue_addon() {
   local addon=$1 ns=$1 mode=$2
   case "$addon" in

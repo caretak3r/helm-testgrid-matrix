@@ -493,9 +493,9 @@ profile_addon_pairs() {
     . "$1"; shift
     queue_chart() { printf "%s/%s\n" "$2" "$1"; }
     for addon; do queue_addon "$addon" ambient || exit 1; done
+    # queue_addon only checks the cilium CRD; install-cilium.sh owns the release pair.
+    cilium_release_pair
   ' _ "$ADDONS_LIB" "${addons[@]}" || return 1
-  # lib/install-cilium.sh installs cilium in kube-system; queue_addon only checks its CRD.
-  printf 'kube-system/cilium\n'
 }
 
 # Prints "<id>" for each scenario that the gate rejects and that has no unsupported_under_profile label.
@@ -513,6 +513,31 @@ unlabelled_helm_rejected() {
         | select(((.namespace // "") + "/" + .release) | IN($addons[]) | not)] | length > 0)
     | select((.labels.unsupported_under_profile // "") == "")
     | .id'
+}
+
+# Prints "<id>: <problem>" for each scenario whose label claims the helm-status cause ("the profile
+# gate rejects the helm preinstall: it needs ...") and is wrong. The pairs the label names (the text
+# before the first comma) must be exactly the <namespace>/<release> pairs of the scenario's helm
+# preinstalls outside the product namespace that no profile addon deploys. A label on a scenario
+# that the gate does not reject (addon-only, or an authored-only cloud scenario) names none. A label
+# of another cause (raw_manifest, a fixed namespace) is not checked here.
+mislabelled_helm_rejected() {
+  local pairs addons
+  pairs=$(profile_addon_pairs) || return 1
+  addons=$(jq -R . <<<"$pairs" | jq -sc .)
+  yq -o=json -I0 '.' "$@" | jq -r --argjson addons "$addons" '
+    .product.namespace as $p
+    | (.labels.unsupported_under_profile // "") as $label
+    | ($label | capture("^the profile gate rejects the helm preinstall: it needs (?<need>[^,]*)").need
+        | [match("[A-Za-z0-9._-]+/[A-Za-z0-9._-]+"; "g").string] | unique) as $named
+    | (if (.cluster.provider // "kind") == "kind" then
+        [(.cluster.preinstall // [])[]
+          | select((.kind // "helm") == "helm" and (.namespace // "") != $p)
+          | ((.namespace // "") + "/" + .release)
+          | select(IN($addons[]) | not)] | unique
+      else [] end) as $rejected
+    | select($named != $rejected)
+    | "\(.id): label names \($named | join(",")), the gate rejects \($rejected | join(","))"'
 }
 
 @test "profile gate lint: a helm preinstall that no profile addon deploys needs unsupported_under_profile" {
@@ -545,6 +570,94 @@ YAML
   [ "$output" = stub ]
 }
 
+@test "profile gate lint: a label must name the helm releases that the gate rejects" {
+  cat > "$BATS_TEST_TMPDIR/stub.yaml" <<'YAML'
+id: stub
+product: {namespace: sample, release: sample}
+labels:
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release vault/vault, and no profile addon installs it"
+cluster:
+  preinstall:
+    - {kind: helm, chart: hashicorp/vault, release: vault, namespace: vault}
+YAML
+  run mislabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # A wrong namespace or a wrong release in the text.
+  for text in vault-ns/vault vault/vault2; do
+    yq -i ".labels.unsupported_under_profile = \"the profile gate rejects the helm preinstall: it needs a deployed release $text, and no profile addon installs it\"" "$BATS_TEST_TMPDIR/stub.yaml"
+    run mislabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+    [[ $output == "stub: label names $text,"* ]]
+  done
+  # A label that names only one of two rejected releases.
+  yq -i '.labels.unsupported_under_profile = "the profile gate rejects the helm preinstall: it needs a deployed release vault/vault, and no profile addon installs it"
+    | .cluster.preinstall += [{"kind": "helm", "release": "keda", "namespace": "keda"}]' "$BATS_TEST_TMPDIR/stub.yaml"
+  run mislabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [[ $output == "stub: label names vault/vault, the gate rejects keda/keda,vault/vault" ]]
+  # A stale label: the release left the preinstall.
+  yq -i '.cluster.preinstall = [{"kind": "helm", "release": "sidecar", "namespace": "sample"}]' "$BATS_TEST_TMPDIR/stub.yaml"
+  run mislabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [[ $output == "stub: label names vault/vault, the gate rejects " ]]
+  # A false label: every release outside the product namespace is a profile addon release.
+  yq -i '.labels.unsupported_under_profile = "the profile gate rejects the helm preinstall: it needs a deployed release metallb-system/metallb, and no profile addon installs it"
+    | .cluster.preinstall = [{"kind": "helm", "release": "metallb", "namespace": "metallb-system"}]' "$BATS_TEST_TMPDIR/stub.yaml"
+  run mislabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [[ $output == "stub: label names metallb-system/metallb, the gate rejects " ]]
+  # A false label on an authored-only cloud scenario: it never reaches the gate.
+  yq -i '.labels.unsupported_under_profile = "the profile gate rejects the helm preinstall: it needs a deployed release vault/vault, and no profile addon installs it"
+    | .cluster.provider = "eks" | .cluster.preinstall = [{"kind": "helm", "release": "vault", "namespace": "vault"}]' "$BATS_TEST_TMPDIR/stub.yaml"
+  run mislabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [[ $output == "stub: label names vault/vault, the gate rejects " ]]
+  # A label of another cause is not this check, even when its text holds "it needs".
+  for text in "the profile gate rejects raw_manifest x.yaml (no namespace); product namespace required" \
+    "the fixture names the namespace sample, so it needs a/b"; do
+    yq -i ".cluster.provider = \"kind\" | .labels.unsupported_under_profile = \"$text\"" "$BATS_TEST_TMPDIR/stub.yaml"
+    run mislabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+}
+
+@test "profile dispatch: every helm-status label names the releases that the gate rejects" {
+  local root="$BATS_TEST_DIRNAME/../../../examples/sample-product-chart/chart-test/scenarios"
+  local -a files
+  mapfile -t files < <(find "$root" -name '*.yaml')
+  run mislabelled_helm_rejected "${files[@]}"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { echo "label does not match the gate:"; echo "$output"; false; }
+}
+
+@test "profile gate lint: the cilium pair comes from install-cilium.sh" {
+  local lib_dir=$BATS_TEST_DIRNAME/../lib
+  cp "$ADDONS_LIB" "$BATS_TEST_TMPDIR/profile-addons.sh"
+  sed -e 's|^CILIUM_NAMESPACE=kube-system$|CILIUM_NAMESPACE=cilium-system|' -e 's|^CILIUM_RELEASE=cilium$|CILIUM_RELEASE=cni|' \
+    "$lib_dir/install-cilium.sh" > "$BATS_TEST_TMPDIR/install-cilium.sh"
+  if cmp -s "$lib_dir/install-cilium.sh" "$BATS_TEST_TMPDIR/install-cilium.sh"; then false; fi
+  ADDONS_LIB=$BATS_TEST_TMPDIR/profile-addons.sh
+  run profile_addon_pairs
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -qx 'cilium-system/cni'
+  if printf '%s\n' "$output" | grep -qx 'kube-system/cilium'; then false; fi
+  # The release of a scenario at the old pair is now rejected.
+  cat > "$BATS_TEST_TMPDIR/stub.yaml" <<'YAML'
+id: stub
+product: {namespace: sample, release: sample}
+cluster:
+  preinstall:
+    - {kind: helm, chart: cilium/cilium, release: cilium, namespace: kube-system}
+YAML
+  run unlabelled_helm_rejected "$BATS_TEST_TMPDIR/stub.yaml"
+  [ "$output" = stub ]
+  # The install uses the same pair: the helm call carries the release and the namespace.
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho "helm $*"\n' > "$BATS_TEST_TMPDIR/bin/helm"
+  chmod +x "$BATS_TEST_TMPDIR/bin/helm"
+  run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" K8S_SERVICE_HOST=10.0.0.1 CLUSTER_NAME=x CTS_CNI_VERSION=1.19.4 \
+    bash "$BATS_TEST_TMPDIR/install-cilium.sh"
+  [ "$status" -eq 0 ]
+  [[ $output == *"helm upgrade --install cni cilium "*"--namespace cilium-system "* ]]
+}
+
 @test "profile gate lint: the addon pairs come from profile-addons.sh" {
   local real_lib=$ADDONS_LIB
   run profile_addon_pairs
@@ -555,6 +668,7 @@ YAML
   printf '%s\n' "$output" | grep -qx 'istio-system/istiod'
   printf '%s\n' "$output" | grep -qx 'kube-system/cilium'
   # A queue_chart added to profile-addons.sh reaches the lint without a change to this file.
+  cp "$(dirname "$ADDONS_LIB")/install-cilium.sh" "$BATS_TEST_TMPDIR/"
   sed 's|^\( *contour) required_crds+=(httpproxies.projectcontour.io)\) ;;|\1; queue_chart extra-rel extra-ns ;;|' \
     "$ADDONS_LIB" > "$BATS_TEST_TMPDIR/extra-addons.sh"
   if cmp -s "$ADDONS_LIB" "$BATS_TEST_TMPDIR/extra-addons.sh"; then false; fi

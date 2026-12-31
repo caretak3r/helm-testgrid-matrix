@@ -57,7 +57,8 @@ mechanisms:                                   # rollup labels for the dashboard
 
 A scenario that cannot run in a shared profile namespace sets the label
 `unsupported_under_profile` to the reason, for example a fixed certificate that
-names the original namespace. `dispatch-swarm.sh --profile` then records the
+names the original namespace, or a helm preinstall for a release that no profile addon
+installs (the profile run fails with "Profile requires a deployed release"). `dispatch-swarm.sh --profile` then records the
 scenario as SKIP with that reason and does not run it. Without `--profile` the
 label has no effect.
 

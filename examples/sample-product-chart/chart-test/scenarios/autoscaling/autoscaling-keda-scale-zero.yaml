@@ -7,7 +7,10 @@ description: >-
   metrics-api trigger reads. It needs no external service. The probe proves the worker sits at
   zero while the metric is 0, scales from zero to three Ready replicas when the metric is 3 (KEDA
   owns an HPA for it), and returns to zero replicas and zero pods when the metric is 0 again.
-labels: {customer: any, profile: autoscaling}
+labels:
+  customer: any
+  profile: autoscaling
+  unsupported_under_profile: "the profile gate rejects the helm preinstall: it needs a deployed release keda/keda, and no profile addon installs it"
 cluster:
   provider: kind
   k8s_version: v1.36.1

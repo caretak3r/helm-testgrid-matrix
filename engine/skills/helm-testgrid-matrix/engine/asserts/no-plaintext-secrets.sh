@@ -34,12 +34,17 @@
 #                      letters and digits only that holds a digit; a UUID; a value of
 #                      a known token shape (ghp_/gho_/ghu_/ghs_/ghr_, github_pat_,
 #                      sk_|rk_|pk_ live|test_, xox[abprs]-, glpat-, AKIA/ASIA + 16);
-#                      a run of 24+ letters only, with upper and lower case, that breaks
-#                      into camelCase words shorter than 3 characters on average);
+#                      a run of 20+ letters only that breaks into camelCase words shorter
+#                      than 3 characters on average; a 20+ character value in which fewer
+#                      than 70% of the letter pairs (inside each run of letters) are among the
+#                      250 most common English and infrastructure pairs, each digit counting
+#                      as a bad pair: random text reads as unpronounceable, a name reads
+#                      as words);
 #                      a value like <REPLACE_WITH_X> (a placeholder).
-#                      Known limit: a random token with separators (_ or -) that is no
-#                      known shape, a single-case token with no digit, and a random token
-#                      with a digit and a separator pass beside such a sibling.
+#                      Known limit: a random token of fewer than 20 characters; a random
+#                      token that reads as words (a passphrase of real words, or about 1 in
+#                      100 random 20-character tokens); an acronym-heavy key name of 20+
+#                      characters can read as random and fail.
 # `allow` lists finding paths (as printed in FINDING lines). An entry without "*"
 # must match the whole path. "*" matches any run of characters, dots included:
 # `Deployment/shop:*` allows every finding of that object, `auth.*` every key under auth.
@@ -82,10 +87,17 @@ def words: gsub("(?<a>[a-z0-9])(?<b>[A-Z])"; "\(.a) \(.b)") | ascii_downcase | [
 def tokenshape: test("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
   or test("^(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|[spr]k_(live|test)_[A-Za-z0-9]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,}|(AKIA|ASIA)[0-9A-Z]{16})$");
 def camelwords: [scan("[A-Z]+(?![a-z])|[A-Z]?[a-z]+")];
-def randomcase: test("^[A-Za-z]{24,}$") and ((camelwords | length) * 3 > length);
+def randomcase: test("^[A-Za-z]{20,}$") and ((camelwords | length) * 3 > length);
+def commonpairs: " ab ac ad ae ag ai ak al am an ap ar as at au av ay ba be bi bl bo br bu ca cc ce ch ci ck cl co cr ct cu cy da de di dl do dr du ea eb ec ed ee ef eg ei el em en eo ep er es et eu ev ew ex fa fe ff fi fl fo fr fu ga ge gh gi gl gn go gr gu gy ha he hi ho hr ht hu hy ia ib ic id ie if ig ik il im in io ip ir is it iu iv iz ka ke ki la ld le li ll lo lt lu ly ma mb me mi mm mo mp mu my na nc nd ne nf ng ni nn no np ns nt nu oa ob oc od oe of og oi ol om on oo op or os ot ou ov ow pa pe ph pi pl po pp pr ps pt pu py qu ra rb rc rd re rg rh ri rl rm rn ro rp rr rs rt ru ry sa sc se sh si sl sm sn so sp ss st su sy ta te th ti tl to tr ts tt tu ty ua ub uc ud ue ug ui ul um un up ur us ut va ve vi vo wa we wi wo ya yc yl ym yn yp yr ys yt za ze ";
+def gibberish:
+  ([scan("[A-Za-z]+") | ascii_downcase | . as $r | range(0; length - 1) as $i | $r[$i:$i + 2]
+    | . as $p | select(commonpairs | contains(" " + $p + " "))] | length) as $good
+  | ([scan("[A-Za-z]+") | length - 1 | select(. > 0)] | add // 0) as $pairs
+  | ([scan("[0-9]")] | length) as $digits
+  | length >= 20 and $pairs + $digits > 0 and $good * 10 < 7 * ($pairs + $digits);
 def keyname: type == "string" and length <= 64 and test("^[A-Za-z0-9._-]+$")
   and ((length >= 20 and test("^[A-Za-z0-9]+$") and test("[0-9]")) | not)
-  and ((tokenshape or randomcase) | not);
+  and ((tokenshape or randomcase or gibberish) | not);
 def sensitive($sib; $v):
   words as $w
   | ($w | length) > 0 and ($w[0] != "existing")

@@ -417,7 +417,7 @@ YAML
 }
 
 @test "secretKey beside a reference passes only for a key name: identifier, up to 64 characters, no token" {
-  for ok in password ca.crt tls_key-1 AdminPassword abcdefghi0123456789 abcdefghijklmnopqrstuvwx tls-ca-bundle-v2-certificate.crt \
+  for ok in password ca.crt tls_key-1 AdminPassword abcdefghi0123456789 tls-ca-bundle-v2-certificate.crt \
     "$(printf 'a-%.0s' {1..32})" databaseAdminPasswordSecretKey adminPasswordSecretKeyRef XMLHttpRequestPasswordReferenceKey \
     ADMINPASSWORDSECRETKEYNAMEFIELD dbUserPwSecretKeyRefName dbPwRefIdKey sk_live_key ghp_token xoxb-key; do
     printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$ok" > "$D/values.yaml"
@@ -430,7 +430,11 @@ YAML
     123e4567-e89b-12d3-a456-426614174000 ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJ gho_aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJ \
     github_pat_aBcDeFgHiJkLmNoPqRsTuV_aBcDeFgHiJkLmNoPqRsTuVwXyZ "sk_$(echo live)_aBcDeFgHiJkLmNoPqRsTuVwX" sk_test_aBcDeFgHiJkLmNoPq \
     xoxb-aBcDeFgHiJ-kLmNoPqRsT xoxp-aBcDeFgHiJ-kLmNoPqRsT glpat-aBcDeFgHiJkLmNoPqRsTuV AKIAABCDEFGHIJKLMNOP ASIAABCDEFGHIJKLMNOP \
-    kQzPwXbNrTvLmYcHdGsJfAeU kQzPwXbNrTvLmYcHdGsJfAeUoIuYtR kQZPwXBNrTVLmYCHdGSJfAeU; do
+    kQzPwXbNrTvLmYcHdGsJfAeU kQzPwXbNrTvLmYcHdGsJfAeUoIuYtR kQZPwXBNrTVLmYCHdGSJfAeU \
+    kQzPwXbNrTvLmYcHdGsJ kQzPwXb_NrTvLmY-cHdGsJfAeU Xk_pQzLmNv-TrWbYcHdGsJ Zq7_xKp-mW3vLn9TrB2yHd \
+    qzxkwvbnmtrplgfhdjscz QZXKWVBNMTRPLGFHDJSCZXVB abcdefghijklmnopqrstuvwx xkqzvbnm_wjtrplgf_hdjscz tqzk-wxvb-nmtr-plgf-hdjs \
+    KqzPwxBnrtvLmycHdgsjfaeuOIUytre qzxkwvbnmtrplgfhdjsc aBeBiBoBuBaBeBiBoBuB deadbeef-cafe-0123-4567-89ab \
+    admin-password-store-xkqzvw; do
     printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$bad" > "$D/values.yaml"
     scenario
     run_assert
@@ -444,6 +448,65 @@ YAML
   run_assert
   [ "$status" -ne 0 ]
   [[ $output == *'values:values.yaml eso.secretKey'* ]]
+}
+
+@test "secretKey beside a reference: 49 realistic camelCase, snake_case and kebab-case key names pass" {
+  while IFS= read -r ok; do
+    printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$ok" > "$D/values.yaml"
+    scenario
+    run_assert
+    [ "$status" -eq 0 ] || { echo "$ok: $output"; false; }
+  done <<'NAMES'
+databasePasswordKey
+api-token-secret-name
+tls_private_key_data
+adminPasswordSecretKeyName
+postgres-superuser-password-key
+redis_auth_token_secret_key
+oauth2-client-secret-key-name
+githubAppPrivateKeyPemFile
+keycloak-admin-credentials-secret
+smtp_relay_password_reference
+ldap-bind-dn-password-key
+rootCaCertificateBundleKey
+jwt_signing_private_key_pem
+s3-access-key-id-secret-ref
+encryptionKeyReferenceName
+webhook-signing-token-key-name
+kubeconfig-service-account-token-key
+ca-bundle-trust-anchors.pem
+client_certificate_private_key_data
+image-pull-secret-dockerconfigjson-key
+basic-auth-htpasswd-file-key
+mongodb_root_user_password_key
+rabbitmq-erlang-cookie-secret-key
+grafanaAdminPasswordKey
+harborRegistryCredentialsKey
+cloudflareApiTokenKeyName
+datadogApiKeySecretKey
+sentryDsnSecretKeyName
+newrelic-license-key-secret
+opensearchAdminPasswordKey
+elasticsearchKeystorePasswordKey
+kafka-sasl-jaas-config-key
+zookeeper_digest_password_key
+consul-gossip-encryption-key-name
+nats-nkey-seed-secret-key
+minio-root-password-key-name
+argocd-repo-creds-ssh-private-key
+flux-deploy-key-known-hosts
+traefik-dashboard-basicauth-users
+istio-ca-root-cert-pem-key
+cert-manager-acme-account-key
+spire-server-upstream-ca-key
+externalDnsCloudflareTokenKey
+velero-cloud-credentials-key
+ingress_tls_certificate_chain
+DATABASE_ADMIN_PASSWORD_SECRET_KEY
+AWS_SECRET_ACCESS_KEY_SECRET_NAME
+prometheus-remote-write-bearer-token
+slack_webhook_url_secret_key
+NAMES
 }
 
 @test "a {{ template }} value is a reference, not a literal" {

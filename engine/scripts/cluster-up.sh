@@ -191,14 +191,14 @@ case "$PROVIDER" in
       cilium_context="kind-${CLUSTER_NAME}"
       # Pinned to the kind context. This block runs only in the kind branch, so it never reaches a cloud cluster (VAL-CLOUDX-015).
       kubectl_ctx() { kubectl --context "$cilium_context" "$@"; }
-      # install-cilium.sh owns the release pair. Source it in a subshell: CTS_CILIUM_PAIR_ONLY stops it
-      # after the constants, so it installs nothing and its set -euo pipefail stays out of this shell.
-      read -r cilium_ns cilium_rel < <(
+      # install-cilium.sh owns the namespace, release and DaemonSet names. Source it in a subshell: CTS_CILIUM_PAIR_ONLY
+      # stops it after the constants, so it installs nothing and its set -euo pipefail stays out of this shell.
+      read -r cilium_ns cilium_ds < <(
         export CTS_CILIUM_PAIR_ONLY=1
-        . "$SCRIPT_DIR/lib/install-cilium.sh" && echo "$CILIUM_NAMESPACE $CILIUM_RELEASE"
-      ) || { echo "ERROR: cannot read the Cilium release pair from lib/install-cilium.sh" >&2; exit 1; }
+        . "$SCRIPT_DIR/lib/install-cilium.sh" && echo "$CILIUM_NAMESPACE $CILIUM_DAEMONSET"
+      ) || { echo "ERROR: cannot read the Cilium names from lib/install-cilium.sh" >&2; exit 1; }
       # Install Cilium if the daemonset is absent (fresh create OR half-created cluster)
-      if ! kubectl_ctx -n "$cilium_ns" get ds "$cilium_rel" >/dev/null 2>&1; then
+      if ! kubectl_ctx -n "$cilium_ns" get ds "$cilium_ds" >/dev/null 2>&1; then
         # Manifests that Cilium reads once at start (Gateway API CRDs) must exist before it installs.
         # The API server answers before any CNI is up, so a CRD apply does not need Ready nodes.
         for _pre_manifest in ${CTS_CNI_PRE_MANIFESTS:-}; do
@@ -225,8 +225,7 @@ case "$PROVIDER" in
 
       # Wait for Cilium daemonset, then all nodes to become Ready
       echo "==> Waiting for Cilium daemonset rollout..."
-      # ds/cilium stays literal: VAL-CILIUM-003 (cilium-cni.bats:473) greps this exact text.
-      kubectl_ctx -n "$cilium_ns" rollout status ds/cilium --timeout=5m
+      kubectl_ctx -n "$cilium_ns" rollout status "ds/$cilium_ds" --timeout=5m
       echo "==> Waiting for all nodes to become Ready..."
       kubectl_ctx wait --for=condition=Ready nodes --all --timeout=5m
       CONTEXT="kind-${CLUSTER_NAME}"

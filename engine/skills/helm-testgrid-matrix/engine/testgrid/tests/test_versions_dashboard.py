@@ -22,6 +22,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from testgrid.render import HomeSummary, render_home, render_runs, render_versions
@@ -575,3 +576,34 @@ class TestVersionsNavBar:
         assert "nav-active" in html
         # Specifically for Versions page
         assert 'aria-current="page"' in html
+
+
+class TestVersionsRepoLinks:
+    """An oci:// repo is not a browser URL: it must not become a hyperlink."""
+
+    @staticmethod
+    def _render(tmp_path: Path, repo: str) -> str:
+        cfg = _minimal_engine_defaults()
+        cfg["preinstalls"] = {
+            "envoy-gateway": {"chart": "gateway-helm", "version": "1.3.0", "repo": repo}
+        }
+        render_versions(out_dir=tmp_path, merged_config=cfg, project_overrides=None)
+        return (tmp_path / "versions.html").read_text(encoding="utf-8")
+
+    def test_oci_repo_is_plain_text(self, tmp_path: Path) -> None:
+        html = self._render(tmp_path, "oci://docker.io/envoyproxy")
+        assert '<code class="ver-repo">oci://docker.io/envoyproxy</code>' in html
+        assert 'href="oci://' not in html
+
+    @pytest.mark.parametrize("repo", ["https://charts.jetstack.io", "http://charts.local"])
+    def test_http_repo_stays_a_link(self, tmp_path: Path, repo: str) -> None:
+        html = self._render(tmp_path, repo)
+        assert f'href="{repo}"' in html
+
+    def test_non_web_scheme_is_not_linked(self, tmp_path: Path) -> None:
+        html = self._render(tmp_path, "javascript:alert(1)")
+        assert 'href="javascript:' not in html
+
+    def test_empty_repo_renders_nothing(self, tmp_path: Path) -> None:
+        html = self._render(tmp_path, "")
+        assert 'class="ver-repo"' not in html

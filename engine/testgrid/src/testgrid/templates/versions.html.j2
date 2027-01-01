@@ -103,7 +103,13 @@
                 <span class="badge-source {{ row.source }}">{{ row.source }}</span>
                 {% if section_key == "preinstalls" %}
                 <span class="ver-chart">Chart <code>{{ row.extra.get('chart', '') }}</code></span>
-                <a class="ver-repo" href="{{ row.extra.get('repo', '#') }}" target="_blank" rel="noopener">{{ row.extra.get('repo', '') }}</a>
+                {% set repo = row.extra.get('repo', '') %}
+                {# oci:// is not a browser URL: link http(s) only, show anything else as text #}
+                {% if repo.startswith(('http://', 'https://')) %}
+                <a class="ver-repo" href="{{ repo }}" target="_blank" rel="noopener">{{ repo }}</a>
+                {% elif repo %}
+                <code class="ver-repo">{{ repo }}</code>
+                {% endif %}
                 {% endif %}
               </div>
             </td>

@@ -871,6 +871,27 @@ _assert_cilium_waits_pinned() {
   _assert_cilium_waits_pinned
 }
 
+# cluster-up.sh reads the release pair from install-cilium.sh: a changed constant must reach its kubectl args.
+@test "cluster-up.sh takes the Cilium namespace and release name from install-cilium.sh" {
+  local copy
+  copy=$(mktemp -d "$TMPDIR/cilium-pair-XXXXX")
+  _CILIUM_TEMPFILES+=("$copy")
+  mkdir -p "$copy/engine"
+  cp -R "$SCRIPT_DIR" "$copy/engine/scripts"
+  cp -R "$ENGINE_DIR/defaults" "$copy/engine/defaults"
+  sed -i.bak -e 's|^CILIUM_NAMESPACE=kube-system$|CILIUM_NAMESPACE=cilium-system|' \
+    -e 's|^CILIUM_RELEASE=cilium$|CILIUM_RELEASE=cilium-x|' "$copy/engine/scripts/lib/install-cilium.sh"
+  ! cmp -s "$copy/engine/scripts/lib/install-cilium.sh" "$CANONICAL_INSTALL_CILIUM"
+  CANONICAL_CLUSTER_UP="$copy/engine/scripts/cluster-up.sh"
+  export FAKE_KIND_CLUSTERS="helm-testgrid-matrix-cilium-test"
+  unset FAKE_NO_CILIUM_DS
+  _run_cilium_cluster_up
+  [ "$status" -eq 0 ] || { echo "$output" >&2; false; }
+  [ "$(grep -c "^kubectl --context $CTX -n cilium-system get ds cilium-x" "$LOG")" -eq 1 ]
+  [ "$(grep -c "^kubectl --context $CTX -n cilium-system rollout status ds/cilium" "$LOG")" -eq 1 ]
+  [ "$(grep -c -e '-n kube-system' "$LOG")" -eq 0 ]
+}
+
 @test "install-cilium.sh without CLUSTER_NAME fails and never runs helm upgrade" {
   local tmpdir
   tmpdir=$(mktemp -d "$TMPDIR/cilium-noname-XXXXX")

@@ -418,14 +418,19 @@ YAML
 
 @test "secretKey beside a reference passes only for a key name: identifier, up to 64 characters, no token" {
   for ok in password ca.crt tls_key-1 AdminPassword abcdefghi0123456789 abcdefghijklmnopqrstuvwx tls-ca-bundle-v2-certificate.crt \
-    "$(printf 'a-%.0s' {1..32})"; do
+    "$(printf 'a-%.0s' {1..32})" databaseAdminPasswordSecretKey adminPasswordSecretKeyRef XMLHttpRequestPasswordReferenceKey \
+    ADMINPASSWORDSECRETKEYNAMEFIELD dbUserPwSecretKeyRefName dbPwRefIdKey sk_live_key ghp_token xoxb-key; do
     printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$ok" > "$D/values.yaml"
     scenario
     run_assert
     [ "$status" -eq 0 ] || { echo "$ok: $output"; false; }
   done
   for bad in wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY abcdefghij0123456789 12345678901234567890 \
-    "dGVzdC1zZWNyZXQ=" "a/b" "wJalr+XUtnFEM" "a b" "$(printf 'a-%.0s' {1..32})b"; do
+    "dGVzdC1zZWNyZXQ=" "a/b" "wJalr+XUtnFEM" "a b" "$(printf 'a-%.0s' {1..32})b" \
+    123e4567-e89b-12d3-a456-426614174000 ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJ gho_aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJ \
+    github_pat_aBcDeFgHiJkLmNoPqRsTuV_aBcDeFgHiJkLmNoPqRsTuVwXyZ "sk_$(echo live)_aBcDeFgHiJkLmNoPqRsTuVwX" sk_test_aBcDeFgHiJkLmNoPq \
+    xoxb-aBcDeFgHiJ-kLmNoPqRsT xoxp-aBcDeFgHiJ-kLmNoPqRsT glpat-aBcDeFgHiJkLmNoPqRsTuV AKIAABCDEFGHIJKLMNOP ASIAABCDEFGHIJKLMNOP \
+    kQzPwXbNrTvLmYcHdGsJfAeU kQzPwXbNrTvLmYcHdGsJfAeUoIuYtR kQZPwXBNrTVLmYCHdGSJfAeU; do
     printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$bad" > "$D/values.yaml"
     scenario
     run_assert

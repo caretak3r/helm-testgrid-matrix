@@ -29,6 +29,9 @@ Options:
              default isolated mode for cluster-wide changes.
   --addons CSV  Toggle addons in order, e.g. -ingress-nginx,+traefik.
              Selects vanilla if --profile is absent.
+  --no-derive-addons  With a profile, do not enable the addons that the
+             matched scenarios preinstall. By default dispatch adds them
+             before the cluster starts. An explicit -name in --addons wins.
   --run      Execute each matched scenario via run-scenario.sh after
              creating the run directory structure. By default each gets a fresh
              kind cluster named helm-testgrid-matrix-<run-id-slug>-<index>;
@@ -72,6 +75,7 @@ _profile=vanilla
 _addons=""
 _profile_plan=""
 _profile_args=()
+_derive_addons=1
 _args=()
 while (( $# )); do
   _a=$1
@@ -88,6 +92,7 @@ while (( $# )); do
       if [[ $_a == --profile ]]; then _profile=$1; else _addons=$1; fi
       _profile_args+=("$_a" "$1")
       shift ;;
+    --no-derive-addons) _derive_addons=0 ;;
     --include-cloud-native) _CLOUD_NATIVE_FLAG=1 ;;
     --*)       echo "ERROR: unknown option: $_a" >&2; exit 2 ;;
     *)         _args+=("$_a") ;;
@@ -340,6 +345,62 @@ if [ "$_DRY_RUN" -eq 1 ]; then
   done
   _dispatch_progress "==> --dry-run complete; no dispatch performed."
   exit 0
+fi
+
+# The profile gate (lib/profile-scenario.sh) rejects a shared Helm release that no addon
+# deployed. Enable the addons that deploy the releases the scenarios preinstall, ahead of the
+# explicit --addons so an explicit -name still wins. Labelled scenarios skip before any cluster.
+if [[ -n $_profile_plan && $_derive_addons -eq 1 ]]; then
+  declare -A _pair_addon=()
+  declare -a _scen_addons=()
+  _cnis=" $(yq -r '.cnis[]' "$ENGINE_DIR/profiles/addons.yaml" | tr '\n' ' ')"
+  _table=""
+  for f in "${MATCHED[@]}"; do
+    # shellcheck disable=SC2016 # $p is a yq variable
+    mapfile -t _pairs < <(yq -r '
+      select((.labels.unsupported_under_profile // "") == "" and (.cluster.provider // "kind") == "kind")
+      | .product.namespace as $p | (.cluster.preinstall // [])[]
+      | select((.kind // "helm") == "helm" and (.namespace // "") != $p)
+      | (.namespace // "") + "/" + .release' "$f")
+    (( ${#_pairs[@]} )) || continue
+    if [[ -z $_table ]]; then
+      _table=$( . "$SCRIPT_DIR/lib/profile-addons.sh"; addon_release_pairs ) || {
+        echo "INFRA_ERROR: cannot list the profile addon releases" >&2
+        exit 2
+      }
+      while IFS=$'\t' read -r _a _p; do _pair_addon[$_p]=$_a; done <<< "$_table"
+    fi
+    _sc=""
+    for _p in "${_pairs[@]}"; do
+      _a=${_pair_addon[$_p]:-}
+      # A CNI is the profile's own choice: adding one would conflict with the preset's.
+      if [[ -n $_a && $_cnis != *" $_a "* ]]; then _sc+=" $_a"; fi
+    done
+    _scen_addons+=("$_sc")
+  done
+  _want=""
+  if (( ${#_scen_addons[@]} )); then
+    _want=$(printf '%s\n' "${_scen_addons[@]}" | tr ' ' '\n' | awk 'NF && !seen[$0]++ {printf "%s+%s", sep, $0; sep=","}')
+  fi
+  if [[ -n $_want ]]; then
+    _csv="$_want${_addons:+,$_addons}"
+    if ! _new_plan=$(cts_validate_profile "$_profile" "$_csv" 2>&1); then
+      echo "==> Addon derivation skipped for profile $_profile: $_new_plan" >&2
+    else
+      _added=$(jq -r --argjson old "$_profile_plan" '(.enabled_addons - $old.enabled_addons) | join(" ")' <<< "$_new_plan")
+      if [[ -n $_added ]]; then
+        _n=0
+        for _sc in "${_scen_addons[@]}"; do
+          for _a in $_added; do
+            if [[ " $_sc " == *" $_a "* ]]; then _n=$((_n + 1)); break; fi
+          done
+        done
+        echo "derived addons for profile $_profile: +${_added// /,+} (from $_n scenarios)" >&2
+        _profile_plan=$_new_plan
+        _profile_args=(--profile "$_profile" --addons "$_csv")
+      fi
+    fi
+  fi
 fi
 
 # A profile run executes on the profile cluster, so its version replaces each scenario's.

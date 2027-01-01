@@ -42,7 +42,9 @@ case "$cmd" in
   "kind get clusters") cat "$LOG.cluster" ;;
   "kubectl config current-context") echo original ;;
   "kubectl config view "*) printf 'apiVersion: v1\nkind: Config\n' ;;
-  "kubectl "*"get crd -o name") echo customresourcedefinition.apiextensions.k8s.io/ingressroutes.traefik.io ;;
+  "kubectl "*"get crd -o name")
+    printf 'customresourcedefinition.apiextensions.k8s.io/%s\n' ingressroutes.traefik.io \
+      certificates.cert-manager.io gateways.gateway.networking.k8s.io ;;
   "kubectl "*"get crd "*) exit 1 ;;
   "kubectl "*"get ns "*) grep -Fxq "${!#}" "$LOG.ns" ;;
   "kubectl "*"create namespace "*"--dry-run=client"*) echo 'kind: Namespace' ;;
@@ -52,6 +54,9 @@ case "$cmd" in
   "kubectl "*"delete namespace "*)
     [[ -s "$LOG.ns" && "$cmd" == *"delete namespace $(cat "$LOG.ns") "* ]]
     : > "$LOG.ns" ;;
+  "kubectl "*"webhookconfigurations"*"-o json")
+    printf '%s\n' cert-manager ingress-nginx | jq -Rn '{items:[inputs | {webhooks:[{clientConfig:{service:{namespace:.}}}]}]}' ;;
+  "kubectl "*"--dry-run=server"*"-f -") cat >/dev/null ;;
   "kubectl "*"apply -f -") cat >/dev/null ;;
   "kubectl "*"apply --server-side "*)
     while [[ "$1" != -f ]]; do shift; done
@@ -263,7 +268,7 @@ YAML
   for id in "${ids[@]}"; do mv "$BATS_TEST_TMPDIR/keep-$id.yaml" "$PROJECT_DIR/chart-test/scenarios/$id.yaml"; done
   # A declared gap is a SKIP with no remap; this test checks the remap itself.
   for file in "$PROJECT_DIR"/chart-test/scenarios/*.yaml; do yq -i 'del(.labels.unsupported_under_profile)' "$file"; done
-  HELM_ALL_DEPLOYED=1 dispatch --profile vanilla --run
+  HELM_ALL_DEPLOYED=1 dispatch --profile vanilla --no-derive-addons --run
   for id in "${ids[@]}"; do
     file=$(ls "$RUN"/scenario-"$id"-*/profile-scenario.yaml)
     ns=$(yq '.product.namespace' "$file")
@@ -728,4 +733,167 @@ YAML
     grep -q 'no profile addon installs it' "$RUN"/scenario-"$id"-*/result.yaml
   done
   [ ! -s "$LOG" ]
+}
+
+# needs ID NAMESPACE/RELEASE...: add a shared helm preinstall per pair to scenario ID.
+needs() {
+  local id=$1 pair
+  shift
+  for pair in "$@"; do
+    yq -i ".cluster.preinstall += [{\"kind\": \"helm\", \"chart\": \"x/${pair#*/}\", \"release\": \"${pair#*/}\", \"namespace\": \"${pair%/*}\"}]" "$SCENARIOS/$id.yaml"
+  done
+}
+
+ENVOY=envoy-gateway-system/envoy-gateway
+CERT=cert-manager/cert-manager
+
+# Prints the addons that profile-up installed, in order.
+installed_addons() { awk '/^helm upgrade --install / && $4 != "sample" {print $4}' "$LOG"; }
+
+@test "addon derivation: the envoy scenarios enable envoy-gateway and cert-manager without --addons" {
+  scenario second
+  scenario third
+  needs first "$ENVOY"
+  needs second "$ENVOY"
+  needs third "$ENVOY" "$CERT"
+  HELM_ALL_DEPLOYED=1 dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  [[ $output == *"derived addons for profile vanilla: +envoy-gateway,+cert-manager (from 3 scenarios)"* ]]
+  [ "$(grep -c 'derived addons for profile' <<<"$output")" -eq 1 ]
+  yq -e '.pass == 3 and .fail == 0' "$RUN/result.yaml"
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.cluster_profile == "vanilla" and .enabled_addons == ["envoy-gateway","cert-manager"]'
+  [ "$(installed_addons | paste -sd, -)" = envoy-gateway,cert-manager ]
+}
+
+@test "addon derivation: a count names only the scenarios that add an addon" {
+  scenario second
+  needs first "$ENVOY"
+  dispatch --profile vanilla --addons +envoy-gateway
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* ]]
+  needs second "$CERT"
+  rm -rf "$REPORTS_DIR"
+  dispatch --profile vanilla --addons +envoy-gateway
+  [[ $output == *"derived addons for profile vanilla: +cert-manager (from 1 scenarios)"* ]]
+}
+
+@test "addon derivation: a preset addon is not derived again" {
+  needs first "$CERT"
+  HELM_ALL_DEPLOYED=1 dispatch --profile core --run
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* ]]
+  yq -e '.pass == 1' "$RUN/result.yaml"
+  [ "$(installed_addons | paste -sd, -)" = cert-manager,ingress-nginx ]
+}
+
+@test "addon derivation: a scenario labelled unsupported_under_profile adds no addon and starts no cluster" {
+  needs first "$ENVOY" "$CERT"
+  yq -i '.labels.unsupported_under_profile = "the fixture needs the namespace sample"' "$SCENARIOS/first.yaml"
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* ]]
+  yq -e '.skip == 1 and .pass == 0' "$RUN/result.yaml"
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.enabled_addons == []'
+  [ ! -s "$LOG" ]
+}
+
+@test "addon derivation: an authored cloud scenario adds no addon" {
+  scenario second gke
+  needs second "$ENVOY"
+  dispatch --include-cloud-native --profile vanilla
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* ]]
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.enabled_addons == []'
+}
+
+@test "addon derivation: an explicit -name wins and an explicit +name stays" {
+  needs first "$ENVOY" "$CERT"
+  HELM_ALL_DEPLOYED=1 dispatch --profile vanilla --addons +traefik,-cert-manager --run
+  [ "$status" -eq 0 ]
+  [[ $output == *"derived addons for profile vanilla: +envoy-gateway (from 1 scenarios)"* ]]
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.enabled_addons == ["envoy-gateway","traefik"]'
+  [ "$(installed_addons | paste -sd, -)" = envoy-gateway,traefik ]
+  rm -rf "$REPORTS_DIR"
+  dispatch --profile vanilla --addons -cert-manager,-envoy-gateway
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* ]]
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.enabled_addons == []'
+}
+
+@test "addon derivation: a release that no addon deploys keeps the gate error" {
+  scenario second
+  needs first vault/vault
+  needs second istio-system/ztunnel
+  dispatch --profile vanilla --run
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* ]]
+  yq -e '.pass == 0 and .fail == 2' "$RUN/result.yaml"
+  [[ $output == *"Profile requires a deployed release vault/vault. Select the addon or run without a profile."* ]]
+  [[ $output == *"Profile requires a deployed release istio-system/ztunnel. Select the addon or run without a profile."* ]]
+  [ -z "$(installed_addons)" ]
+}
+
+@test "addon derivation: a derived CNI would conflict, so the gate error stays" {
+  needs first kube-system/cilium
+  dispatch --profile vanilla
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* && $output != *conflict* ]]
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.enabled_addons == []'
+}
+
+@test "addon derivation: a derived addon that conflicts with the profile is skipped with a note" {
+  needs first istio-system/istiod
+  dispatch --profile mesh-linkerd
+  [ "$status" -eq 0 ]
+  [[ $output == *"Addon derivation skipped for profile mesh-linkerd:"*"profile conflict"* ]]
+  [[ $output != *"derived addons"* ]]
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.enabled_addons == ["linkerd"]'
+}
+
+@test "addon derivation: --no-derive-addons restores the old selection" {
+  needs first "$ENVOY" "$CERT"
+  dispatch --profile vanilla --no-derive-addons --run
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* ]]
+  [[ $output == *"Profile requires a deployed release"* ]]
+  yq -e '.pass == 0 and .fail == 1' "$RUN/result.yaml"
+  yq -o=json '.' "$RUN/run-meta.yaml" | jq -e '.enabled_addons == []'
+  [ -z "$(installed_addons)" ]
+  bash "$DISPATCH" --help | grep -q -- '--no-derive-addons'
+}
+
+@test "addon derivation: a run that needs no addon passes the same arguments to profile-up" {
+  scenario second
+  dispatch --profile core --addons -ingress-nginx,+traefik --run
+  [ "$status" -eq 0 ]
+  cp "$LOG" "$BATS_TEST_TMPDIR/derive.log"
+  cp "$RUN/run-meta.yaml" "$BATS_TEST_TMPDIR/derive.meta"
+  rm -rf "$REPORTS_DIR"
+  : > "$LOG"
+  dispatch --profile core --addons -ingress-nginx,+traefik --no-derive-addons --run
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* ]]
+  [ -s "$LOG" ]
+  cmp "$LOG" "$BATS_TEST_TMPDIR/derive.log"
+  diff <(grep -v timestamp_utc "$RUN/run-meta.yaml") <(grep -v timestamp_utc "$BATS_TEST_TMPDIR/derive.meta")
+}
+
+@test "addon derivation: the table lists every addon once or more and the cilium pair" {
+  run bash -c '. "$1"; addon_release_pairs' _ "$ADDONS_LIB"
+  [ "$status" -eq 0 ]
+  local addon
+  for addon in $(yq -r '.addons[]' "$ADDONS_MATRIX"); do
+    printf '%s\n' "$output" | grep -q "^$addon"$'\t'
+  done
+  printf '%s\n' "$output" | grep -Fx $'envoy-gateway\tenvoy-gateway-system/envoy-gateway'
+  printf '%s\n' "$output" | grep -Fx $'cilium\tkube-system/cilium'
+  ! printf '%s\n' "$output" | grep -q 'ztunnel'
+}
+
+@test "addon derivation: a release in the product namespace is not a shared release" {
+  yq -i '.product.namespace = "cert-manager"' "$SCENARIOS/first.yaml"
+  needs first "$CERT"
+  dispatch --profile vanilla
+  [ "$status" -eq 0 ]
+  [[ $output != *"derived addons"* ]]
 }

@@ -196,7 +196,7 @@ The [CI templates](docs/ci-integration.md) choose a suite per trigger.
 | `cluster-down.sh` | Idempotent teardown -- safe to re-run on already-removed clusters |
 | `apply-scenario.sh` | Apply a single scenario to a live cluster |
 | `run-scenario.sh` | Execute scenario + assertions, produce artifact bundle |
-| `dispatch-swarm.sh` | Write agent briefs, preview with `--dry-run` or execute sequentially with `--run`. Add `--profile` to share a kind cluster. Use `--include-cloud-native` to include authored cloud entries. |
+| `dispatch-swarm.sh` | Write agent briefs, preview with `--dry-run` or execute sequentially with `--run`. Add `--profile` to share a kind cluster; it enables the addons that the scenarios preinstall (`--no-derive-addons` turns this off). Use `--include-cloud-native` to include authored cloud entries. |
 | `build-dashboard.sh` | Generate the static HTML dashboard |
 | `aggregate.sh` | Compare results with one run's snapshot, write CSV and lessons, request a dashboard refresh and enforce the [strict exit rules](docs/spec.md#strict-ci-exit-contract) |
 | `benchmark-scenarios.sh` | Per-feature regression tracking |

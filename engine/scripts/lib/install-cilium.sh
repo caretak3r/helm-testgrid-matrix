@@ -13,10 +13,13 @@
 set -euo pipefail
 
 # ---- Helm release of the CNI: the single source ----
-# profile-addons.sh reads this pair (cilium_release_pair), so the profile gate lint
-# derives it from here. CTS_CILIUM_PAIR_ONLY=1 makes a sourcing shell stop after it.
+# profile-addons.sh reads the namespace/release pair (cilium_release_pair), so the profile gate lint
+# derives it from here. CTS_CILIUM_PAIR_ONLY=1 makes a sourcing shell stop after the constants.
+# The DaemonSet name is a chart default, not the release name: cluster-up.sh waits on CILIUM_DAEMONSET.
 CILIUM_NAMESPACE=kube-system
 CILIUM_RELEASE=cilium
+# shellcheck disable=SC2034  # read by cluster-up.sh, which sources this file
+CILIUM_DAEMONSET=cilium
 [ -z "${CTS_CILIUM_PAIR_ONLY:-}" ] || return 0
 
 # ---- Resolve script/engine dirs ----

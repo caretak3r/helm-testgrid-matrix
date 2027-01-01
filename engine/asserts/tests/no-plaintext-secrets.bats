@@ -417,8 +417,8 @@ YAML
 }
 
 @test "secretKey beside a reference passes only for a key name: identifier, up to 64 characters, no token" {
-  for ok in password ca.crt tls_key-1 AdminPassword abcdefghi0123456789 abcdefghijklmnopqrstuvwx tls-ca-bundle-v2-certificate.crt \
-    "$(printf 'a-%.0s' {1..32})" databaseAdminPasswordSecretKey adminPasswordSecretKeyRef XMLHttpRequestPasswordReferenceKey \
+  for ok in password ca.crt tls_key-1 AdminPassword abcdefghi0123456789 tls-ca-bundle-v2-certificate.crt \
+    "$(printf 'key-%.0s' {1..16})" databaseAdminPasswordSecretKey adminPasswordSecretKeyRef XMLHttpRequestPasswordReferenceKey \
     ADMINPASSWORDSECRETKEYNAMEFIELD dbUserPwSecretKeyRefName dbPwRefIdKey sk_live_key ghp_token xoxb-key; do
     printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$ok" > "$D/values.yaml"
     scenario
@@ -426,11 +426,14 @@ YAML
     [ "$status" -eq 0 ] || { echo "$ok: $output"; false; }
   done
   for bad in wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY abcdefghij0123456789 12345678901234567890 \
-    "dGVzdC1zZWNyZXQ=" "a/b" "wJalr+XUtnFEM" "a b" "$(printf 'a-%.0s' {1..32})b" \
+    "dGVzdC1zZWNyZXQ=" "a/b" "wJalr+XUtnFEM" "a b" "$(printf 'key-%.0s' {1..16})b" \
     123e4567-e89b-12d3-a456-426614174000 ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJ gho_aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgHiJ \
     github_pat_aBcDeFgHiJkLmNoPqRsTuV_aBcDeFgHiJkLmNoPqRsTuVwXyZ "sk_$(echo live)_aBcDeFgHiJkLmNoPqRsTuVwX" sk_test_aBcDeFgHiJkLmNoPq \
     xoxb-aBcDeFgHiJ-kLmNoPqRsT xoxp-aBcDeFgHiJ-kLmNoPqRsT glpat-aBcDeFgHiJkLmNoPqRsTuV AKIAABCDEFGHIJKLMNOP ASIAABCDEFGHIJKLMNOP \
-    kQzPwXbNrTvLmYcHdGsJfAeU kQzPwXbNrTvLmYcHdGsJfAeUoIuYtR kQZPwXBNrTVLmYCHdGSJfAeU; do
+    kQzPwXbNrTvLmYcHdGsJfAeU kQzPwXbNrTvLmYcHdGsJfAeUoIuYtR kQZPwXBNrTVLmYCHdGSJfAeU \
+    kQzPwXbNrTvLmYcHdGsJ kQzPwXb_NrTvLmY-cHdGsJfAeU Xk_pQzLmNv-TrWbYcHdGsJ Zq7_xKp-mW3vLn9TrB2yHd \
+    qzxkwvbnmtrplgfhdjscz QZXKWVBNMTRPLGFHDJSCZXVB abcdefghijklmnopqrstuvwx xkqzvbnm_wjtrplgf_hdjscz tqzk-wxvb-nmtr-plgf-hdjs \
+    KqzPwxBnrtvLmycHdgsjfaeuOIUytre qzxkwvbnmtrplgfhdjsc aBeBiBoBuBaBeBiBoBuB deadbeef-cafe-0123-4567-89ab; do
     printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$bad" > "$D/values.yaml"
     scenario
     run_assert
@@ -444,6 +447,131 @@ YAML
   run_assert
   [ "$status" -ne 0 ]
   [[ $output == *'values:values.yaml eso.secretKey'* ]]
+}
+
+@test "secretKey beside a reference: 49 realistic camelCase, snake_case and kebab-case key names pass" {
+  while IFS= read -r ok; do
+    printf 'eso:\n  secretKey: "%s"\n  name: x\n' "$ok" > "$D/values.yaml"
+    scenario
+    run_assert
+    [ "$status" -eq 0 ] || { echo "$ok: $output"; false; }
+  done <<'NAMES'
+databasePasswordKey
+api-token-secret-name
+tls_private_key_data
+adminPasswordSecretKeyName
+postgres-superuser-password-key
+redis_auth_token_secret_key
+oauth2-client-secret-key-name
+githubAppPrivateKeyPemFile
+keycloak-admin-credentials-secret
+smtp_relay_password_reference
+ldap-bind-dn-password-key
+rootCaCertificateBundleKey
+jwt_signing_private_key_pem
+s3-access-key-id-secret-ref
+encryptionKeyReferenceName
+webhook-signing-token-key-name
+kubeconfig-service-account-token-key
+ca-bundle-trust-anchors.pem
+client_certificate_private_key_data
+image-pull-secret-dockerconfigjson-key
+basic-auth-htpasswd-file-key
+mongodb_root_user_password_key
+rabbitmq-erlang-cookie-secret-key
+grafanaAdminPasswordKey
+harborRegistryCredentialsKey
+cloudflareApiTokenKeyName
+datadogApiKeySecretKey
+sentryDsnSecretKeyName
+newrelic-license-key-secret
+opensearchAdminPasswordKey
+elasticsearchKeystorePasswordKey
+kafka-sasl-jaas-config-key
+zookeeper_digest_password_key
+consul-gossip-encryption-key-name
+nats-nkey-seed-secret-key
+minio-root-password-key-name
+argocd-repo-creds-ssh-private-key
+flux-deploy-key-known-hosts
+traefik-dashboard-basicauth-users
+istio-ca-root-cert-pem-key
+cert-manager-acme-account-key
+spire-server-upstream-ca-key
+externalDnsCloudflareTokenKey
+velero-cloud-credentials-key
+ingress_tls_certificate_chain
+DATABASE_ADMIN_PASSWORD_SECRET_KEY
+AWS_SECRET_ACCESS_KEY_SECRET_NAME
+prometheus-remote-write-bearer-token
+slack_webhook_url_secret_key
+NAMES
+}
+
+# names_scenario <file> — one values file with every line of <file> as "secretKey: <line>" beside a name.
+names_scenario() {
+  jq -Rn '[inputs] | to_entries | map({key: "k\(.key)", value: {secretKey: .value, name: "x"}}) | from_entries' < "$1" > "$D/values.yaml"
+  scenario
+  run_assert
+}
+
+# rejected_names <file> — print the lines of <file> that the last run flagged.
+rejected_names() {
+  local i
+  for i in $(grep -o ' k[0-9]*\.secretKey' <<< "$output" | tr -dc '0-9\n'); do sed -n "$((i + 1))p" "$1"; done
+}
+
+# fresh_names — 50 vendors x 14 typical suffixes x camelCase, snake_case, kebab-case, UPPER_SNAKE (2800 names).
+fresh_names() {
+  awk 'BEGIN {
+    nv = split("zabbix nagios icinga rundeck teleport kubecost crowdsec wazuh suricata gotify healthchecks paperless immich jellyfin sonarr radarr prowlarr syncthing seafile photoprism freshrss miniflux shlink plausible matomo ghostfolio vikunja wekan hedgedoc bookstack wikijs woodpecker renovate dependencytrack defectdojo anchore kubescape keda karpenter descheduler reloader strimzi debezium redpanda dragonfly scylladb yugabyte vitess proxysql varnish", v, " ")
+    ns = split("password|admin password|api token|client secret|jdbc password|db password|encryption key|secret key|license key|root password|ssh known hosts|csrf key|keystore password|signing key", s, "|")
+    for (i = 1; i <= nv; i++) for (j = 1; j <= ns; j++) {
+      n = split(s[j], w, " "); camel = v[i]; snake = v[i]; kebab = v[i]
+      for (k = 1; k <= n; k++) {
+        camel = camel toupper(substr(w[k], 1, 1)) substr(w[k], 2); snake = snake "_" w[k]; kebab = kebab "-" w[k]
+      }
+      print camel; print snake; print kebab; print toupper(snake)
+    }
+  }'
+}
+
+@test "secretKey key-name measurement: the 718 names of the PR review and their snake_case and UPPER_SNAKE forms pass" {
+  fx="$BATS_TEST_DIRNAME/fixtures/secret-keynames/review-names.txt"
+  { cat "$fx"; tr '-' '_' < "$fx"; tr '-' '_' < "$fx" | tr 'a-z' 'A-Z'; } | sort -u > "$D/names.txt"
+  names_scenario "$D/names.txt"
+  [ "$status" -eq 0 ] || { rejected_names "$D/names.txt"; false; }
+}
+
+@test "secretKey key-name measurement: 882 key names from public chart values and local yaml pass" {
+  fx="$BATS_TEST_DIRNAME/fixtures/secret-keynames/chart-keys.txt"
+  names_scenario "$fx"
+  [ "$status" -eq 0 ] || { rejected_names "$fx"; false; }
+}
+
+@test "secretKey key-name measurement: 2800 names of 50 unseen vendors x 14 suffixes pass" {
+  fresh_names > "$D/names.txt"
+  [ "$(wc -l < "$D/names.txt")" -eq 2800 ]
+  names_scenario "$D/names.txt"
+  [ "$status" -eq 0 ] || { rejected_names "$D/names.txt"; false; }
+}
+
+@test "secretKey key-name measurement: at least 99% of 300 seeded random 20-40 character tokens fail" {
+  fx="$BATS_TEST_DIRNAME/fixtures/secret-keynames/random-tokens.txt"
+  names_scenario "$fx"
+  [ "$status" -ne 0 ]
+  [ "$(grep -c '^FINDING' <<< "$output")" -ge 297 ]
+}
+
+@test "secretKey key-name rule: a 20+ character name needs words or pronounceable segments for 40% of its letters and digits" {
+  printf '%s\n' bana-tuli-movo-kepa-ruto passwordXkQzvWbNrTvL xqzkvwjdbcxqzkvwjdbcxqzkvwjdbc sshKeyPemCrtCerJksTlsCa > "$D/ok.txt"
+  names_scenario "$D/ok.txt"
+  [ "$status" -eq 0 ] || { rejected_names "$D/ok.txt"; false; }
+  printf '%s\n' passwordXkQzvWbNrTvLm passwordxkqzvwbnmtrplgfhds password0123456789012345 \
+    ghp_passwordpasswordpasswordpasswordpassword sk_live_adminpasswordsecretkey > "$D/bad.txt"
+  names_scenario "$D/bad.txt"
+  [ "$status" -ne 0 ]
+  [ "$(grep -c '^FINDING' <<< "$output")" -eq 5 ]
 }
 
 @test "a {{ template }} value is a reference, not a literal" {

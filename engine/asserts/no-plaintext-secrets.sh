@@ -30,21 +30,24 @@
 #                      my-secret); a *secretKey next to a name, remoteRef,
 #                      existingSecret, secretName or mountPath key when its value
 #                      is a key NAME (the key inside a Secret: 1-64 characters of
-#                      A-Z a-z 0-9 . _ -, and not a token: a 20+ character run of
-#                      letters and digits only that holds a digit; a UUID; a value of
+#                      A-Z a-z 0-9 . _ -, and not a token: a UUID; a value of
 #                      a known token shape (ghp_/gho_/ghu_/ghs_/ghr_, github_pat_,
 #                      sk_|rk_|pk_ live|test_, xox[abprs]-, glpat-, AKIA/ASIA + 16);
-#                      a run of 20+ letters only that breaks into camelCase words shorter
-#                      than 3 characters on average; a 20+ character value in which fewer
-#                      than 70% of the letter pairs (inside each run of letters) are among the
-#                      250 most common English and infrastructure pairs, each digit counting
-#                      as a bad pair: random text reads as unpronounceable, a name reads
-#                      as words);
+#                      a value of 20+ characters in which fewer than 40% of the letters and
+#                      digits belong to words: a digit never does. A word is a segment
+#                      (split on separators, digits and camelCase) that is in the embedded
+#                      vocabulary of secret, infrastructure and vendor words (3+ letters), or
+#                      that holds vocabulary words of 4+ letters (sonarqubejdbcpassword), or that
+#                      reads as a word (4+ letters, 70% of its letter pairs among the 250 most
+#                      common English pairs). Random text has no such segments; a name does);
 #                      a value like <REPLACE_WITH_X> (a placeholder).
 #                      Known limit: a random token of fewer than 20 characters; a random
-#                      token that reads as words (a passphrase of real words, or about 1 in
-#                      100 random 20-character tokens); an acronym-heavy key name of 20+
-#                      characters can read as random and fail.
+#                      token that reads as words (a passphrase of real words; measured on
+#                      3000 random 20-40 character tokens: about 1 in 400 of lowercase
+#                      letters, 1 in 750 of letters and digits); a secret padded with real
+#                      words up to 40% of its length; a key name of 20+ characters of which
+#                      over 60% is an unlisted, unpronounceable word (add the word to the
+#                      vocabulary below, or allow the path).
 # `allow` lists finding paths (as printed in FINDING lines). An entry without "*"
 # must match the whole path. "*" matches any run of characters, dots included:
 # `Deployment/shop:*` allows every finding of that object, `auth.*` every key under auth.
@@ -87,17 +90,62 @@ def words: gsub("(?<a>[a-z0-9])(?<b>[A-Z])"; "\(.a) \(.b)") | ascii_downcase | [
 def tokenshape: test("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
   or test("^(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|[spr]k_(live|test)_[A-Za-z0-9]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,}|(AKIA|ASIA)[0-9A-Z]{16})$");
 def camelwords: [scan("[A-Z]+(?![a-z])|[A-Z]?[a-z]+")];
-def randomcase: test("^[A-Za-z]{20,}$") and ((camelwords | length) * 3 > length);
 def commonpairs: " ab ac ad ae ag ai ak al am an ap ar as at au av ay ba be bi bl bo br bu ca cc ce ch ci ck cl co cr ct cu cy da de di dl do dr du ea eb ec ed ee ef eg ei el em en eo ep er es et eu ev ew ex fa fe ff fi fl fo fr fu ga ge gh gi gl gn go gr gu gy ha he hi ho hr ht hu hy ia ib ic id ie if ig ik il im in io ip ir is it iu iv iz ka ke ki la ld le li ll lo lt lu ly ma mb me mi mm mo mp mu my na nc nd ne nf ng ni nn no np ns nt nu oa ob oc od oe of og oi ol om on oo op or os ot ou ov ow pa pe ph pi pl po pp pr ps pt pu py qu ra rb rc rd re rg rh ri rl rm rn ro rp rr rs rt ru ry sa sc se sh si sl sm sn so sp ss st su sy ta te th ti tl to tr ts tt tu ty ua ub uc ud ue ug ui ul um un up ur us ut va ve vi vo wa we wi wo ya yc yl ym yn yp yr ys yt za ze ";
-def gibberish:
-  ([scan("[A-Za-z]+") | ascii_downcase | . as $r | range(0; length - 1) as $i | $r[$i:$i + 2]
-    | . as $p | select(commonpairs | contains(" " + $p + " "))] | length) as $good
-  | ([scan("[A-Za-z]+") | length - 1 | select(. > 0)] | add // 0) as $pairs
-  | ([scan("[0-9]")] | length) as $digits
-  | length >= 20 and $pairs + $digits > 0 and $good * 10 < 7 * ($pairs + $digits);
+# Words of 3+ letters that can sit in a key name, longest first (the substring pass takes the longest word first).
+def vocab: "dockerconfigjson authentication administrator authorization configuration elasticsearch
+opentelemetry sealedsecrets alertmanager certificates digitalocean dockerconfig notification
+application artifactory certificate certmanager credentials externaldns letsencrypt phabricator
+replication additional ambassador annotation clickhouse cloudflare confluence connection controller
+credential crossplane decryption deployment encryption gatekeeper jupyterhub kubeconfig kubernetes
+mattermost metricbeat monitoring opensearch passphrase postgresql privatekey prometheus repository
+rocketchat truststore accesskey authentik authority bitbucket bootstrap cassandra cockroach
+collector concourse couchbase dashboard discourse dockerhub fluentbit generated jetstream memcached
+namespace nextcloud openshift pagerduty pgbouncer principal publickey reference secretkey signature
+sonarqube spinnaker sqlserver superuser tailscale telemetry terraform timescale wireguard wordpress
+workflows zookeeper alerting atlantis audience authelia cloudsql database disabled emissary endpoint
+existing external filebeat hostname htpasswd identity influxdb internal kerberos keycloak keystore
+kubeflow logstash longhorn metabase newrelic openldap operator opsgenie optional owncloud passcode
+password portworx postgres promtail provider rabbitmq receiver recovery registry required rollouts
+selector sendgrid sessions snapshot sonatype superset template userinfo username webhooks account
+airflow alibaba ansible archive cluster connect content contour cookies coredns couchdb dagster
+datadog decrypt default discord dovecot elastic enabled encrypt flannel fluentd freeipa gateway
+grafana graylog haproxy headers hetzner ingress initial jenkins jupyter keyring kubectl kyverno
+licence license linkerd logging mailgun manager mariadb message metallb metrics mongodb openebs
+openvpn patroni percona postfix postgis prefect primary private rancher replica restore secrets
+service session sidecar signing standby storage subject tracing traefik unbound vagrant version
+webhook workers zitadel access agents amazon apikey arango argocd backup bamboo bearer broker bucket
+bundle calico celery cilium cipher client common config consul cookie cortex crypto custom deploy
+digest docker drupal erlang events flower fluent fluxcd galera gerrit github gitlab global google
+gossip hadoop harbor header issuer jaeger joomla keytab kibana kratos linode mlflow notify oracle
+passwd pgpool pihole policy presto public pulsar pulumi redash remote restic router runner schema
+scylla sealed secret seldon sentry server shared signer spiffe splunk sqlite stream syslog tekton
+tenant thanos tokens tunnel valkey values vector velero volume worker zipkin admin agent alert authn
+authz azure basic beats cache caddy certs chain chart claim cloud creds crowd drone druid entry
+envoy event extra falco field flink ghost gitea hosts https hydra index istio kafka keydb known
+kopia label login logon mimir minio mongo mount mssql mysql names nexus nginx nomad oauth pgsql
+pinot plain proxy queue realm redis relay samba scope scram slack sonar spark spire store super
+table teams tempo token topic trino trivy trust users value vault weave zulip acme amqp argo auth
+base beam bind blob body ceph cert cred cron csrf dask data dump etcd file flux ghcr gogs grpc hdfs
+helm hive host http imap jaas jdbc jira jobs json jwks keys kind kong kube ldap loki mail mesh mode
+mqtt mtls name nats nifi nkey node odbc oidc okta otel pair pass path pkcs psql quay rbac repo role
+rook root saml sasl seed sftp sign smtp sops task text toml type user xsrf yaml acr api app aws bot
+cer crt csi dex dns dsn ecr eso ftp gcp gcr gcs jks job jwk jwt key kms krb oci okd opa ory pem pfx
+pod pop pwd ray rds ref ssh ssl tcp tls udp uri url"
+  | [scan("[a-z]+")];
+def pronounceable: length >= 4 and ([range(0; length - 1) as $i | .[$i:$i + 2] | . as $p
+  | select(commonpairs | contains(" " + $p + " "))] | length) * 10 >= 7 * (length - 1);
+def wordletters($v):
+  . as $s
+  | if length >= 3 and any($v[]; . == $s) then length
+  elif pronounceable then length
+  else reduce ($v[] | select(length >= 4)) as $w ({s: ., n: 0};
+         .n += (([.s | match($w; "g")] | length) * ($w | length)) | .s |= gsub($w; "#")) | .n end;
+def readable:
+  vocab as $v
+  | ([scan("[A-Za-z]+") | camelwords[] | ascii_downcase | wordletters($v)] | add // 0) * 5
+    >= 2 * ([scan("[A-Za-z0-9]")] | length);
 def keyname: type == "string" and length <= 64 and test("^[A-Za-z0-9._-]+$")
-  and ((length >= 20 and test("^[A-Za-z0-9]+$") and test("[0-9]")) | not)
-  and ((tokenshape or randomcase or gibberish) | not);
+  and (tokenshape | not) and (length < 20 or readable);
 def sensitive($sib; $v):
   words as $w
   | ($w | length) > 0 and ($w[0] != "existing")

@@ -98,7 +98,9 @@ linkerd_identity() (
 
 install_chart() {
   local release=$1 mode=$2 context=$3 work=$4
-  local -a values=()
+  local -a values=() chart_ref=("${chart[$release]}" --repo "${repo[$release]}")
+  # An OCI registry has no index: the chart reference carries the registry path and --repo is invalid.
+  if [[ ${repo[$release]} == oci://* ]]; then chart_ref=("${repo[$release]%/}/${chart[$release]}"); fi
   case "$release" in
     cert-manager) values+=(--set crds.enabled=true) ;;
     ingress-nginx) values+=(--set controller.service.type=NodePort) ;;
@@ -117,7 +119,7 @@ install_chart() {
   # makes Helm 4 fail with "no cached repo found". $work is removed on exit.
   mkdir -p "$work/helm/cache"
   HELM_REPOSITORY_CONFIG=$work/helm/repositories.yaml HELM_REPOSITORY_CACHE=$work/helm/cache \
-  helm upgrade --install "$release" "${chart[$release]}" --repo "${repo[$release]}" \
+  helm upgrade --install "$release" "${chart_ref[@]}" \
     --version "${version[$release]}" --kube-context "$context" \
     --namespace "${namespace[$release]}" --create-namespace --wait --wait-for-jobs --timeout 5m "${values[@]}"
 }

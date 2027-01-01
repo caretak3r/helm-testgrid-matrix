@@ -66,9 +66,9 @@ preinstalls:
     version: "3.3.0"
     repo: "https://kyverno.github.io/kyverno/"
   envoy-gateway:
-    chart: "envoy-gateway"
+    chart: "gateway-helm"
     version: "1.3.0"
-    repo: "https://charts.envoyproxy.io/"
+    repo: "oci://docker.io/envoyproxy"
 
 product:
   chart: "sample"

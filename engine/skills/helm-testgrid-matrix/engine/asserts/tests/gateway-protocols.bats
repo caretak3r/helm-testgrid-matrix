@@ -251,9 +251,10 @@ expect_fail() {
     scenario="$PREFIX-$kind.yaml"
     yq -o=json "$scenario" | jq -e --arg kind "$kind" '
       .cluster.provider=="kind" and .tier=="live" and .tags==["nightly"] and
-      (.cluster.preinstall[0].path | endswith("/v1.2.1/experimental-install.yaml")) and
-      .cluster.preinstall[1].chart=="oci://docker.io/envoyproxy/gateway-helm" and
-      .cluster.preinstall[1].version=="v1.3.0" and
+      ([.cluster.preinstall[] | select(.kind=="raw_manifest" and (.path | test("^https?://")))] | length)==0 and
+      (.labels.unsupported_under_profile // null)==null and
+      .cluster.preinstall[0].chart=="oci://docker.io/envoyproxy/gateway-helm" and
+      .cluster.preinstall[0].version=="v1.3.0" and
       .cluster.preinstall[-1].path==("chart-test/fixtures/gateway-api/envoy-gateway-"+$kind+"-gateway.yaml")'
     while read -r manifest; do
       [ -f "$PROJECT/$manifest" ]

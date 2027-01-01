@@ -297,6 +297,12 @@ def _preinstall_coordinates(integration: str, project_root: Path) -> dict[str, o
     merged = merge_configs(load_engine_defaults(), load_project_overrides(project_root))
     entry = merged.get("preinstalls", {}).get(integration)
     if isinstance(entry, dict):
+        if str(entry["repo"]).startswith("oci://"):
+            # An OCI chart reference carries the registry path; Helm has no repo to add.
+            return {
+                "chart": f"{str(entry['repo']).rstrip('/')}/{entry['chart']}",
+                "version": entry["version"],
+            }
         return {
             "chart": entry["chart"],
             "version": entry["version"],
@@ -376,7 +382,7 @@ def _generate_integration_scenario(
                     "version": coordinates["version"],
                     "release": integration,
                     "namespace": integration,
-                    "repo": coordinates["repo"],
+                    **({"repo": coordinates["repo"]} if "repo" in coordinates else {}),
                     "wait": "pods-ready",
                     "wait_timeout": "3m",
                 }

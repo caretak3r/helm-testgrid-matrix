@@ -7,15 +7,11 @@ integration: envoy-gateway
 tier: live
 tags: [nightly]
 mechanisms: ["addon:envoy-gateway", "gateway-api:envoy", "addon:cert-manager"]
-labels:
-  unsupported_under_profile: "the profile gate rejects raw_manifest experimental-install.yaml (no namespace); product namespace required (profile-scenario.sh:41)"
 cluster:
   provider: kind
   k8s_version: v1.36.1
   helm_timeout: 10m
   preinstall:
-    - kind: raw_manifest
-      path: https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/experimental-install.yaml
     - kind: helm
       chart: oci://docker.io/envoyproxy/gateway-helm
       version: v1.3.0

@@ -82,6 +82,20 @@ queue_addon() {
   namespaces+=("$ns")
 }
 
+# Prints "<addon><TAB><namespace>/<release>" for each Helm release that an addon in
+# profiles/addons.yaml deploys, from the same queue_addon as profile-up.sh (one table
+# for the install and for dispatch's addon derivation). Istio lists its sidecar releases.
+addon_release_pairs() (
+  local addon
+  local -a releases namespaces required_crds webhooks
+  local versions='{"preinstalls":{"linkerd":{},"linkerd-crds":{},"ingress-nginx":{}}}' # pins only need to exist
+  queue_chart() { printf '%s\t%s/%s\n' "$addon" "$2" "$1"; }
+  while IFS= read -r addon; do
+    queue_addon "$addon" sidecar || exit 1
+    [[ $addon != cilium ]] || printf 'cilium\t%s\n' "$(cilium_release_pair)"
+  done < <(yq -r '.addons[]' "${BASH_SOURCE[0]%/*}/../../profiles/addons.yaml")
+)
+
 # Generate an ephemeral issuer for this cluster only. Pass paths to Helm.
 linkerd_identity() (
   umask 077

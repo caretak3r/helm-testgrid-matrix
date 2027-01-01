@@ -132,6 +132,15 @@ no result, dispatch counts a failure in its run summary. Aggregation reads
 the individual results and the snapshot. It reports that missing result
 as `UNTESTED`.
 
+With `--profile`, dispatch enables the addons that the matched scenarios need.
+It reads the shared Helm releases in each scenario's `cluster.preinstall`, maps
+each one to the addon that deploys it, and adds those addons before the
+cluster starts. It prints `derived addons for profile <name>: +a,+b (from N
+scenarios)` on stderr. Scenarios labelled `unsupported_under_profile` add
+nothing. An explicit `-name` in `--addons` wins. A release that no addon
+deploys still fails at the profile gate. Use `--no-derive-addons` to select
+only the preset and `--addons`.
+
 To exempt a transitional scenario you haven't fixed yet, tag it `expected-fail`
 in its scenario YAML:
 

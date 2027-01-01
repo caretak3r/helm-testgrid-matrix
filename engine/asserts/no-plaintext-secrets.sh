@@ -30,9 +30,16 @@
 #                      my-secret); a *secretKey next to a name, remoteRef,
 #                      existingSecret, secretName or mountPath key when its value
 #                      is a key NAME (the key inside a Secret: 1-64 characters of
-#                      A-Z a-z 0-9 . _ -, and not a 20+ character run of letters
-#                      and digits only that holds a digit, which is a token); a value like
-#                      <REPLACE_WITH_X> (a placeholder).
+#                      A-Z a-z 0-9 . _ -, and not a token: a 20+ character run of
+#                      letters and digits only that holds a digit; a UUID; a value of
+#                      a known token shape (ghp_/gho_/ghu_/ghs_/ghr_, github_pat_,
+#                      sk_|rk_|pk_ live|test_, xox[abprs]-, glpat-, AKIA/ASIA + 16);
+#                      a run of 24+ letters only, with upper and lower case, that breaks
+#                      into camelCase words shorter than 3 characters on average);
+#                      a value like <REPLACE_WITH_X> (a placeholder).
+#                      Known limit: a random token with separators (_ or -) that is no
+#                      known shape, a single-case token with no digit, and a random token
+#                      with a digit and a separator pass beside such a sibling.
 # `allow` lists finding paths (as printed in FINDING lines). An entry without "*"
 # must match the whole path. "*" matches any run of characters, dots included:
 # `Deployment/shop:*` allows every finding of that object, `auth.*` every key under auth.
@@ -72,8 +79,13 @@ project="${PROJECT_DIR:-$PWD}"
 # jq filter: one JSON document in, {leaves, findings} out. Values never leave jq.
 read -r -d '' FILTER <<'JQ' || true
 def words: gsub("(?<a>[a-z0-9])(?<b>[A-Z])"; "\(.a) \(.b)") | ascii_downcase | [scan("[a-z0-9]+")];
+def tokenshape: test("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+  or test("^(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|[spr]k_(live|test)_[A-Za-z0-9]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,}|(AKIA|ASIA)[0-9A-Z]{16})$");
+def camelwords: [scan("[A-Z]+(?![a-z])|[A-Z]?[a-z]+")];
+def randomcase: test("^[A-Za-z]{24,}$") and ((camelwords | length) * 3 > length);
 def keyname: type == "string" and length <= 64 and test("^[A-Za-z0-9._-]+$")
-  and ((length >= 20 and test("^[A-Za-z0-9]+$") and test("[0-9]")) | not);
+  and ((length >= 20 and test("^[A-Za-z0-9]+$") and test("[0-9]")) | not)
+  and ((tokenshape or randomcase) | not);
 def sensitive($sib; $v):
   words as $w
   | ($w | length) > 0 and ($w[0] != "existing")
